@@ -1017,6 +1017,59 @@ class APIKeyProxyService:
             "is_active": bool(row["is_active"]),
         }
 
+    def get_key_by_id_with_decrypted_key(
+        self, tenant_id: int, key_id: int
+    ) -> dict[str, Any] | None:
+        """Get an API key by ID with decrypted key value.
+
+        Issue #3495: Used by test_connection to get the decrypted API key.
+
+        Args:
+            tenant_id: Tenant ID for security check.
+            key_id: The key ID to retrieve.
+
+        Returns:
+            Dict with key info including decrypted 'api_key', or None if not found.
+        """
+        conn = self._get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute(
+            f"""
+            SELECT id, provider, key_name, encrypted_key, base_url, cli_tools, cli_settings, priority, weight, scope, is_active
+            FROM api_key_store
+            WHERE tenant_id = {_param()} AND id = {_param()}
+        """,
+            (tenant_id, key_id),
+        )
+
+        row = cursor.fetchone()
+        conn.close()
+
+        if not row:
+            return None
+
+        encrypted_key = row["encrypted_key"]
+        try:
+            decrypted_key = self._decrypt_key(encrypted_key)
+        except Exception as e:
+            logger.warning("Failed to decrypt key id=%s: %s", row["id"], e)
+            return None
+
+        return {
+            "id": row["id"],
+            "provider": row["provider"],
+            "key_name": row["key_name"],
+            "api_key": decrypted_key,
+            "base_url": row["base_url"],
+            "cli_tools": row["cli_tools"],
+            "cli_settings": row["cli_settings"],
+            "priority": row["priority"] if row["priority"] is not None else 0,
+            "weight": row["weight"] if row["weight"] is not None else 100,
+            "scope": row["scope"] or "remote",
+            "is_active": bool(row["is_active"]),
+        }
+
     # ── Issue #2327: Tenant Authorization Methods ─────────────────────────
 
     def get_api_key_by_id_for_tenant(
@@ -1216,6 +1269,384 @@ class APIKeyProxyService:
         conn.commit()
         conn.close()
         return success
+
+    def test_connection(
+        self,
+        key_id: int,
+        tenant_id: int,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Test API key connection by sending a minimal request.
+
+        Issue #3495: API Key connection test functionality.
+
+        Args:
+            key_id: The API key ID to test.
+            tenant_id: Tenant ID for ownership verification.
+            model: Optional model name to test availability.
+
+        Returns:
+            Dict with test result including:
+            - ok: bool - Whether connection succeeded
+            - status: int | None - HTTP status code
+            - message: str - Human-readable result
+            - error_type: str | None - Error classification if failed
+            - model_available: bool | None - Whether specified model exists
+            - protocol: str - Protocol type used (openai/anthropic)
+        """
+        # Get the API key info (including decrypted key)
+        key_info = self.get_key_by_id_with_decrypted_key(tenant_id, key_id)
+        if not key_info:
+            return {
+                "ok": False,
+                "status": None,
+                "message": "API key not found or access denied",
+                "error_type": "not_found",
+            }
+
+        api_key = key_info.get("api_key")
+        base_url = key_info.get("base_url")
+        provider = key_info.get("provider", "openai")
+
+        if not api_key:
+            return {
+                "ok": False,
+                "status": None,
+                "message": "API key is empty or corrupted",
+                "error_type": "invalid_key",
+            }
+
+        # Determine protocol from provider
+        protocol = get_protocol_for_provider(provider)
+
+        # For OpenAI-compatible providers
+        if protocol == "openai":
+            return self._test_openai_connection(
+                base_url=base_url,
+                api_key=api_key,
+                tenant_id=tenant_id,
+                model=model,
+            )
+        elif protocol == "anthropic":
+            return self._test_anthropic_connection(
+                base_url=base_url,
+                api_key=api_key,
+                tenant_id=tenant_id,
+                model=model,
+            )
+        else:
+            return {
+                "ok": False,
+                "status": None,
+                "message": f"Unsupported provider protocol: {provider}",
+                "error_type": "unsupported_protocol",
+            }
+
+    def _test_openai_connection(
+        self,
+        base_url: str | None,
+        api_key: str,
+        tenant_id: int,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Test connection for OpenAI-compatible providers."""
+        import os
+
+        from app.utils.llm_proxy_url_validator import (
+            audit_blocked_url,
+            sanitize_error_message,
+            validate_llm_proxy_url,
+        )
+        from app.utils.outbound_url_guard import OutboundUrlBlockedError, safe_request
+
+        # Determine target URL
+        default_base = "https://api.openai.com"
+        target_base = (base_url or default_base).rstrip("/")
+
+        # Handle base_url that already contains version suffix
+        if target_base.endswith("/v1") or target_base.endswith("/v2"):
+            if model:
+                url = f"{target_base}/models/{model}"
+            else:
+                url = f"{target_base}/models"
+        else:
+            if model:
+                url = f"{target_base}/v1/models/{model}"
+            else:
+                url = f"{target_base}/v1/models"
+
+        # SSRF validation
+        validation_result = validate_llm_proxy_url(url, tenant_id, "api-key-test")
+        if not validation_result.allowed:
+            sanitized_error = sanitize_error_message(validation_result.error or "Invalid URL")
+            logger.warning(
+                "API key test connection blocked for tenant %s: %s",
+                tenant_id,
+                sanitized_error,
+            )
+            audit_blocked_url(
+                tenant_id=tenant_id,
+                provider="api-key-test",
+                url=url,
+                reason=validation_result.error or "ssrf_violation",
+            )
+            return {
+                "ok": False,
+                "status": None,
+                "message": sanitized_error,
+                "error_type": "ssrf_blocked",
+            }
+
+        # Make request
+        connect_timeout = int(os.environ.get("OPENACE_APIKEY_TEST_CONNECT_TIMEOUT", "5"))
+        read_timeout = int(os.environ.get("OPENACE_APIKEY_TEST_READ_TIMEOUT", "10"))
+
+        try:
+            headers = {"Authorization": f"Bearer {api_key}"}
+            resp = safe_request(
+                method="GET",
+                url=url,
+                headers=headers,
+                timeout=(connect_timeout, read_timeout),
+            )
+
+            if resp.status_code == 200:
+                result: dict[str, Any] = {
+                    "ok": True,
+                    "status": 200,
+                    "message": "Connection successful",
+                    "protocol": "openai",
+                }
+
+                # Check model availability if specified
+                if model:
+                    data = resp.json()
+                    models = data.get("data", [])
+                    model_ids = [m.get("id", "") for m in models]
+                    if model in model_ids:
+                        result["model_available"] = True
+                        result["message"] = f"Connection successful, model '{model}' available"
+                    else:
+                        result["model_available"] = False
+                        result["message"] = f"Connection successful, but model '{model}' not found"
+                        result["error_type"] = "model_not_found"
+
+                return result
+            elif resp.status_code == 401:
+                return {
+                    "ok": False,
+                    "status": 401,
+                    "message": "Authentication failed - invalid API key",
+                    "error_type": "auth_failed",
+                }
+            elif resp.status_code == 403:
+                return {
+                    "ok": False,
+                    "status": 403,
+                    "message": "Forbidden - insufficient permissions",
+                    "error_type": "forbidden",
+                }
+            elif resp.status_code == 404:
+                return {
+                    "ok": False,
+                    "status": 404,
+                    "message": "Endpoint not found - check base URL",
+                    "error_type": "not_found",
+                }
+            elif resp.status_code == 429:
+                return {
+                    "ok": False,
+                    "status": 429,
+                    "message": "Rate limited - too many requests",
+                    "error_type": "rate_limited",
+                }
+            else:
+                return {
+                    "ok": False,
+                    "status": resp.status_code,
+                    "message": f"Unexpected response: status {resp.status_code}",
+                    "error_type": "unknown_error",
+                }
+
+        except OutboundUrlBlockedError:
+            return {
+                "ok": False,
+                "status": None,
+                "message": "Connection blocked by security policy",
+                "error_type": "ssrf_blocked",
+            }
+        except Exception as e:
+            error_msg = str(e).lower()
+            if "timeout" in error_msg or "timed out" in error_msg:
+                return {
+                    "ok": False,
+                    "status": None,
+                    "message": "Connection timed out",
+                    "error_type": "connection_timeout",
+                }
+            elif "connection refused" in error_msg:
+                return {
+                    "ok": False,
+                    "status": None,
+                    "message": "Connection refused - server unreachable",
+                    "error_type": "connection_refused",
+                }
+            else:
+                return {
+                    "ok": False,
+                    "status": None,
+                    "message": f"Connection failed: {type(e).__name__}",
+                    "error_type": "connection_error",
+                }
+
+    def _test_anthropic_connection(
+        self,
+        base_url: str | None,
+        api_key: str,
+        tenant_id: int,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Test connection for Anthropic-compatible providers.
+
+        Note: Anthropic doesn't have a /models endpoint, so we verify
+        by making a minimal API request or checking the key format.
+        """
+        import os
+
+        from app.utils.llm_proxy_url_validator import sanitize_error_message, validate_llm_proxy_url
+        from app.utils.outbound_url_guard import OutboundUrlBlockedError, safe_request
+
+        # Determine target URL
+        default_base = "https://api.anthropic.com"
+        target_base = (base_url or default_base).rstrip("/")
+
+        # Anthropic uses /v1/messages for API calls
+        # We'll make a minimal request to verify the key
+        url = f"{target_base}/v1/messages"
+
+        # SSRF validation
+        validation_result = validate_llm_proxy_url(url, tenant_id, "api-key-test")
+        if not validation_result.allowed:
+            sanitized_error = sanitize_error_message(validation_result.error or "Invalid URL")
+            logger.warning(
+                "API key test connection blocked for tenant %s: %s",
+                tenant_id,
+                sanitized_error,
+            )
+            return {
+                "ok": False,
+                "status": None,
+                "message": sanitized_error,
+                "error_type": "ssrf_blocked",
+            }
+
+        # Make a minimal request to verify the key
+        connect_timeout = int(os.environ.get("OPENACE_APIKEY_TEST_CONNECT_TIMEOUT", "5"))
+        read_timeout = int(os.environ.get("OPENACE_APIKEY_TEST_READ_TIMEOUT", "10"))
+
+        try:
+            # Use a minimal messages request to test the key
+            headers = {
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            }
+            # Minimal request body
+            body = {
+                "model": model or "claude-3-haiku-20240307",
+                "max_tokens": 1,
+                "messages": [{"role": "user", "content": "Hi"}],
+            }
+
+            resp = safe_request(
+                method="POST",
+                url=url,
+                headers=headers,
+                json=body,
+                timeout=(connect_timeout, read_timeout),
+            )
+
+            if resp.status_code == 200:
+                return {
+                    "ok": True,
+                    "status": 200,
+                    "message": "Connection successful",
+                    "protocol": "anthropic",
+                    "model_available": True,
+                }
+            elif resp.status_code == 401:
+                return {
+                    "ok": False,
+                    "status": 401,
+                    "message": "Authentication failed - invalid API key",
+                    "error_type": "auth_failed",
+                }
+            elif resp.status_code == 403:
+                return {
+                    "ok": False,
+                    "status": 403,
+                    "message": "Forbidden - insufficient permissions",
+                    "error_type": "forbidden",
+                }
+            elif resp.status_code == 404:
+                if model:
+                    return {
+                        "ok": False,
+                        "status": 404,
+                        "message": f"Model '{model}' not found",
+                        "error_type": "model_not_found",
+                    }
+                return {
+                    "ok": False,
+                    "status": 404,
+                    "message": "Endpoint not found - check base URL",
+                    "error_type": "not_found",
+                }
+            elif resp.status_code == 429:
+                return {
+                    "ok": False,
+                    "status": 429,
+                    "message": "Rate limited - too many requests",
+                    "error_type": "rate_limited",
+                }
+            else:
+                return {
+                    "ok": False,
+                    "status": resp.status_code,
+                    "message": f"Unexpected response: status {resp.status_code}",
+                    "error_type": "unknown_error",
+                }
+
+        except OutboundUrlBlockedError:
+            return {
+                "ok": False,
+                "status": None,
+                "message": "Connection blocked by security policy",
+                "error_type": "ssrf_blocked",
+            }
+        except Exception as e:
+            error_msg = str(e).lower()
+            if "timeout" in error_msg or "timed out" in error_msg:
+                return {
+                    "ok": False,
+                    "status": None,
+                    "message": "Connection timed out",
+                    "error_type": "connection_timeout",
+                }
+            elif "connection refused" in error_msg:
+                return {
+                    "ok": False,
+                    "status": None,
+                    "message": "Connection refused - server unreachable",
+                    "error_type": "connection_refused",
+                }
+            else:
+                return {
+                    "ok": False,
+                    "status": None,
+                    "message": f"Connection failed: {type(e).__name__}",
+                    "error_type": "connection_error",
+                }
 
     def get_cli_settings_for_tool(
         self,
