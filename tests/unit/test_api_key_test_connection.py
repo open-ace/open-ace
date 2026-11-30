@@ -1,7 +1,8 @@
 """Tests for API Key test connection functionality (Issue #3495)."""
 
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from app.modules.workspace.api_key_proxy import APIKeyProxyService
 
@@ -74,15 +75,15 @@ class TestOpenAIConnectionTest:
 
     def test_successful_connection(self, mock_service):
         """Test successful OpenAI connection."""
-        with patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate, \
-             patch("app.utils.outbound_url_guard.safe_request") as mock_request:
+        with (
+            patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+            patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+        ):
             mock_validate.return_value = MagicMock(allowed=True)
 
             mock_response = MagicMock()
             mock_response.status_code = 200
-            mock_response.json.return_value = {
-                "data": [{"id": "gpt-4o"}, {"id": "gpt-3.5-turbo"}]
-            }
+            mock_response.json.return_value = {"data": [{"id": "gpt-4o"}, {"id": "gpt-3.5-turbo"}]}
             mock_request.return_value = mock_response
 
             result = mock_service._test_openai_connection(
@@ -98,15 +99,15 @@ class TestOpenAIConnectionTest:
 
     def test_model_available(self, mock_service):
         """Test model availability check."""
-        with patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate, \
-             patch("app.utils.outbound_url_guard.safe_request") as mock_request:
+        with (
+            patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+            patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+        ):
             mock_validate.return_value = MagicMock(allowed=True)
 
             mock_response = MagicMock()
             mock_response.status_code = 200
-            mock_response.json.return_value = {
-                "data": [{"id": "gpt-4o"}, {"id": "gpt-3.5-turbo"}]
-            }
+            mock_response.json.return_value = {"data": [{"id": "gpt-4o"}, {"id": "gpt-3.5-turbo"}]}
             mock_request.return_value = mock_response
 
             result = mock_service._test_openai_connection(
@@ -121,8 +122,10 @@ class TestOpenAIConnectionTest:
 
     def test_auth_failed(self, mock_service):
         """Test authentication failure (401)."""
-        with patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate, \
-             patch("app.utils.outbound_url_guard.safe_request") as mock_request:
+        with (
+            patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+            patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+        ):
             mock_validate.return_value = MagicMock(allowed=True)
 
             mock_response = MagicMock()
@@ -157,8 +160,10 @@ class TestOpenAIConnectionTest:
 
     def test_connection_timeout(self, mock_service):
         """Test connection timeout."""
-        with patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate, \
-             patch("app.utils.outbound_url_guard.safe_request") as mock_request:
+        with (
+            patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+            patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+        ):
             mock_validate.return_value = MagicMock(allowed=True)
             mock_request.side_effect = Exception("Connection timed out")
 
@@ -174,8 +179,10 @@ class TestOpenAIConnectionTest:
 
     def test_connection_refused(self, mock_service):
         """Test connection refused."""
-        with patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate, \
-             patch("app.utils.outbound_url_guard.safe_request") as mock_request:
+        with (
+            patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+            patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+        ):
             mock_validate.return_value = MagicMock(allowed=True)
             mock_request.side_effect = Exception("Connection refused")
 
@@ -201,8 +208,10 @@ class TestAnthropicConnectionTest:
 
     def test_successful_connection(self, mock_service):
         """Test successful Anthropic connection."""
-        with patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate, \
-             patch("app.utils.outbound_url_guard.safe_request") as mock_request:
+        with (
+            patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+            patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+        ):
             mock_validate.return_value = MagicMock(allowed=True)
 
             mock_response = MagicMock()
@@ -222,8 +231,10 @@ class TestAnthropicConnectionTest:
 
     def test_auth_failed(self, mock_service):
         """Test authentication failure (401)."""
-        with patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate, \
-             patch("app.utils.outbound_url_guard.safe_request") as mock_request:
+        with (
+            patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+            patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+        ):
             mock_validate.return_value = MagicMock(allowed=True)
 
             mock_response = MagicMock()

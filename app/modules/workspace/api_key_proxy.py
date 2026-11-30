@@ -1504,10 +1504,7 @@ class APIKeyProxyService:
         """
         import os
 
-        from app.utils.llm_proxy_url_validator import (
-            sanitize_error_message,
-            validate_llm_proxy_url,
-        )
+        from app.utils.llm_proxy_url_validator import sanitize_error_message, validate_llm_proxy_url
         from app.utils.outbound_url_guard import OutboundUrlBlockedError, safe_request
 
         # Determine target URL
