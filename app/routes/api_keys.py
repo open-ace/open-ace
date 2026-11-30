@@ -182,3 +182,57 @@ def delete_api_key(key_id):
         return jsonify({"success": True, "message": "API key deleted"})
     # Issue #2327: 返回 403 而非 404，避免信息泄露
     return jsonify({"error": "API key not found or access denied"}), 403
+
+
+@api_keys_bp.route("/api-keys/<int:key_id>/test", methods=["POST"])
+@api_key_admin_required
+def test_api_key_connection(key_id):
+    """Test API key connection. Admin only.
+
+    Issue #3495: API Key connection test functionality.
+
+    Tests whether the configured API key is valid and can connect to the
+    specified base URL. Optionally tests if a specific model is available.
+
+    Request body (optional):
+        {
+            "model": "gpt-4o"  # Optional model name to test availability
+        }
+
+    Response:
+        {
+            "success": true,
+            "data": {
+                "ok": true,
+                "status": 200,
+                "message": "Connection successful",
+                "model_available": true,
+                "protocol": "openai"
+            }
+        }
+
+    Error types:
+        - connection_timeout: Network timeout
+        - connection_refused: Server unreachable
+        - auth_failed: Invalid API key (401)
+        - forbidden: Insufficient permissions (403)
+        - model_not_found: Specified model doesn't exist (404)
+        - rate_limited: Too many requests (429)
+        - ssrf_blocked: URL blocked by security policy
+        - unsupported_protocol: Provider protocol not supported
+    """
+    data = request.get_json(silent=True) or {}
+    model = data.get("model")
+
+    # 从 Flask g 获取已验证的 ActorScope
+    scope = g.actor_scope
+
+    api_proxy = get_api_key_proxy_service()
+
+    result = api_proxy.test_connection(
+        key_id=key_id,
+        tenant_id=scope.target_tenant_id,
+        model=model,
+    )
+
+    return jsonify({"success": True, "data": result})
