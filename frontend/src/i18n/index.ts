@@ -9301,12 +9301,10 @@ export const translations: Record<Language, Translations> = {
       '민감하지 않은 설정만 구성하세요 (provider, model 등). API 키나 Base URL은 포함하지 마세요 — 프록시를 통해 자동으로 주입됩니다.',
     zcodeSettingsInvalid: 'ZCode 설정 JSON이 잘못되었습니다',
     providerCannotChange: '공급자를 변경할 수 없습니다',
-    providerIsProtocol:
-      '이 필드는 API 프로토콜 유형을 나타내며, 특정 서비스 제공업체가 아닙니다.',
+    providerIsProtocol: '이 필드는 API 프로토콜 유형을 나타내며, 특정 서비스 제공업체가 아닙니다.',
     providerWhyNoRealProviders:
       'Bailian, DeepSeek, Z.AI 등의 제공업체는 동일한 프로토콜을 사용합니다. 키 생성 시 base_url로 특정 제공업체를 설정할 수 있습니다.',
-    providerChangeHint:
-      '다른 프로토콜을 사용하려면 이 키를 삭제하고 새 키를 생성하세요.',
+    providerChangeHint: '다른 프로토콜을 사용하려면 이 키를 삭제하고 새 키를 생성하세요.',
 
     // Fullscreen
     enterFullscreen: '전체 화면',
