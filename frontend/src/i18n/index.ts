@@ -2091,7 +2091,8 @@ export const translations: Record<Language, Translations> = {
     enterKeyName: 'Enter key name',
     enterApiKey: 'Enter API key',
     enterApiKeyOptional: 'Enter new API key (leave blank to keep existing)',
-    apiKeyEditHint: 'Leave blank to keep the existing API key unchanged. Enter a new value to update the key.',
+    apiKeyEditHint:
+      'Leave blank to keep the existing API key unchanged. Enter a new value to update the key.',
     enterBaseUrl: 'Enter base URL',
     noApiKeys: 'No API keys configured',
     noApiKeysDescription: 'Add API keys to enable LLM proxy for remote agents.',
