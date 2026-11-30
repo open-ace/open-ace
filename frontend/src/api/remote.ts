@@ -93,6 +93,7 @@ export interface StoreApiKeyRequest {
 export interface UpdateApiKeyRequest {
   keyId: number;
   key_name?: string;
+  api_key?: string;
   base_url?: string;
   cli_tools?: string;
   cli_settings?: string;

@@ -115,6 +115,7 @@ def update_api_key(key_id):
 
     data = request.get_json() or {}
     key_name = data.get("key_name")
+    api_key = data.get("api_key")
     base_url = data.get("base_url")
     cli_tools = data.get("cli_tools")
     cli_settings = data.get("cli_settings")
@@ -149,6 +150,7 @@ def update_api_key(key_id):
         scope=scope_field,
         priority=int(priority) if priority is not None else None,
         weight=int(weight) if weight is not None else None,
+        api_key=api_key,
     )
 
     if success:

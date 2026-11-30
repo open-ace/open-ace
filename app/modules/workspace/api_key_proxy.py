@@ -1095,6 +1095,7 @@ class APIKeyProxyService:
         scope: str | None = None,
         priority: int | None = None,
         weight: int | None = None,
+        api_key: str | None = None,
     ) -> bool:
         """
         Update an API key by its ID.
@@ -1110,6 +1111,7 @@ class APIKeyProxyService:
             scope: Optional scope ('local', 'remote', 'shared').
             priority: Optional priority (higher = preferred).
             weight: Optional weight for weighted random selection.
+            api_key: Optional new API key value to encrypt and store.
 
         Returns:
             True if updated successfully, False otherwise.
@@ -1186,6 +1188,13 @@ class APIKeyProxyService:
         if weight is not None:
             updates.append(f"weight = {_param()}")
             values.append(weight)
+        if api_key is not None:
+            encrypted = self._encrypt_key(api_key)
+            key_hash = self._hash_key(api_key)
+            updates.append(f"encrypted_key = {_param()}")
+            values.append(encrypted)
+            updates.append(f"key_hash = {_param()}")
+            values.append(key_hash)
 
         if not updates:
             conn.close()

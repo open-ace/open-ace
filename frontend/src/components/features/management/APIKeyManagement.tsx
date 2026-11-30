@@ -588,6 +588,7 @@ export const APIKeyManagement: React.FC = () => {
       await updateApiKey.mutateAsync({
         keyId: editTarget.id,
         key_name: formData.key_name,
+        api_key: formData.api_key || undefined,
         base_url: formData.base_url || undefined,
         cli_tools: JSON.stringify(formData.cli_tools),
         cli_settings: buildCliSettingsJson(),
@@ -1090,6 +1091,16 @@ export const APIKeyManagement: React.FC = () => {
             onChange={(v) => setFormData({ ...formData, key_name: v })}
             placeholder={t('enterKeyName', language)}
           />
+        </div>
+        <div className="mb-3">
+          <label className="form-label">{t('apiKey', language)}</label>
+          <TextInput
+            type="password"
+            value={formData.api_key}
+            onChange={(v) => setFormData({ ...formData, api_key: v })}
+            placeholder={t('enterApiKeyOptional', language)}
+          />
+          <small className="text-muted">{t('apiKeyEditHint', language)}</small>
         </div>
         <div className="mb-3">
           <label className="form-label">{t('baseUrl', language)}</label>
