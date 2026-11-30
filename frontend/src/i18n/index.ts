@@ -2117,6 +2117,11 @@ export const translations: Record<Language, Translations> = {
     jsonValid: 'JSON is valid',
     jsonInvalid: 'JSON is invalid',
     providerCannotChange: 'Provider cannot be changed',
+    providerIsProtocol:
+      'This field represents the API protocol type, not a specific service provider.',
+    providerWhyNoRealProviders:
+      'Providers like Bailian, DeepSeek, and Z.AI use the same protocols. Configure base_url for specific providers during key creation.',
+    providerChangeHint: 'To use a different protocol, please delete this key and create a new one.',
 
     // Scope options (scope key is defined in SSO section above)
     scopeShared: 'Shared (Local + Remote)',
@@ -4661,6 +4666,10 @@ export const translations: Record<Language, Translations> = {
     jsonValid: 'JSON 格式正确',
     jsonInvalid: 'JSON 格式错误',
     providerCannotChange: '提供商不可更改',
+    providerIsProtocol: '此字段代表 API 协议类型，而非具体的服务提供商。',
+    providerWhyNoRealProviders:
+      '百炼、DeepSeek、Z.AI 等提供商使用相同的协议。创建密钥时可通过 base_url 配置具体提供商。',
+    providerChangeHint: '如需使用其他协议，请删除此密钥后创建新密钥。',
 
     // Scope 选项 (scope key 定义在 SSO 部分)
     scopeShared: '共享（本地 + 远程）',
@@ -7391,6 +7400,12 @@ export const translations: Record<Language, Translations> = {
     jsonValid: 'JSON は有効です',
     jsonInvalid: 'JSON は無効です',
     providerCannotChange: 'プロバイダーは変更できません',
+    providerIsProtocol:
+      'このフィールドは API プロトコルタイプを表し、特定のサービスプロバイダーではありません。',
+    providerWhyNoRealProviders:
+      'Bailian、DeepSeek、Z.AI などのプロバイダーは同じプロトコルを使用します。鍵作成時に base_url で特定のプロバイダーを設定できます。',
+    providerChangeHint:
+      '別のプロトコルを使用するには、この鍵を削除して新しい鍵を作成してください。',
 
     // Scope options (scope key is defined in SSO section above)
     scopeShared: '共有（ローカル + リモート）',
@@ -9286,6 +9301,10 @@ export const translations: Record<Language, Translations> = {
       '민감하지 않은 설정만 구성하세요 (provider, model 등). API 키나 Base URL은 포함하지 마세요 — 프록시를 통해 자동으로 주입됩니다.',
     zcodeSettingsInvalid: 'ZCode 설정 JSON이 잘못되었습니다',
     providerCannotChange: '공급자를 변경할 수 없습니다',
+    providerIsProtocol: '이 필드는 API 프로토콜 유형을 나타내며, 특정 서비스 제공업체가 아닙니다.',
+    providerWhyNoRealProviders:
+      'Bailian, DeepSeek, Z.AI 등의 제공업체는 동일한 프로토콜을 사용합니다. 키 생성 시 base_url로 특정 제공업체를 설정할 수 있습니다.',
+    providerChangeHint: '다른 프로토콜을 사용하려면 이 키를 삭제하고 새 키를 생성하세요.',
 
     // Fullscreen
     enterFullscreen: '전체 화면',
