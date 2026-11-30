@@ -341,6 +341,9 @@ describe('i18n', () => {
       'jsonValid',
       'jsonInvalid',
       'providerCannotChange',
+      'providerIsProtocol',
+      'providerWhyNoRealProviders',
+      'providerChangeHint',
       // Scope options
       'scope',
       'scopeShared',

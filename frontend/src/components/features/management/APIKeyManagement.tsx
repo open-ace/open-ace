@@ -1082,7 +1082,20 @@ export const APIKeyManagement: React.FC = () => {
           <Badge variant={providerBadgeVariant[formData.provider] || 'secondary'}>
             {formData.provider}
           </Badge>
-          <small className="text-muted d-block mt-1">{t('providerCannotChange', language)}</small>
+          <div className="mt-2 provider-help-block">
+            <small className="text-muted d-block">{t('providerCannotChange', language)}</small>
+            <small className="text-muted d-block mt-1">
+              <i className="bi bi-info-circle me-1"></i>
+              {t('providerIsProtocol', language)}
+            </small>
+            <small className="text-muted d-block mt-1">
+              {t('providerWhyNoRealProviders', language)}
+            </small>
+            <small className="text-info d-block mt-1">
+              <i className="bi bi-lightbulb me-1"></i>
+              {t('providerChangeHint', language)}
+            </small>
+          </div>
         </div>
         <div className="mb-3">
           <label className="form-label">{t('keyName', language)}</label>
