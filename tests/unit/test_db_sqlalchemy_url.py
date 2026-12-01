@@ -15,8 +15,7 @@ from scripts.shared.db import normalize_sqlalchemy_url
 
 def test_bare_postgresql_url_is_pinned_and_tail_is_byte_exact():
     raw = (
-        "postgresql://svc:p%40ss%2Fword@db.example:5432/appdb"
-        "?gssencmode=disable&sslmode=require"
+        "postgresql://svc:p%40ss%2Fword@db.example:5432/appdb" "?gssencmode=disable&sslmode=require"
     )
     normalized = normalize_sqlalchemy_url(raw)
 
@@ -28,9 +27,7 @@ def test_bare_postgresql_url_is_pinned_and_tail_is_byte_exact():
 
 def test_scheme_match_is_case_insensitive_without_rewriting_bytes():
     raw = "PostgreSQL://svc@db.example/appdb?gssencmode=disable"
-    assert normalize_sqlalchemy_url(raw) == (
-        "postgresql+psycopg2://" + raw[len("PostgreSQL://") :]
-    )
+    assert normalize_sqlalchemy_url(raw) == ("postgresql+psycopg2://" + raw[len("PostgreSQL://") :])
 
 
 @pytest.mark.parametrize(
