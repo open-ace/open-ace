@@ -160,3 +160,42 @@ def test_main_rejects_empty_version_table(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert rc == 1
     assert "no revision row" in err
+
+
+def test_main_normalizes_database_url_override(tmp_path, monkeypatch, capsys):
+    """The --database-url override goes through the same normalizer (Issue #3508)."""
+    import scripts.check_min_revision as mod
+
+    db_path = tmp_path / "override.db"
+    _stamp_sqlite(db_path, BASELINE_REVISION)
+    url = f"sqlite:///{db_path}"
+    monkeypatch.setattr(sys, "argv", ["check_min_revision.py", "--database-url", url])
+
+    seen = []
+    original = mod.normalize_sqlalchemy_url
+
+    def spy(value):
+        seen.append(value)
+        return original(value)
+
+    monkeypatch.setattr(mod, "normalize_sqlalchemy_url", spy)
+
+    assert mod.main() == 0
+    assert seen == [url]
+
+
+def test_main_reports_execution_failure_without_traceback(monkeypatch, capsys):
+    """A driver import error is exit 2 and never a bare traceback (Issue #3508)."""
+    import scripts.check_min_revision as mod
+
+    monkeypatch.setattr(mod, "_get_db_url", lambda: "postgresql://svc@db.example/appdb")
+
+    def missing_driver(url):
+        raise ModuleNotFoundError("No module named 'psycopg'")
+
+    monkeypatch.setattr(mod.sa, "create_engine", missing_driver)
+
+    assert mod.main() == 2
+    err = capsys.readouterr().err
+    assert "failed to execute" in err
+    assert "Traceback" not in err

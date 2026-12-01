@@ -169,11 +169,12 @@ class SchedulerWorker:
                 CompatibilityPolicy,
                 SchemaErrorCategory,
             )
-            from scripts.shared.db import _get_db_url
+            from scripts.shared.db import _get_db_url, normalize_sqlalchemy_url
 
-            # Get database URL and create SQLAlchemy engine
+            # Get database URL and create SQLAlchemy engine. Only the engine
+            # gets the driver-pinned URL; psycopg2 callers keep the raw URL.
             database_url = _get_db_url()
-            engine = sa.create_engine(database_url)
+            engine = sa.create_engine(normalize_sqlalchemy_url(database_url))
             try:
                 with engine.connect() as conn:
                     # Use SchemaCompatibilityService

@@ -38,7 +38,7 @@ from app.repositories.schema_guard import get_environment_mode
 from app.services.schema_compatibility_service import get_schema_compatibility_service
 from app.services.schema_compatibility_types import CompatibilityPolicy, SchemaErrorCategory
 from migrations.baseline import BASELINE_REVISION
-from scripts.shared.db import _get_db_url
+from scripts.shared.db import _get_db_url, normalize_sqlalchemy_url
 
 # Keep these functions for backward compatibility with existing tests
 _REVISION_RE = re.compile(r"^revision\s*:\s*str\s*=\s*['\"]([^'\"]+)['\"]", re.MULTILINE)
@@ -105,6 +105,7 @@ def main() -> int:
     Returns:
         0 if database is compatible
         1 if database is incompatible
+        2 if the check itself failed to execute (driver/config/connection error)
     """
     # Issue #2331: Ensure test context is properly detected before any mode detection
     # This is a defensive measure to avoid RuntimeError in edge cases
@@ -123,7 +124,7 @@ def main() -> int:
         os.environ["OPENACE_SECURITY_MODE"] = "development"
 
     args = build_parser().parse_args()
-    database_url = args.database_url or _get_db_url()
+    database_url = normalize_sqlalchemy_url(args.database_url or _get_db_url())
 
     # Map policy string to enum
     policy_map = {
@@ -141,9 +142,11 @@ def main() -> int:
     else:
         policy = policy_map[args.policy]
 
-    # Create database engine
-    engine = sa.create_engine(database_url)
+    # Create database engine inside the try block: a driver import failure must
+    # be reported as an execution error (exit 2), not as a schema mismatch.
+    engine = None
     try:
+        engine = sa.create_engine(database_url)
         with engine.connect() as connection:
             # Use SchemaCompatibilityService
             service = get_schema_compatibility_service()
@@ -230,14 +233,16 @@ def main() -> int:
             return 1
 
     except Exception as e:
-        print(f"\nERROR: Schema compatibility check failed: {e}", file=sys.stderr)
+        print(f"\nERROR: Schema compatibility check failed to execute: {e}", file=sys.stderr)
         print("\nThis could indicate:", file=sys.stderr)
+        print("  - Missing database driver for the configured Python interpreter", file=sys.stderr)
         print("  - Database connection issues", file=sys.stderr)
         print("  - Missing or corrupted Alembic configuration", file=sys.stderr)
         print("  - Invalid migration files", file=sys.stderr)
-        return 1
+        return 2
     finally:
-        engine.dispose()
+        if engine is not None:
+            engine.dispose()
 
 
 if __name__ == "__main__":

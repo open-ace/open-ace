@@ -56,14 +56,18 @@ def get_url():
     ``DATABASE_URL`` / ``~/.open-ace/config.json`` and adds
     ``gssencmode=disable`` for PostgreSQL under sudo to prevent the
     GSSAPI/Kerberos crash (SIGSEGV).
+
+    Either source is passed through ``normalize_sqlalchemy_url`` so a bare
+    PostgreSQL URL is pinned to psycopg2 for SQLAlchemy; the original URL is
+    never written back to the config.
     """
+    from scripts.shared.db import _get_db_url, normalize_sqlalchemy_url
+
     configured = config.get_main_option("sqlalchemy.url")
     if configured:
-        return configured
+        return normalize_sqlalchemy_url(configured)
 
-    from scripts.shared.db import _get_db_url
-
-    return _get_db_url()
+    return normalize_sqlalchemy_url(_get_db_url())
 
 
 def run_migrations_offline() -> None:

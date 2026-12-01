@@ -74,6 +74,31 @@ def _get_db_url() -> str:
     return cast(str, _db_url_cache)
 
 
+def normalize_sqlalchemy_url(url: str) -> str:
+    """Return a SQLAlchemy URL pinned to psycopg2 for PostgreSQL.
+
+    SQLAlchemy 2.x selects psycopg3 for a bare ``postgresql://`` URL, but the
+    production requirements only provide psycopg2. Replace just the scheme
+    prefix so the remainder -- URL-encoded credentials, port, database name and
+    query parameters such as ``gssencmode=disable`` -- is preserved byte for
+    byte. URLs that already name a driver, SQLite URLs and unknown schemes are
+    returned unchanged.
+
+    This helper is deliberately pure string manipulation: it imports neither
+    SQLAlchemy nor app modules and never changes the raw URL returned by
+    ``_get_db_url()`` for ``psycopg2.connect()`` callers.
+    """
+    scheme, sep, rest = url.partition("://")
+    if not sep or scheme.lower() != "postgresql":
+        return url
+    return "postgresql+psycopg2://" + rest
+
+
+def get_sqlalchemy_url() -> str:
+    """Configured database URL normalized for SQLAlchemy consumers only."""
+    return normalize_sqlalchemy_url(_get_db_url())
+
+
 def is_postgresql() -> bool:
     """Check if using PostgreSQL database."""
     return _get_db_url().startswith("postgresql")
