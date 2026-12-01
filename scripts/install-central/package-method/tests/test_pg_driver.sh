@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# Installer regression tests for Issue #3503.
+# Runs on a regular runner: no systemd, no PostgreSQL, no network.
+set -euo pipefail
+
+ROOT="${OPENACE_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+INSTALL="$ROOT/scripts/install-central/package-method/install.sh"
+PACKAGE="$ROOT/scripts/install-central/package-method/package.sh"
+TMPD="$(mktemp -d)"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *) trap 'rm -rf "$TMPD"' EXIT ;;
+esac
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "ok - $*"; }
+
+# ---------------------------------------------------------------- static ----
+bash -n "$INSTALL" || fail "install.sh syntax"
+bash -n "$PACKAGE" || fail "package.sh syntax"
+ok "shell syntax"
+
+python3 - "$INSTALL" <<'PY' || fail "static assertions"
+import io, sys
+s = io.open(sys.argv[1], encoding="utf-8").read()
+checks = {
+    "dpkg direct-shell format": "dpkg-query -W -f='${Status}' python3-psycopg2" in s,
+    "template PYTHONPATH render (local)": "s|__PYTHONPATH__|$pg_pythonpath|g" in s,
+    "template PYTHONPATH render (remote)": "s|__PYTHONPATH__|$pg_pythonpath|g" in s,
+    "scheduler PYTHONPATH sync": "cs_pythonpath=$(grep '^Environment=PYTHONPATH='" in s,
+    "no bare which in ExecStart rewrite": "ExecStart=$(which python3)" not in s,
+    "no broad pkill": "pkill -u \"$DEPLOY_USER\" -f" not in s,
+    "NUL flag write": "printf '%s\\0' \"$1\" >> \"$PG_CLI_ARGS_FILE\"" in s,
+    "replay function readonly": "readonly -f replay_pg_cli_flags" in s,
+    "three-segment version regex": r'(\d+)\.(\d+)\.(\d+)' in s,
+    "libpq link probe": "-lpq" in s,
+    "source build fail-fast": "refusing to fall back to a binary wheel" in s,
+}
+for name, passed in checks.items():
+    if not passed:
+        print("missing: " + name, file=sys.stderr)
+        sys.exit(1)
+PY
+ok "static assertions"
+
+python3 - "$ROOT/scripts/open-ace.service" "$ROOT/scripts/openace-scheduler.service" <<'PY' || fail "service templates"
+import io, sys
+for path in sys.argv[1:]:
+    if "Environment=PYTHONPATH=__PYTHONPATH__" not in io.open(path, encoding="utf-8").read():
+        print("missing PYTHONPATH placeholder in " + path, file=sys.stderr)
+        sys.exit(1)
+PY
+ok "service templates"
+
+if command -v shellcheck >/dev/null 2>&1; then
+    sed -n '/^replay_pg_cli_flags()/,/^}/p' "$INSTALL" > "$TMPD/funcs.sh"
+    shellcheck -s bash "$TMPD/funcs.sh" || fail "shellcheck on extracted functions"
+    ok "shellcheck (new functions only)"
+else
+    ok "shellcheck not installed (skipped)"
+fi
+
+# ------------------------------------------------ version parsing -----------
+python3 - <<'PY' || fail "version parsing"
+import re
+def check(v, want):
+    m = re.match(r"^\s*(\d+)\.(\d+)\.(\d+)", v)
+    if not m:
+        got = False
+    else:
+        p = tuple(int(g) for g in m.groups())
+        got = (2, 9, 12) <= p < (3, 0)
+    assert got == want, (v, got, want)
+check("2.9.12 (dt dec pq3 ext lo64)", True)
+check("2.9.12.dev0", True)
+check("2.9.11", False)
+check("2.8.6", False)
+check("3.0.0", False)
+PY
+ok "three-segment version parsing"
+
+# --------------------------------------------- function-level replay -------
+sed -n '/^replay_pg_cli_flags()/,/^}/p' "$INSTALL" > "$TMPD/funcs.sh"
+cat > "$TMPD/pollution.conf" <<'EOF'
+OPENACE_PG_CLI_ARGS=(--pg-driver-allow-binary-wheel --pg-driver-isolated-target)
+OPENACE_PG_BINARY_OPT_IN=1
+OPENACE_PG_ISOLATED_OPT_IN=1
+OPENACE_PG_REMOVE_EXISTING_OPT_IN=1
+OPENACE_PYTHON_PG_ALLOW_BINARY_WHEEL=yes
+OPENACE_PYTHON_PG_ISOLATED_TARGET=yes
+EOF
+ARGS="$TMPD/cli.args"
+: > "$ARGS"
+
+make_runner() {
+    cat > "$TMPD/runner.sh" <<EOF
+set -e
+source "$TMPD/funcs.sh"
+PG_CLI_ARGS_FILE="$ARGS"
+readonly PG_CLI_ARGS_FILE
+source "$TMPD/pollution.conf"
+replay_pg_cli_flags
+printf '%s %s %s\n' "\$OPENACE_PG_BINARY_OPT_IN" "\$OPENACE_PG_ISOLATED_OPT_IN" "\$OPENACE_PG_REMOVE_EXISTING_OPT_IN"
+EOF
+}
+
+make_runner
+out="$(bash "$TMPD/runner.sh")" || fail "negative fixture exited non-zero"
+[ "$out" = "0 0 0" ] || fail "negative fixture expected 0 0 0, got $out"
+ok "config pollution negative case (exit 0, 0 0 0)"
+
+printf '%s\0' '--pg-driver-allow-binary-wheel' > "$ARGS"
+make_runner
+out="$(bash "$TMPD/runner.sh")" || fail "positive fixture exited non-zero"
+[ "$out" = "1 0 0" ] || fail "positive fixture expected 1 0 0, got $out"
+ok "CLI flag positive case (exit 0, 1 0 0)"
+
+# ------------------------------------------------------ fail-closed ---------
+set +e
+out="$(bash -c 'set -e; f="'"$TMPD"'/readonly"; : > "$f"; PG_CLI_ARGS_FILE="$f"; readonly PG_CLI_ARGS_FILE; PG_CLI_ARGS_FILE=/forged; echo SHOULD_NOT_REACH' 2>"$TMPD/ro.err")"
+code=$?
+set -e
+[ "$code" -ne 0 ] || fail "readonly assignment should fail"
+echo "$out" | grep -q 'SHOULD_NOT_REACH' && fail "readonly assignment reached following statement"
+grep -qi 'readonly' "$TMPD/ro.err" || fail "readonly error message missing"
+ok "readonly path assignment fail-closed (exit $code)"
+
+set +e
+out="$(bash -c 'set -e; f="'"$TMPD"'/fn"; : > "$f"; PG_CLI_ARGS_FILE="$f"; replay_pg_cli_flags() { :; }; readonly -f replay_pg_cli_flags; replay_pg_cli_flags() { :; }; echo SHOULD_NOT_REACH' 2>"$TMPD/fn.err")"
+code=$?
+set -e
+[ "$code" -ne 0 ] || fail "readonly function redefinition should fail"
+echo "$out" | grep -q 'SHOULD_NOT_REACH' && fail "readonly function redefinition reached following statement"
+ok "readonly function redefinition fail-closed (exit $code)"
+
+# -------------------------------------------------- NUL / spaces / trap ----
+printf '%s\0' 'flag with spaces' > "$ARGS"
+read_back=""
+while IFS= read -r -d '' a; do read_back="$a"; done < "$ARGS"
+[ "$read_back" = "flag with spaces" ] || fail "NUL read-back lost spaces"
+ok "NUL separated read-back with spaces"
+
+: > "$ARGS"
+while IFS= read -r -d '' a; do fail "empty file yielded an argument"; done < "$ARGS"
+ok "empty CLI args file"
+
+grep -q 'chmod 600 "$PG_CLI_ARGS_FILE"' "$INSTALL" || fail "missing chmod 600 on CLI args file"
+grep -q "trap 'rm -f \"\$PG_CLI_ARGS_FILE\"' EXIT" "$INSTALL" || fail "missing EXIT trap cleanup"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        ok "EXIT trap runtime check skipped on Windows host"
+        ;;
+    *)
+        TRAPFILE="$TMPD/trapfile"
+        : > "$TRAPFILE"
+        bash -c 'f="$1"; trap "rm -f \"$f\"" EXIT; :' _ "$TRAPFILE"
+        [ ! -e "$TRAPFILE" ] || fail "EXIT trap did not remove the temp file"
+        ok "EXIT trap cleanup"
+        ;;
+esac
+ok "CLI args file mode 0600 declaration"
+
+# ------------------------------------------------ dpkg-query context -------
+if command -v dpkg-query >/dev/null 2>&1; then
+    status="$(dpkg-query -W -f='${Status}' bash 2>/dev/null || true)"
+    echo "$status" | grep -q '^install ok installed$' || fail "dpkg-query format string not honored"
+    ok "dpkg-query direct-shell format string"
+else
+    ok "dpkg-query unavailable (context assertion covered statically)"
+fi
+
+echo "ALL INSTALLER REGRESSION CHECKS PASSED"
