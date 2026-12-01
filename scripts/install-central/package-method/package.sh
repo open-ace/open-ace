@@ -470,7 +470,10 @@ if [ "$SKIP_DOWNLOAD" = false ] && [ -f "$PROJECT_DIR/requirements.txt" ]; then
     # Users should install system package python3-psycopg2 instead
     # psycogreen only has source distributions (no wheels), handled separately below
     TEMP_REQ=$(mktemp)
-    grep -v -e "psycopg2-binary" -e "psycogreen" "$PROJECT_DIR/requirements.txt" > "$TEMP_REQ" || true
+    # Issue #3503: keep psycopg2-binary so offline installs can use a wheel
+    # when a source build is impossible; psycogreen is a source dist and is
+    # downloaded separately below.
+    grep -v -e "psycogreen" "$PROJECT_DIR/requirements.txt" > "$TEMP_REQ" || true
 
     # Download dependencies
     # Note: --prefer-binary requires pip 20.3+, check version before using
@@ -488,6 +491,15 @@ if [ "$SKIP_DOWNLOAD" = false ] && [ -f "$PROJECT_DIR/requirements.txt" ]; then
     fi
 
     if [ -n "$PIP_CMD" ]; then
+        # Issue #3503: vendor the psycopg2 source distribution so offline
+        # installs can build against the system libpq instead of a bundled one.
+        PG_SDIST_REQ=$(mktemp)
+        printf 'psycopg2>=2.9.12,<3\n' > "$PG_SDIST_REQ"
+        $PIP_CMD download --no-binary=psycopg2 --no-deps -r "$PG_SDIST_REQ" \
+            -d "$VENDOR_DIR" 2>/dev/null || \
+            echo -e "${YELLOW}Warning: could not download psycopg2 sdist${NC}"
+        rm -f "$PG_SDIST_REQ"
+
         # Download wheels for multiple Python versions to support all target versions.
         # pip install will automatically select the matching wheel during installation.
         # Note: This increases vendor directory size but ensures offline compatibility.
@@ -539,6 +551,26 @@ if [ "$SKIP_DOWNLOAD" = false ] && [ -f "$PROJECT_DIR/requirements.txt" ]; then
                     --prefer-binary 2>/dev/null || \
                 echo -e "${YELLOW}Warning: Could not download ${abi} wheels for some packages${NC}"
             fi
+
+            # Issue #3503: psycopg2-binary wheels for every supported ABI.
+            # Without this, offline installs under Python 3.13/3.14 have no
+            # driver when a source build is not possible.
+            PG_WHEEL_REQ=$(mktemp)
+            printf 'psycopg2-binary>=2.9.12,<3\n' > "$PG_WHEEL_REQ"
+            $PIP_CMD download -r "$PG_WHEEL_REQ" -d "$VENDOR_DIR" \
+                --python-version "$py_ver" \
+                --platform manylinux2014_x86_64 \
+                --platform manylinux_2_17_x86_64 \
+                --implementation cp \
+                --abi "$abi" \
+                --only-binary=:all: 2>/dev/null || \
+            $PIP_CMD download -r "$PG_WHEEL_REQ" -d "$VENDOR_DIR" \
+                --python-version "$py_ver" \
+                --implementation cp \
+                --abi "$abi" \
+                --only-binary=:all: 2>/dev/null || \
+                echo -e "${YELLOW}Warning: Could not download ${abi} psycopg2-binary wheel${NC}"
+            rm -f "$PG_WHEEL_REQ"
         done
 
         # Final pass: download pure Python wheels (py3-none-any) and any missing packages.
@@ -574,7 +606,7 @@ if [ "$SKIP_DOWNLOAD" = false ] && [ -f "$PROJECT_DIR/requirements.txt" ]; then
     # Count downloaded packages
     pkg_count=$(ls -1 "$VENDOR_DIR"/*.whl 2>/dev/null | wc -l | tr -d ' ')
     echo "  [OK] Downloaded $pkg_count packages to vendor/"
-    echo -e "${YELLOW}Note: psycopg2-binary excluded. Install will use system package python3-psycopg2.${NC}"
+    echo -e "${YELLOW}Note: psycopg2 sdist and binary wheels are vendored; the installer selects the driver for the service interpreter.${NC}"
 
     # Cache the vendor directory for future use
     echo -e "${YELLOW}Caching vendor directory for future packages...${NC}"
