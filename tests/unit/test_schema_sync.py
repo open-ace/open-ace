@@ -169,3 +169,20 @@ def test_compare_sqlite_snapshots_ignores_column_order_and_where_formatting_nois
     diff = schema_sync.compare_sqlite_snapshots(actual, expected)
 
     assert not diff.has_drift()
+
+
+def test_clean_postgres_schema_drops_pg17_only_set_statement():
+    """pg_dump 17 GUCs must not leak into the PG15 installation snapshot."""
+    from scripts.generate_schema import clean_postgres_schema
+
+    dump = """SET statement_timeout = 0;
+SET transaction_timeout = 0;
+CREATE TABLE users (
+    id integer NOT NULL
+);
+"""
+    cleaned = clean_postgres_schema(dump)
+
+    assert "CREATE TABLE users" in cleaned
+    assert "SET statement_timeout = 0;" in cleaned
+    assert "transaction_timeout" not in cleaned

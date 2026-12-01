@@ -94,11 +94,6 @@ def normalize_sqlalchemy_url(url: str) -> str:
     return "postgresql+psycopg2://" + rest
 
 
-def get_sqlalchemy_url() -> str:
-    """Configured database URL normalized for SQLAlchemy consumers only."""
-    return normalize_sqlalchemy_url(_get_db_url())
-
-
 def is_postgresql() -> bool:
     """Check if using PostgreSQL database."""
     return _get_db_url().startswith("postgresql")

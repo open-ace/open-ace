@@ -103,6 +103,11 @@ def clean_postgres_schema(input_sql):
         "Dumped from database",
         "Dumped by pg_dump",
         "set_config",  # SELECT pg_catalog.set_config('search_path', '', false)
+        # pg_dump 17 emits this GUC, but the project targets PostgreSQL 15 and
+        # earlier; executing it on PG15 logs an "unrecognized configuration
+        # parameter" error. Drop it at generation time so the committed
+        # snapshot stays compatible with the deployment/CI server version.
+        "SET transaction_timeout =",
     ]
 
     # Lines to skip if they start with certain patterns
