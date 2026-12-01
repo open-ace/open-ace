@@ -23,6 +23,9 @@ Environment=OPENACE_ENCRYPTION_KEY=__OPENACE_ENCRYPTION_KEY__
 Environment=WORKSPACE_BASE_DIR=__WORKSPACE_BASE_DIR__
 Environment=OPENACE_INSTALL_METHOD=package
 Environment=OPENACE_SECURITY_MODE=__SECURITY_MODE__
+# Isolated psycopg2 driver target (Issue #3503); empty unless the installer
+# was explicitly started with --pg-driver-isolated-target.
+Environment=PYTHONPATH=__PYTHONPATH__
 
 # Secrets (OPENACE_ENCRYPTION_KEY; encrypts API keys / SMTP passwords). The web
 # service must share the SAME key as the scheduler worker (openace-scheduler.

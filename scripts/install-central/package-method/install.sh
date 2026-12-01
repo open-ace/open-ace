@@ -145,6 +145,547 @@ check_python_version_remote() {
 }
 
 
+
+# ============================================================================
+# Issue #3503: service interpreter resolution
+# ============================================================================
+
+# Resolve the exact interpreter that the systemd unit uses (or will use).
+resolve_service_python() {
+    if [ -n "$OPENACE_SERVICE_PYTHON" ]; then
+        return 0
+    fi
+    local unit="" py=""
+    if command -v systemctl >/dev/null 2>&1 && systemctl cat open-ace.service >/dev/null 2>&1; then
+        unit=$(systemctl show open-ace.service -p FragmentPath --value 2>/dev/null)
+        [ -n "$unit" ] && [ -f "$unit" ] || unit="/etc/systemd/system/open-ace.service"
+    fi
+    if [ -n "$unit" ] && [ -f "$unit" ]; then
+        py=$(grep '^ExecStart=' "$unit" | tail -1 | sed -E 's/^ExecStart=([^ ]+) .*/\1/')
+    fi
+    if [ -z "$py" ]; then
+        py=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
+    fi
+    if [ -z "$py" ] || [ ! -x "$py" ]; then
+        print_error "Cannot resolve the service Python interpreter (Issue #3503)"
+        exit 1
+    fi
+    local pyver
+    pyver=$("$py" -c "import sys; print(sys.version_info.major * 100 + sys.version_info.minor)" 2>/dev/null || echo 0)
+    if [ "$pyver" -lt 310 ]; then
+        print_error "Service Python interpreter is older than 3.10: $py"
+        exit 1
+    fi
+    OPENACE_SERVICE_PYTHON="$py"
+    print_info "Service Python interpreter: $py"
+}
+
+# Same resolution on a remote host, derived from its installed unit when present.
+resolve_service_python_remote() {
+    local remote="$1" py
+    py=$(ssh "$remote" 'f=$(systemctl show open-ace.service -p FragmentPath --value 2>/dev/null); if [ -n "$f" ] && [ -f "$f" ]; then grep "^ExecStart=" "$f" | tail -1 | sed -E "s/^ExecStart=([^ ]+) .*/\1/"; else command -v python3 || command -v python; fi' 2>/dev/null || true)
+    [ -n "$py" ] || py=$(ssh "$remote" "command -v python3 || command -v python" 2>/dev/null || true)
+    if [ -z "$py" ]; then
+        print_error "Cannot resolve the service Python interpreter on remote (Issue #3503)"
+        return 1
+    fi
+    OPENACE_REMOTE_PYTHON="$py"
+}
+
+# Portable single-quote escaping for /bin/sh.  Bash's ANSI-C quoting form is
+# not understood by /bin/sh, so never use it for su -s /bin/sh commands.
+shell_quote() {
+    printf "'"
+    printf '%s' "$1" | sed "s/'/'\\''/g"
+    printf "'"
+}
+
+# Run a Python command as the service account with an explicit interpreter.
+run_py_as_service_user() {
+    local user="$1"; shift
+    local py="$1"; shift
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != "root" ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$py" "$@"
+        else
+            local quoted="" a
+            for a in "$py" "$@"; do quoted="$quoted $(shell_quote "$a")"; done
+            su -s /bin/sh "$user" -c "$quoted"
+        fi
+    else
+        "$py" "$@"
+    fi
+}
+
+# Stop a no-systemd (nohup) server by PID file and listening port, never by a
+# 'python3.*server.py' pattern (custom interpreters do not match).
+stop_nohup_server() {
+    local port="$1" user="$2" target="$3" pid_file="$3/logs/server.pid"
+    local pids="" pid owner cmd d
+    if [ -f "$pid_file" ]; then
+        pid=$(cat "$pid_file" 2>/dev/null || true)
+        case "$pid" in ''|*[!0-9]*) ;; *) pids="$pid";; esac
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        pids="$pids $(ss -tlnp 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)"
+    else
+        for d in /proc/[0-9]*; do
+            cmd=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null || true)
+            case "$cmd" in *"$target/server.py"*) pids="$pids ${d##*/}";; esac
+        done
+    fi
+    for pid in $(echo "$pids" | tr ' ' '\n' | sort -u); do
+        [ -z "$pid" ] && continue
+        owner=$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ' || true)
+        [ "$owner" = "$user" ] || continue
+        cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+        case "$cmd" in *"$target/server.py"*) kill "$pid" 2>/dev/null || true;; esac
+    done
+    sleep 2
+    if ss -tln 2>/dev/null | grep -q ":$port "; then return 1; fi
+    return 0
+}
+
+# --- psycopg2 driver helpers (Issue #3503) ---------------------------------
+# Version check uses three numeric segments; psycopg2.__version__ looks like
+# "2.9.12 (dt dec pq3 ext lo64)", so only the leading numbers are compared.
+pg_driver_version_ok() {
+    "$1" - <<'PY' >/dev/null 2>&1
+import re, sys
+try:
+    import psycopg2
+except Exception:
+    sys.exit(1)
+m = re.match(r"^\s*(\d+)\.(\d+)\.(\d+)", psycopg2.__version__)
+if not m:
+    sys.exit(1)
+parts = tuple(int(g) for g in m.groups())
+sys.exit(0 if (2, 9, 12) <= parts < (3, 0) else 1)
+PY
+}
+
+pg_driver_is_venv() {
+    "$1" -c "import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)" >/dev/null 2>&1
+}
+
+pg_driver_is_distro_python() {
+    "$1" -c "import sys; p = sys.prefix; sys.exit(0 if p == '/usr' or p.startswith('/usr/') else 1)" >/dev/null 2>&1
+}
+
+# Direct-shell context: ${Status} must not be escaped here.
+pg_pkg_installed() {
+    if command -v rpm >/dev/null 2>&1; then
+        rpm -q python3-psycopg2 >/dev/null 2>&1
+    elif command -v dpkg-query >/dev/null 2>&1; then
+        dpkg-query -W -f='${Status}' python3-psycopg2 2>/dev/null | grep -q '^install ok installed$'
+    else
+        return 1
+    fi
+}
+
+# Return 0 only when removing the system package will not cascade.
+pg_pkg_remove_safe() {
+    if command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+        local rev
+        rev=$(rpm -q --whatrequires python3-psycopg2 2>/dev/null | grep -v '^no package requires' || true)
+        if [ -n "$rev" ]; then
+            print_warning "Refusing to remove python3-psycopg2; required by: $rev"
+            return 1
+        fi
+        return 0
+    elif command -v apt-get >/dev/null 2>&1; then
+        local removed
+        removed=$(apt-get -s remove python3-psycopg2 2>/dev/null \
+            | sed -n '/^The following packages will be REMOVED:/,/^$/p' \
+            | sed '1d' | tr ' ' '\n' | sed '/^$/d')
+        if [ -n "$removed" ] && [ "$removed" != "python3-psycopg2" ]; then
+            print_warning "Refusing to remove python3-psycopg2; apt would also remove: $removed"
+            return 1
+        fi
+        return 0
+    fi
+    return 1
+}
+
+pg_pkg_remove_system() {
+    if command -v dnf >/dev/null 2>&1; then
+        dnf remove -y --setopt=clean_requirements_on_remove=False python3-psycopg2
+    elif command -v yum >/dev/null 2>&1; then
+        yum remove -y python3-psycopg2
+    elif command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get remove -y --no-autoremove python3-psycopg2
+    else
+        return 1
+    fi
+}
+
+# Detect a usable libpq build environment, including the linkable library.
+detect_pg_build_env() {
+    local pg_cfg inc libdir cc
+    pg_cfg=$(command -v pg_config 2>/dev/null) || return 1
+    inc=$("$pg_cfg" --includedir 2>/dev/null) || return 1
+    [ -f "$inc/libpq-fe.h" ] || return 1
+    libdir=$("$pg_cfg" --libdir 2>/dev/null) || return 1
+    cc=$(command -v gcc 2>/dev/null || command -v cc 2>/dev/null) || return 1
+    if ! printf 'int main(void){return 0;}\n' | "$cc" -x c - -L"$libdir" -lpq -o /dev/null 2>/dev/null; then
+        # A runtime-only libpq.so.5 is NOT sufficient. Try pkg-config's own
+        # flags and require an actual successful link before declaring success.
+        if pkg-config --exists libpq 2>/dev/null; then
+            local pc_cflags pc_libs
+            pc_cflags=$(pkg-config --cflags libpq 2>/dev/null || true)
+            pc_libs=$(pkg-config --libs libpq 2>/dev/null || true)
+            printf 'int main(void){return 0;}\n' | "$cc" -x c - $pc_cflags -o /dev/null $pc_libs 2>/dev/null || return 1
+        else
+            return 1
+        fi
+    fi
+    PG_DRIVER_PG_CONFIG="$pg_cfg"
+    PG_DRIVER_LIBDIR="$libdir"
+    return 0
+}
+
+pg_driver_install_binary_wheel() {
+    local py="$1" vendor="$2" user="$3" abi user_opt="--user"
+    abi=$("$py" -c "import sys; print('cp%d%d' % sys.version_info[:2])" 2>/dev/null || true)
+    if pg_driver_is_venv "$py"; then user_opt=""; fi
+    if [ -n "$vendor" ] && [ -n "$abi" ] && ls "$vendor"/psycopg2_binary-*"$abi"*.whl >/dev/null 2>&1; then
+        run_py_as_service_user "$user" "$py" -m pip install $user_opt --no-warn-script-location \
+            --no-index --find-links="$vendor" 'psycopg2-binary>=2.9.12,<3'
+    else
+        run_py_as_service_user "$user" "$py" -m pip install $user_opt --no-warn-script-location \
+            'psycopg2-binary>=2.9.12,<3'
+    fi
+}
+
+# Final acceptance, equivalent to server.py's startup chain.
+verify_psycopg2_runtime() {
+    local py="$1" user="$2"
+    run_py_as_service_user "$user" "$py" - <<'PY'
+from gevent import monkey
+monkey.patch_all()
+import re
+import sys
+import psycopg2
+import psycogreen.gevent
+m = re.match(r"^\s*(\d+)\.(\d+)\.(\d+)", psycopg2.__version__)
+if not m:
+    sys.exit("psycopg2 version string is not parseable")
+parts = tuple(int(g) for g in m.groups())
+if not ((2, 9, 12) <= parts < (3, 0)):
+    sys.exit("psycopg2 version out of required range: %s" % psycopg2.__version__)
+psycogreen.gevent.patch_psycopg()
+print("psycopg2", psycopg2.__version__, "libpq", psycopg2.extensions.libpq_version())
+PY
+}
+
+# Prepare psycopg2 for the exact interpreter the service uses.
+ensure_psycopg2() {
+    local py="$1" config_dir="$2" user="$3" vendor="$4"
+    local db_type="postgresql"
+    if [ -f "$config_dir/config.json" ]; then
+        db_type=$("$py" -c "import json; c=json.load(open('$config_dir/config.json')); print(c.get('database', {}).get('type', 'postgresql'))" 2>/dev/null || echo postgresql)
+    fi
+    [ "$db_type" = "postgresql" ] || return 0
+
+    if pg_driver_version_ok "$py"; then
+        print_success "psycopg2 already available for $py"
+        # A compliant preinstalled driver must never be shadowed by the
+        # binary wheel from requirements.txt (Issue #38 double-module crash).
+        PG_USE_SYSTEM_PACKAGE=1
+        if ! verify_psycopg2_runtime "$py" "$user"; then
+            print_error "psycopg2 runtime verification failed for $py"
+            exit 1
+        fi
+        return 0
+    fi
+
+    PG_USE_SYSTEM_PACKAGE=0
+    if pg_driver_is_distro_python "$py" && pg_pkg_installed; then
+        if pg_pkg_remove_safe; then
+            pg_pkg_remove_system
+        else
+            print_error "An older system psycopg2 is installed and cannot be removed safely."
+            print_info "Restore the pre-upgrade snapshot, or reinstall with --pg-driver-isolated-target."
+            exit 1
+        fi
+    fi
+
+    if detect_pg_build_env; then
+        local user_opt="--user"
+        if pg_driver_is_venv "$py"; then user_opt=""; fi
+        if ! run_py_as_service_user "$user" "$py" -m pip install $user_opt --no-warn-script-location \
+                --no-build-isolation --no-deps --no-binary=psycopg2 \
+                'psycopg2>=2.9.12,<3'; then
+            print_error "psycopg2 source build failed for $py; refusing to fall back to a binary wheel."
+            print_info "Install libpq development headers and a compiler, then retry."
+            exit 1
+        fi
+        # Source-built psycopg2 occupies the interpreter; skip the binary wheel.
+        PG_USE_SYSTEM_PACKAGE=1
+    else
+        if [ "${OPENACE_PG_BINARY_OPT_IN:-0}" != "1" ]; then
+            print_error "psycopg2 build prerequisites (pg_config, libpq headers/library, compiler) are unavailable."
+            print_info "Install them, or pass --pg-driver-allow-binary-wheel to accept a bundled-libpq wheel."
+            exit 1
+        fi
+        print_warning "Using an explicitly authorized binary psycopg2 wheel (bundled libpq)."
+        if ! pg_driver_install_binary_wheel "$py" "$vendor" "$user"; then
+            print_error "Failed to install psycopg2-binary into $py"
+            exit 1
+        fi
+    fi
+
+    # Clean up the other distribution only in this interpreter.
+    if pg_driver_is_distro_python "$py"; then
+        run_py_as_service_user "$user" "$py" -m pip uninstall -y psycopg2-binary >/dev/null 2>&1 || true
+    fi
+
+    if ! verify_psycopg2_runtime "$py" "$user"; then
+        print_error "psycopg2 runtime verification failed for $py"
+        exit 1
+    fi
+    print_success "psycopg2 driver verified for $py"
+}
+
+
+# Prepare psycopg2 on the remote host for its own service interpreter.
+# Uses a single-quoted heredoc so no local shell expansion can touch it.
+# The LAST stdout line is OPENACE_PG_SYSTEM_OK=<0|1>: 1 means the interpreter is
+# already occupied by a compliant system/source driver (or needs no driver at
+# all), so the binary wheel must be excluded from requirements; 0 means an
+# explicitly authorized binary wheel was installed.
+ensure_psycopg2_remote() {
+    local remote="$1" target="$2" user="$3"
+    ssh "$remote" bash -s -- "$target" "$user" "$OPENACE_REMOTE_PYTHON" \
+        "${OPENACE_PG_BINARY_OPT_IN:-0}" <<'REMOTE_PG_DRIVER'
+set -e
+target="$1"; user="$2"; py="$3"; bin_opt="$4"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+uninstall_conflicting_binary() {
+    local out rc
+    set +e
+    out="$(run_as_svc "$py" -m pip uninstall -y psycopg2-binary 2>&1)"
+    rc=$?
+    set -e
+    [ "$rc" -eq 0 ] && return 0
+    case "$out" in
+        *not\ installed*|*Not\ installed*|*Skipping*) return 0 ;;
+    esac
+    printf '%s\n' "$out" >&2
+    return "$rc"
+}
+
+# Resolve the service account's HOME on the remote host.  getent is primary;
+# the python fallback runs as the service account so its own HOME is used.
+svc_home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"
+if [ -z "$svc_home" ]; then
+    svc_home="$(run_as_svc "$py" -c 'import os; print(os.path.expanduser("~"))' 2>/dev/null)"
+fi
+remote_cfg() { printf '%s/.open-ace\n' "${svc_home:-$target}"; }
+
+# Resolve the config directory ON THE REMOTE HOST (never from the local $HOME).
+cfg=""
+for c in "$(remote_cfg)" "$target/.open-ace"; do
+    if [ -n "$c" ] && [ -f "$c/config.json" ]; then cfg="$c"; break; fi
+done
+[ -n "$cfg" ] || cfg="$(remote_cfg)"
+
+db_type=postgresql
+if [ -n "$cfg" ] && [ -f "$cfg/config.json" ]; then
+    db_type=$(run_as_svc "$py" -c "import json;c=json.load(open('$cfg/config.json'));print(c.get('database',{}).get('type','postgresql'))" 2>/dev/null || echo postgresql)
+fi
+# Non-PostgreSQL deployments must never pull in a PostgreSQL driver.
+if [ "$db_type" != postgresql ]; then
+    printf 'OPENACE_PG_SYSTEM_OK=1\n'
+    exit 0
+fi
+
+driver_version_ok() {
+    run_as_svc "$py" - <<'PY' >/dev/null 2>&1
+import re, sys
+try:
+    import psycopg2
+except Exception:
+    sys.exit(1)
+m = re.match(r"^\s*(\d+)\.(\d+)\.(\d+)", psycopg2.__version__)
+if not m:
+    sys.exit(1)
+parts = tuple(int(g) for g in m.groups())
+sys.exit(0 if (2, 9, 12) <= parts < (3, 0) else 1)
+PY
+}
+
+driver_verify() {
+    run_as_svc "$py" - <<'PY'
+from gevent import monkey
+monkey.patch_all()
+import re, sys, psycopg2, psycogreen.gevent
+m = re.match(r"^\s*(\d+)\.(\d+)\.(\d+)", psycopg2.__version__)
+if not m:
+    sys.exit("psycopg2 version string is not parseable")
+parts = tuple(int(g) for g in m.groups())
+if not ((2, 9, 12) <= parts < (3, 0)):
+    sys.exit("psycopg2 version out of range")
+psycogreen.gevent.patch_psycopg()
+print("psycopg2", psycopg2.__version__, "libpq", psycopg2.extensions.libpq_version())
+PY
+}
+
+# --user is meaningless inside a virtualenv and would fail pip.
+user_opt="--user"
+if run_as_svc "$py" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1; then
+    user_opt=""
+fi
+
+if driver_version_ok; then
+    driver_verify
+    printf 'OPENACE_PG_SYSTEM_OK=1\n'
+    exit 0
+fi
+
+build_ok=0
+pg_cfg=$(command -v pg_config 2>/dev/null || true)
+if [ -n "$pg_cfg" ]; then
+    inc=$("$pg_cfg" --includedir 2>/dev/null || true)
+    libdir=$("$pg_cfg" --libdir 2>/dev/null || true)
+    cc=$(command -v gcc 2>/dev/null || command -v cc 2>/dev/null || true)
+    if [ -n "$cc" ] && [ -f "$inc/libpq-fe.h" ] && [ -n "$libdir" ]; then
+        if printf 'int main(void){return 0;}\n' | "$cc" -x c - -L"$libdir" -lpq -o /dev/null 2>/dev/null; then
+            build_ok=1
+        fi
+    fi
+fi
+
+if [ "$build_ok" = 1 ]; then
+    if ! run_as_svc "$py" -m pip install $user_opt --no-warn-script-location \
+            --no-build-isolation --no-deps --no-binary=psycopg2 'psycopg2>=2.9.12,<3'; then
+        echo "ERROR: psycopg2 source build failed; refusing wheel fallback (Issue #3503)" >&2
+        exit 1
+    fi
+    # Clean up the other distribution only in this interpreter (Issue #38).
+    # "not installed" is benign; any other failure is fatal.
+    if ! uninstall_conflicting_binary; then
+        echo "ERROR: failed to remove a conflicting psycopg2-binary from $py" >&2
+        exit 1
+    fi
+    printf 'OPENACE_PG_SYSTEM_OK=1\n'
+else
+    if [ "$bin_opt" != 1 ]; then
+        echo "ERROR: no libpq build environment; pass --pg-driver-allow-binary-wheel (Issue #3503)" >&2
+        exit 1
+    fi
+    if ! run_as_svc "$py" -m pip install $user_opt --no-warn-script-location 'psycopg2-binary>=2.9.12,<3'; then
+        echo "ERROR: failed to install psycopg2-binary into $py" >&2
+        exit 1
+    fi
+    printf 'OPENACE_PG_SYSTEM_OK=0\n'
+fi
+driver_verify
+REMOTE_PG_DRIVER
+}
+
+# Install Python dependencies on the remote host for the exact service
+# interpreter.  Every value is passed positionally through a quoted heredoc,
+# so paths containing spaces never break the remote command.
+install_python_deps_remote() {
+    local remote="$1" target="$2" user="$3" system_pkg_ok="$4"
+    ssh "$remote" bash -s -- "$target" "$user" "$system_pkg_ok" "$OPENACE_REMOTE_PYTHON" <<'REMOTE_PY_DEPS'
+set -e
+target="$1"; user="$2"; system_pkg_ok="$3"; PY="$4"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+cd "$target"
+
+if ! run_as_svc "$PY" -m pip --version >/dev/null 2>&1; then
+    echo 'ERROR: pip is not available for the remote service interpreter.' >&2
+    echo "  $PY -m ensurepip" >&2
+    exit 1
+fi
+
+# A compliant system/source driver (or a SQLite deployment) must never be
+# shadowed by the binary wheel from requirements.txt (Issue #38).
+TEMP_REQ="$(mktemp)"
+if [ "$system_pkg_ok" = 1 ]; then
+    grep -v -e 'psycopg2-binary' -e 'psycogreen' requirements.txt > "$TEMP_REQ" || true
+else
+    grep -v -e 'psycogreen' requirements.txt > "$TEMP_REQ" || true
+fi
+chmod 644 "$TEMP_REQ"
+
+# --user targets the service account HOME; skip it inside a virtualenv.
+user_opt="--user"
+if run_as_svc "$PY" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1; then
+    user_opt=""
+fi
+
+offline_install_failed=false
+if [ -d vendor ] && [ -n "$(ls -A vendor 2>/dev/null)" ]; then
+    echo 'Installing from vendor directory (offline mode)...'
+    current_minor="$(run_as_svc "$PY" -c 'import sys; print(sys.version_info.minor)' 2>/dev/null)"
+    supported_versions="$(ls vendor/*.whl 2>/dev/null | grep -o 'cp3[0-9][0-9]*' | sort -u | sed 's/cp3/3./' | tr '\n' ' ')"
+    if [ -n "$supported_versions" ] && ! echo " $supported_versions " | grep -q " 3.$current_minor "; then
+        echo "Warning: Python 3.$current_minor may not be in offline package support list"
+        echo "Supported versions: $supported_versions"
+        echo 'Attempting online download from PyPI...'
+    fi
+    if ls vendor/setuptools*.whl >/dev/null 2>&1 || ls vendor/wheel*.whl >/dev/null 2>&1; then
+        echo 'Installing build tools (setuptools, wheel)...'
+        run_as_svc "$PY" -m pip install $user_opt --no-warn-script-location --no-index --find-links=vendor setuptools >/dev/null 2>&1 || true
+        if ls vendor/wheel*.whl >/dev/null 2>&1; then
+            run_as_svc "$PY" -m pip install $user_opt --no-warn-script-location --no-index --find-links=vendor wheel >/dev/null 2>&1 || true
+        fi
+    fi
+    if ! run_as_svc "$PY" -m pip install $user_opt --no-warn-script-location --no-index --find-links=vendor -r "$TEMP_REQ"; then
+        offline_install_failed=true
+        echo 'Warning: vendor installation failed; falling back to online installation...'
+    fi
+    if [ "$offline_install_failed" = false ]; then
+        run_as_svc "$PY" -m pip install $user_opt --no-warn-script-location --no-build-isolation --no-index --find-links=vendor psycogreen >/dev/null 2>&1 || echo 'Warning: psycogreen install failed (non-critical)'
+    fi
+fi
+
+if [ "$offline_install_failed" = true ] || [ ! -d vendor ] || [ -z "$(ls -A vendor 2>/dev/null)" ]; then
+    echo 'Installing dependencies from network...'
+    if ! run_as_svc "$PY" -m pip install $user_opt --no-warn-script-location -r "$TEMP_REQ"; then
+        echo 'ERROR: Failed to install dependencies' >&2
+        exit 1
+    fi
+    run_as_svc "$PY" -m pip install $user_opt --no-warn-script-location --no-build-isolation psycogreen >/dev/null 2>&1 || echo 'Warning: psycogreen install failed (non-critical)'
+fi
+
+rm -f "$TEMP_REQ"
+REMOTE_PY_DEPS
+}
+
 # ============================================================================
 # Build Dependencies Check
 # ============================================================================
@@ -695,6 +1236,8 @@ DB_NAME="openace"
 DB_USER="openace"
 DB_PASSWORD=""
 DB_INSTALL_METHOD=""  # "binary", "docker", or "existing"
+OPENACE_SERVICE_PYTHON=""  # Issue #3503: single source of truth for the service interpreter
+OPENACE_REMOTE_PYTHON=""
 
 # Check if PostgreSQL is running as systemd service
 check_postgresql_systemd() {
@@ -3424,6 +3967,7 @@ configure_scheduler_service() {
     cs_path=$(grep '^WorkingDirectory=' "$web_unit" | tail -1 | cut -d= -f2)
     # ExecStart is the python binary followed by server.py; take the first token.
     cs_python=$(grep '^ExecStart=' "$web_unit" | tail -1 | sed -E 's/^ExecStart=([^ ]+) .*/\1/')
+    cs_pythonpath=$(grep '^Environment=PYTHONPATH=' "$web_unit" | tail -1 | cut -d= -f2-)
     # Environment=SECRET_KEY=<value> → 3rd '='-delimited field.
     cs_secret=$(grep '^Environment=SECRET_KEY=' "$web_unit" | tail -1 | cut -d= -f3)
     cs_workspace=$(grep '^Environment=WORKSPACE_BASE_DIR=' "$web_unit" | tail -1 | cut -d= -f3)
@@ -3440,6 +3984,7 @@ configure_scheduler_service() {
         -e "s|__GROUP__|$cs_group|g" \
         -e "s|__INSTALL_PATH__|$cs_path|g" \
         -e "s|__PYTHON__|$cs_python|g" \
+        -e "s|__PYTHONPATH__|$cs_pythonpath|g" \
         -e "s|__HOME__|$cs_home|g" \
         -e "s|__SECRET_KEY__|$cs_secret|g" \
         -e "s|__WORKSPACE_BASE_DIR__|$cs_workspace|g" \
@@ -3521,15 +4066,15 @@ install_systemd_service() {
     fi
     print_info "User HOME directory: $home_dir"
 
-    # Detect Python path (use the same Python that runs the install script)
-    local python_path=""
-    if command -v python3 &>/dev/null; then
-        python_path=$(which python3)
-    elif command -v python &>/dev/null; then
-        python_path=$(which python)
-    else
-        print_error "Python not found"
-        return 1
+    # Issue #3503: use the single resolved interpreter, never a bare `which`.
+    local python_path="${OPENACE_SERVICE_PYTHON:-}"
+    if [ -z "$python_path" ]; then
+        resolve_service_python
+        python_path="$OPENACE_SERVICE_PYTHON"
+    fi
+    local pg_pythonpath=""
+    if [ "${OPENACE_PG_ISOLATED_OPT_IN:-0}" = "1" ]; then
+        pg_pythonpath="$target_path/.pgdriver"
     fi
     print_info "Using Python: $python_path"
 
@@ -3555,6 +4100,7 @@ install_systemd_service() {
         -e "s|__PORT__|$port|g" \
         -e "s|__HOST__|$host|g" \
         -e "s|__PYTHON__|$python_path|g" \
+        -e "s|__PYTHONPATH__|$pg_pythonpath|g" \
         -e "s|__HOME__|$home_dir|g" \
         -e "s|__SECRET_KEY__|$secret_key|g" \
         -e "s|__OPENACE_ENCRYPTION_KEY__|$enc_key|g" \
@@ -3650,12 +4196,12 @@ install_systemd_service_remote() {
     fi
     print_info "User HOME directory on remote: $home_dir"
 
-    # Detect Python path on remote system
-    print_info "Detecting Python on remote system..."
-    local python_path=$(ssh "$remote" "which python3 || which python")
-    if [ -z "$python_path" ]; then
-        print_error "Python not found on remote system"
-        return 1
+    # Issue #3503: resolve the remote service interpreter from its unit.
+    resolve_service_python_remote "$remote" || return 1
+    local python_path="$OPENACE_REMOTE_PYTHON"
+    local pg_pythonpath=""
+    if [ "${OPENACE_PG_ISOLATED_OPT_IN:-0}" = "1" ]; then
+        pg_pythonpath="$target_path/.pgdriver"
     fi
     print_info "Using Python on remote: $python_path"
 
@@ -3678,6 +4224,7 @@ install_systemd_service_remote() {
         -e "s|__PORT__|$port|g" \
         -e "s|__HOST__|$host|g" \
         -e "s|__PYTHON__|$python_path|g" \
+        -e "s|__PYTHONPATH__|$pg_pythonpath|g" \
         -e "s|__HOME__|$home_dir|g" \
         -e "s|__SECRET_KEY__|$secret_key|g" \
         -e "s|__OPENACE_ENCRYPTION_KEY__|$enc_key|g" \
@@ -3757,6 +4304,27 @@ install_systemd_service_remote() {
 # Config File Parsing
 # ============================================================================
 
+
+# CLI authorization flags are replayed from a private file after any config
+# file is sourced, so no config/env assignment can forge an opt-in.
+replay_pg_cli_flags() {
+    local a
+    OPENACE_PG_BINARY_OPT_IN=0
+    OPENACE_PG_ISOLATED_OPT_IN=0
+    OPENACE_PG_REMOVE_EXISTING_OPT_IN=0
+    while IFS= read -r -d '' a; do
+        case "$a" in
+            --pg-driver-allow-binary-wheel)  OPENACE_PG_BINARY_OPT_IN=1 ;;
+            --pg-driver-isolated-target)     OPENACE_PG_ISOLATED_OPT_IN=1 ;;
+            --pg-driver-remove-existing-pip) OPENACE_PG_REMOVE_EXISTING_OPT_IN=1 ;;
+        esac
+    done < "$PG_CLI_ARGS_FILE"
+    unset OPENACE_PYTHON_PG_ALLOW_BINARY_WHEEL \
+          OPENACE_PYTHON_PG_ISOLATED_TARGET \
+          OPENACE_PYTHON_PG_ALLOW_DUAL
+}
+readonly -f replay_pg_cli_flags
+
 parse_config_file() {
     if [ ! -f "$CONFIG_FILE" ]; then
         print_error "Config file not found: $CONFIG_FILE"
@@ -3767,6 +4335,8 @@ parse_config_file() {
 
     # Source the config file (it should be a shell script with variable assignments)
     source "$CONFIG_FILE"
+    # Issue #3503: config may not forge CLI authorization.
+    replay_pg_cli_flags
 
     # Validate source directory
     validate_source_dir
@@ -4769,8 +5339,19 @@ install_local() {
                        -e "s|^Environment=HOME=.*|Environment=HOME=$new_home|" \
                        "$service_file"
 
-                # If ExecStart uses old path, update it too
-                sed -i "s|ExecStart=.*python3.*server.py|ExecStart=$(which python3) $target_path/server.py|" "$service_file"
+                # Issue #3503: use the resolved service interpreter, and
+                # preserve the isolated driver PYTHONPATH written at unit render.
+                local upgrade_python="${OPENACE_SERVICE_PYTHON:-}"
+                [ -n "$upgrade_python" ] || upgrade_python="$(command -v python3)"
+                sed -i "s|^ExecStart=.*server.py|ExecStart=$upgrade_python $target_path/server.py|" "$service_file"
+                local upgrade_pythonpath=""
+                if [ "${OPENACE_PG_ISOLATED_OPT_IN:-0}" = "1" ]; then
+                    upgrade_pythonpath="$target_path/.pgdriver"
+                fi
+                sed -i "s|^Environment=PYTHONPATH=.*|Environment=PYTHONPATH=$upgrade_pythonpath|" "$service_file"
+                if ! grep -q '^Environment=PYTHONPATH=' "$service_file"; then
+                    sed -i "/^Environment=SECRET_KEY=/a Environment=PYTHONPATH=$upgrade_pythonpath" "$service_file"
+                fi
 
                 # Sync NoNewPrivileges setting based on WORKSPACE_MULTI_USER_MODE (read from config.json)
                 if [ "$WORKSPACE_MULTI_USER_MODE" = "true" ]; then
@@ -5022,21 +5603,18 @@ except Exception as e:
                     if ! ss -tln 2>/dev/null | grep -q ":$port "; then
                         print_success "Existing server stopped"
                     else
-                        print_warning "Port still in use, trying pkill..."
-                        pkill -u "$DEPLOY_USER" -f 'python3.*server.py' 2>/dev/null || true
-                        sleep 2
+                        print_warning "Port still in use, trying targeted stop..."
+                        stop_nohup_server "$port" "$DEPLOY_USER" "$target_path" || true
                     fi
                 else
-                    # PID file exists but process not running, try pkill
+                    # PID file exists but process not running, try targeted stop
                     print_info "Stopping existing server processes..."
-                    pkill -u "$DEPLOY_USER" -f 'python3.*server.py' 2>/dev/null || true
-                    sleep 2
+                    stop_nohup_server "$port" "$DEPLOY_USER" "$target_path" || true
                 fi
             else
-                # No PID file, try pkill to stop existing server
+                # No PID file, try targeted stop
                 print_info "Stopping existing server processes..."
-                pkill -u "$DEPLOY_USER" -f 'python3.*server.py' 2>/dev/null || true
-                sleep 2
+                stop_nohup_server "$port" "$DEPLOY_USER" "$target_path" || true
             fi
 
             # Final check if port is now free
@@ -5129,6 +5707,7 @@ install_deploy() {
         }
     fi
     print_success "SSH connection OK"
+    resolve_service_python_remote "$remote" || exit 1
 
     # If upgrade was already confirmed in interactive_config, skip re-checking
     if [ "$DO_UPGRADE" = "yes" ]; then
@@ -5331,51 +5910,14 @@ do_fresh_install() {
         fi
     fi
 
-    # Install system psycopg2 package first (avoids segfault from psycopg2-binary)
-    # See Issue #38: psycopg2-binary 2.9.11 causes segfault on some Linux systems
-    if [ "$DB_INSTALL_METHOD" != "sqlite" ]; then
-        print_info "Checking for psycopg2 system package..."
-        if ! python3 -c "import psycopg2" 2>/dev/null; then
-            print_info "Installing system package python3-psycopg2..."
-            if command -v dnf &>/dev/null; then
-                dnf install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with dnf"
-            elif command -v yum &>/dev/null; then
-                yum install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with yum"
-            elif command -v apt-get &>/dev/null; then
-                apt-get install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with apt-get"
-            else
-                print_warning "Could not install python3-psycopg2 automatically. Please install it manually."
-            fi
-        else
-            print_success "psycopg2 already available"
-        fi
-    fi
+    # Issue #3503: prepare the driver for the exact service interpreter.
+    ensure_psycopg2 "$OPENACE_SERVICE_PYTHON" "$config_dir" "$install_user" "$target_path/vendor"
 
     # Check build dependencies before installing Python packages (gevent, bcrypt need gcc)
     check_build_dependencies
 
     # Install Python dependencies
     print_info "Installing Python dependencies..."
-
-    # Install system psycopg2 package first (avoids segfault from psycopg2-binary)
-    # See Issue #38: psycopg2-binary 2.9.11 causes segfault on some Linux systems
-    if [ "$DB_INSTALL_METHOD" != "sqlite" ]; then
-        print_info "Checking for psycopg2 system package..."
-        if ! python3 -c "import psycopg2" 2>/dev/null; then
-            print_info "Installing system package python3-psycopg2..."
-            if command -v dnf &>/dev/null; then
-                dnf install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with dnf"
-            elif command -v yum &>/dev/null; then
-                yum install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with yum"
-            elif command -v apt-get &>/dev/null; then
-                apt-get install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with apt-get"
-            else
-                print_warning "Could not install python3-psycopg2 automatically. Please install it manually."
-            fi
-        else
-            print_success "psycopg2 already available"
-        fi
-    fi
 
     if [ -f "$target_path/requirements.txt" ]; then
         # Check if pip is available
@@ -5399,12 +5941,16 @@ do_fresh_install() {
         # - psycopg2-binary: use system package instead (avoids segfault, see Issue #38)
         # - psycogreen: only has source dist, installed separately after build tools
         TEMP_REQ=$(mktemp)
-        grep -v -e "psycopg2-binary" -e "psycogreen" "$target_path/requirements.txt" > "$TEMP_REQ" || true
+        if [ "${PG_USE_SYSTEM_PACKAGE:-0}" = "1" ]; then
+            grep -v -e "psycopg2-binary" -e "psycogreen" "$target_path/requirements.txt" > "$TEMP_REQ" || true
+        else
+            grep -v -e "psycogreen" "$target_path/requirements.txt" > "$TEMP_REQ" || true
+        fi
         chmod 644 "$TEMP_REQ"  # Make readable for non-root users
 
         # Install dependencies (prefer vendor directory for offline install, fallback to network)
         local _pip_cmd=""
-        if command -v pip3 &>/dev/null; then _pip_cmd="pip3"; elif command -v pip &>/dev/null; then _pip_cmd="pip"; fi
+        if command -v pip3 &>/dev/null; then _pip_cmd="$OPENACE_SERVICE_PYTHON -m pip"; elif [ -n "$OPENACE_SERVICE_PYTHON" ]; then _pip_cmd="$OPENACE_SERVICE_PYTHON -m pip"; fi
         local offline_install_failed=false
 
         if [ -d "$target_path/vendor" ] && [ "$(ls -A "$target_path/vendor" 2>/dev/null)" ]; then
@@ -5505,13 +6051,13 @@ do_fresh_install() {
                 # Existing schema: verify minimum supported revision, then upgrade
                 print_info "Existing Open ACE schema detected, verifying minimum supported revision..."
                 if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
-                    su - "$install_user" -c "cd '$target_path' && python3 scripts/check_min_revision.py" || {
+                    ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py ) || {
                         print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
                         print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
                         exit 1
                     }
                 else
-                    python3 scripts/check_min_revision.py || {
+                    "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py || {
                         print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
                         print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
                         exit 1
@@ -5519,7 +6065,7 @@ do_fresh_install() {
                 fi
                 print_info "Running database migrations..."
                 if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
-                    if su - "$install_user" -c "cd '$target_path' && python3 -m alembic upgrade head"; then
+                    if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" -m alembic upgrade head ); then
                         print_success "Database upgraded to latest version"
                     else
                         print_error "Database migration failed. Installation aborted."
@@ -5527,7 +6073,7 @@ do_fresh_install() {
                     fi
                     # Issue #2770: Verify physical schema after migration
                     print_info "Verifying database schema integrity..."
-                    if su - "$install_user" -c "cd '$target_path' && python3 scripts/verify_schema_integrity.py"; then
+                    if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/verify_schema_integrity.py ); then
                         print_success "Schema integrity verified"
                     else
                         print_error "Schema integrity check failed. Installation aborted."
@@ -5535,7 +6081,7 @@ do_fresh_install() {
                     fi
                 else
                     cd "$target_path"
-                    if python3 -m alembic upgrade head; then
+                    if "$OPENACE_SERVICE_PYTHON" -m alembic upgrade head; then
                         print_success "Database upgraded to latest version"
                     else
                         print_error "Database migration failed. Installation aborted."
@@ -5544,7 +6090,7 @@ do_fresh_install() {
                     fi
                     # Issue #2770: Verify physical schema after migration
                     print_info "Verifying database schema integrity..."
-                    if python3 scripts/verify_schema_integrity.py; then
+                    if "$OPENACE_SERVICE_PYTHON" scripts/verify_schema_integrity.py; then
                         print_success "Schema integrity verified"
                     else
                         print_error "Schema integrity check failed. Installation aborted."
@@ -5572,9 +6118,9 @@ do_fresh_install() {
                     # Mark alembic version as head
                     print_info "Marking database version..."
                     if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
-                        su - "$install_user" -c "cd '$target_path' && python3 -m alembic stamp head" && print_success "Database version marked" || print_warning "Failed to stamp version"
+                        ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" -m alembic stamp head ) && print_success "Database version marked" || print_warning "Failed to stamp version"
                     else
-                        python3 -m alembic stamp head && print_success "Database version marked" || print_warning "Failed to stamp version"
+                        "$OPENACE_SERVICE_PYTHON" -m alembic stamp head && print_success "Database version marked" || print_warning "Failed to stamp version"
                     fi
                 else
                     print_warning "Schema file not found: $schema_file"
@@ -5589,9 +6135,9 @@ do_fresh_install() {
         cd "$target_path"
         if [ -f "$schema_file" ]; then
             print_info "Executing SQLite schema..."
-            python3 -c "import sqlite3; c=sqlite3.connect('$config_dir/ace.db'); c.executescript(open('$schema_file').read())" && print_success "SQLite schema created" || print_warning "Failed to execute SQLite schema"
+            "$OPENACE_SERVICE_PYTHON" -c "import sqlite3; c=sqlite3.connect('$config_dir/ace.db'); c.executescript(open('$schema_file').read())" && print_success "SQLite schema created" || print_warning "Failed to execute SQLite schema"
             print_info "Marking database version..."
-            python3 -m alembic stamp head && print_success "Database version marked" || print_warning "Failed to stamp version"
+            "$OPENACE_SERVICE_PYTHON" -m alembic stamp head && print_success "Database version marked" || print_warning "Failed to stamp version"
         else
             print_warning "Schema file not found: $schema_file"
         fi
@@ -5606,7 +6152,7 @@ do_fresh_install() {
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
             # Running as root, but need to run as install_user to access their pip packages
             cd "$target_path"
-            if su - "$install_user" -c "cd '$target_path' && OPENACE_SYSTEM_ACCOUNT='$install_user' python3 scripts/init_db.py"; then
+            if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
                 print_success "Default admin user created (system_account=$install_user)"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
@@ -5615,7 +6161,7 @@ do_fresh_install() {
         else
             # Running as the target user already
             cd "$target_path"
-            if OPENACE_SYSTEM_ACCOUNT="$install_user" python3 scripts/init_db.py; then
+            if OPENACE_SYSTEM_ACCOUNT="$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
                 print_success "Default admin user created (system_account=$install_user)"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
@@ -5899,25 +6445,8 @@ with open('$config_dir/config.json', 'w') as f:
     # Install Python dependencies
     print_info "Installing Python dependencies..."
 
-    # Install system psycopg2 package first (avoids segfault from psycopg2-binary)
-    # See Issue #38: psycopg2-binary 2.9.11 causes segfault on some Linux systems
-    if [ "$DB_INSTALL_METHOD" != "sqlite" ]; then
-        print_info "Checking for psycopg2 system package..."
-        if ! python3 -c "import psycopg2" 2>/dev/null; then
-            print_info "Installing system package python3-psycopg2..."
-            if command -v dnf &>/dev/null; then
-                dnf install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with dnf"
-            elif command -v yum &>/dev/null; then
-                yum install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with yum"
-            elif command -v apt-get &>/dev/null; then
-                apt-get install -y python3-psycopg2 || print_warning "Failed to install python3-psycopg2 with apt-get"
-            else
-                print_warning "Could not install python3-psycopg2 automatically. Please install it manually."
-            fi
-        else
-            print_success "psycopg2 already available"
-        fi
-    fi
+    # Issue #3503: prepare the driver for the exact service interpreter.
+    ensure_psycopg2 "$OPENACE_SERVICE_PYTHON" "$config_dir" "$install_user" "$target_path/vendor"
 
     if [ -f "$target_path/requirements.txt" ]; then
         # Check if pip is available
@@ -5940,11 +6469,15 @@ with open('$config_dir/config.json', 'w') as f:
         # Install dependencies (prefer vendor directory for offline install)
         # Exclude psycopg2-binary (use system package instead) and psycogreen (source dist, handled separately)
         TEMP_REQ=$(mktemp)
-        grep -v -e "psycopg2-binary" -e "psycogreen" "$target_path/requirements.txt" > "$TEMP_REQ" || true
+        if [ "${PG_USE_SYSTEM_PACKAGE:-0}" = "1" ]; then
+            grep -v -e "psycopg2-binary" -e "psycogreen" "$target_path/requirements.txt" > "$TEMP_REQ" || true
+        else
+            grep -v -e "psycogreen" "$target_path/requirements.txt" > "$TEMP_REQ" || true
+        fi
         chmod 644 "$TEMP_REQ"  # Make readable for non-root users
 
         local _pip_cmd=""
-        if command -v pip3 &>/dev/null; then _pip_cmd="pip3"; elif command -v pip &>/dev/null; then _pip_cmd="pip"; fi
+        if command -v pip3 &>/dev/null; then _pip_cmd="$OPENACE_SERVICE_PYTHON -m pip"; elif [ -n "$OPENACE_SERVICE_PYTHON" ]; then _pip_cmd="$OPENACE_SERVICE_PYTHON -m pip"; fi
         local offline_install_failed=false
 
         if [ -d "$target_path/vendor" ] && [ "$(ls -A "$target_path/vendor" 2>/dev/null)" ]; then
@@ -6013,14 +6546,14 @@ with open('$config_dir/config.json', 'w') as f:
     # Run database migrations FIRST (init_db.py depends on tables created by migrations)
     print_info "Running database migrations..."
     if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
-        su - "$install_user" -c "cd '$target_path' && python3 scripts/check_min_revision.py" || {
+        ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py ) || {
             print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
             print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
             exit 1
         }
     else
         cd "$target_path"
-        python3 scripts/check_min_revision.py || {
+        "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py || {
             print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
             print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
             cd - > /dev/null
@@ -6030,7 +6563,7 @@ with open('$config_dir/config.json', 'w') as f:
     fi
     if [ -f "$target_path/alembic.ini" ] && [ -d "$target_path/migrations" ]; then
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
-            if su - "$install_user" -c "cd '$target_path' && python3 -m alembic upgrade head"; then
+            if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" -m alembic upgrade head ); then
                 print_success "Database migrations applied"
             else
                 print_error "Database migration failed. Service will not be restarted."
@@ -6039,16 +6572,16 @@ with open('$config_dir/config.json', 'w') as f:
             fi
             # Issue #2770: Verify physical schema after migration
             print_info "Verifying database schema integrity..."
-            if su - "$install_user" -c "cd '$target_path' && python3 scripts/verify_schema_integrity.py"; then
+            if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/verify_schema_integrity.py ); then
                 print_success "Schema integrity verified"
             else
                 print_error "Schema integrity check failed. Service will not be restarted."
-                print_info "Manual recovery: run 'python3 scripts/verify_schema_integrity.py' to diagnose."
+                print_info "Manual recovery: run '"$OPENACE_SERVICE_PYTHON" scripts/verify_schema_integrity.py' to diagnose."
                 exit 1
             fi
         else
             cd "$target_path"
-            if python3 -m alembic upgrade head; then
+            if "$OPENACE_SERVICE_PYTHON" -m alembic upgrade head; then
                 print_success "Database migrations applied"
             else
                 print_error "Database migration failed. Service will not be restarted."
@@ -6058,11 +6591,11 @@ with open('$config_dir/config.json', 'w') as f:
             fi
             # Issue #2770: Verify physical schema after migration
             print_info "Verifying database schema integrity..."
-            if python3 scripts/verify_schema_integrity.py; then
+            if "$OPENACE_SERVICE_PYTHON" scripts/verify_schema_integrity.py; then
                 print_success "Schema integrity verified"
             else
                 print_error "Schema integrity check failed. Service will not be restarted."
-                print_info "Manual recovery: run 'python3 scripts/verify_schema_integrity.py' to diagnose."
+                print_info "Manual recovery: run '"$OPENACE_SERVICE_PYTHON" scripts/verify_schema_integrity.py' to diagnose."
                 cd - > /dev/null
                 exit 1
             fi
@@ -6080,7 +6613,7 @@ with open('$config_dir/config.json', 'w') as f:
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
             # Running as root, but need to run as install_user to access their pip packages
             cd "$target_path"
-            if su - "$install_user" -c "cd '$target_path' && OPENACE_SYSTEM_ACCOUNT='$install_user' python3 scripts/init_db.py"; then
+            if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
                 print_success "Default admin user ready (system_account=$install_user)"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
@@ -6089,7 +6622,7 @@ with open('$config_dir/config.json', 'w') as f:
         else
             # Running as the target user already
             cd "$target_path"
-            if OPENACE_SYSTEM_ACCOUNT="$install_user" python3 scripts/init_db.py; then
+            if OPENACE_SYSTEM_ACCOUNT="$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
                 print_success "Default admin user ready (system_account=$install_user)"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
@@ -6102,6 +6635,219 @@ with open('$config_dir/config.json', 'w') as f:
 
     print_success "Upgrade completed"
     print_info "Backup saved to: $backup_dir"
+}
+
+# Remote DB scripts must run as the service account: --user-installed modules
+# (alembic, psycogreen, ...) live in that account's site-packages, not in the
+# SSH login user's.  All three helpers pass the interpreter positionally and
+# reuse the same run_as_svc / service-HOME resolution.
+init_db_schema_remote() {
+    local remote="$1" target="$2" user="$3" py="$4"
+    ssh "$remote" bash -s -- "$target" "$user" "$py" <<'REMOTE_DB_SCHEMA'
+set -e
+target="$1"; user="$2"; PY="$3"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+svc_home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"
+if [ -z "$svc_home" ]; then
+    svc_home="$(run_as_svc "$PY" -c 'import os; print(os.path.expanduser("~"))' 2>/dev/null)"
+fi
+cfg="${svc_home:-$target}/.open-ace/config.json"
+[ -f "$cfg" ] || cfg="$target/.open-ace/config.json"
+
+cd "$target"
+db_type=postgresql
+if [ -f "$cfg" ]; then
+    db_type="$(run_as_svc "$PY" -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c.get("database",{}).get("type","postgresql"))' "$cfg" 2>/dev/null || echo postgresql)"
+fi
+
+if [ "$db_type" = postgresql ]; then
+    schema_file='schema/schema-postgres.sql'
+    db_url="$(run_as_svc "$PY" -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c.get("database",{}).get("url",""))' "$cfg" 2>/dev/null)"
+    if [ -n "$db_url" ] && [ -f "$schema_file" ]; then
+        # Emit NUL-separated fields and read them with `read -r -d ''`.
+        # No eval: passwords containing quotes, backslashes, spaces or newlines
+        # are preserved byte-for-byte (shell quoting alone cannot do newlines).
+        db_parts=()
+        while IFS= read -r -d '' db_part; do db_parts+=("$db_part"); done < <(run_as_svc "$PY" -c '
+from urllib.parse import urlparse, unquote
+import sys
+u = urlparse(sys.argv[1])
+for value in (
+    u.hostname or "localhost",
+    str(u.port or 5432),
+    (u.path or "/").lstrip("/"),
+    unquote(u.username or ""),
+    unquote(u.password or ""),
+):
+    sys.stdout.buffer.write(value.encode("utf-8") + b"\0")
+' "$db_url")
+        if [ "${#db_parts[@]}" -ne 5 ]; then
+            echo 'ERROR: Could not parse database URL'
+            exit 1
+        fi
+        db_host="${db_parts[0]}"
+        db_port="${db_parts[1]}"
+        db_name="${db_parts[2]}"
+        db_user="${db_parts[3]}"
+        db_pass="${db_parts[4]}"
+        if [ -z "$db_name" ]; then
+            echo 'ERROR: Could not parse database name from URL'
+            exit 1
+        fi
+        schema_exists="$(PGPASSWORD="$db_pass" psql -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users', 'agent_sessions', 'session_messages')" 2>/dev/null || echo 0)"
+        if [ "$schema_exists" = 3 ]; then
+            echo 'Existing Open ACE schema detected (3 sentinel tables found)'
+            if ! run_as_svc "$PY" scripts/check_min_revision.py; then
+                echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
+                echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
+                exit 1
+            fi
+            echo 'Running database migrations...'
+            if run_as_svc "$PY" -m alembic upgrade head; then
+                echo 'Database migrations applied'
+                echo 'Verifying database schema integrity...'
+                if run_as_svc "$PY" scripts/verify_schema_integrity.py; then
+                    echo 'Schema integrity verified'
+                else
+                    echo 'ERROR: Schema integrity check failed.'
+                    exit 1
+                fi
+            else
+                echo 'ERROR: alembic upgrade failed'
+                exit 1
+            fi
+        else
+            echo 'Executing full schema for fresh database...'
+            if PGPASSWORD="$db_pass" psql -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" -f "$schema_file"; then
+                echo 'Database schema created'
+                if ! run_as_svc "$PY" -m alembic stamp head; then
+                    echo 'ERROR: Failed to stamp version'
+                    exit 1
+                fi
+            else
+                echo 'ERROR: Failed to execute PostgreSQL schema.'
+                exit 1
+            fi
+        fi
+    else
+        echo 'ERROR: Database URL not found or schema file missing'
+        exit 1
+    fi
+elif [ -f 'schema/schema-sqlite.sql' ]; then
+    db_path="${svc_home:-$target}/.open-ace/ace.db"
+    if run_as_svc "$PY" -c '
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript(open("schema/schema-sqlite.sql").read())
+' "$db_path"; then
+        echo 'SQLite schema created'
+        if ! run_as_svc "$PY" -m alembic stamp head; then
+            echo 'Warning: Failed to stamp SQLite version'
+        fi
+    else
+        echo 'ERROR: Failed to execute SQLite schema.'
+        exit 1
+    fi
+fi
+REMOTE_DB_SCHEMA
+}
+
+run_db_migrations_remote() {
+    local remote="$1" target="$2" user="$3" py="$4"
+    ssh "$remote" bash -s -- "$target" "$user" "$py" <<'REMOTE_DB_MIGRATE'
+set -e
+target="$1"; user="$2"; PY="$3"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+cd "$target"
+if ! run_as_svc "$PY" scripts/check_min_revision.py; then
+    echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
+    echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
+    exit 1
+fi
+if [ -f 'alembic.ini' ] && [ -d 'migrations' ]; then
+    if run_as_svc "$PY" -m alembic upgrade head; then
+        echo 'Database migrations applied'
+        echo 'Verifying database schema integrity...'
+        if run_as_svc "$PY" scripts/verify_schema_integrity.py; then
+            echo 'Schema integrity verified'
+        else
+            echo 'ERROR: Schema integrity check failed. Service will not be restarted.'
+            echo 'Manual recovery: fix the reported schema problem, then re-run the upgrade.'
+            exit 1
+        fi
+    else
+        echo 'ERROR: Database migration failed. Service will not be restarted.'
+        exit 1
+    fi
+else
+    echo 'Warning: Alembic not found, skipping database migrations'
+fi
+REMOTE_DB_MIGRATE
+}
+
+create_admin_user_remote() {
+    local remote="$1" target="$2" user="$3" py="$4" deploy_user="$5"
+    ssh "$remote" bash -s -- "$target" "$user" "$py" "$deploy_user" <<'REMOTE_INIT_DB'
+set -e
+target="$1"; user="$2"; PY="$3"; deploy_user="$4"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+cd "$target"
+if [ -f 'scripts/init_db.py' ]; then
+    # `env` keeps OPENACE_SYSTEM_ACCOUNT intact in all three run_as_svc branches.
+    if run_as_svc env "OPENACE_SYSTEM_ACCOUNT=$deploy_user" "$PY" scripts/init_db.py; then
+        echo "Default admin user ready (system_account=$deploy_user)"
+    else
+        echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
+    fi
+else
+    echo 'Warning: init_db.py not found, skipping default user creation'
+fi
+REMOTE_INIT_DB
 }
 
 do_fresh_install_remote() {
@@ -6130,186 +6876,25 @@ do_fresh_install_remote() {
     check_build_dependencies_remote "$remote" || exit 1
     # Check PostgreSQL client for schema execution
     check_psql_client_remote "$remote"
+    remote_pg_ok=0
+    if pg_driver_out="$(ensure_psycopg2_remote "$remote" "$target_path" "$DEPLOY_USER" 2>&1)"; then
+        printf '%s\n' "$pg_driver_out"
+        case "$pg_driver_out" in
+            *OPENACE_PG_SYSTEM_OK=1*) remote_pg_ok=1 ;;
+        esac
+    else
+        printf '%s\n' "$pg_driver_out" >&2
+        print_error "Remote psycopg2 preparation failed."
+        exit 1
+    fi
 
-    # Install Python dependencies
-    print_info "Installing Python dependencies on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        # Check if pip is available
-        if ! command -v pip3 >/dev/null 2>&1 && ! command -v pip >/dev/null 2>&1; then
-            echo 'ERROR: pip is not installed on remote machine.'
-            echo 'Please install pip first:'
-            if command -v dnf >/dev/null 2>&1; then
-                echo '  dnf install python3-pip'
-            elif command -v yum >/dev/null 2>&1; then
-                echo '  yum install python3-pip'
-            elif command -v apt-get >/dev/null 2>&1; then
-                echo '  apt-get install python3-pip'
-            else
-                echo '  (install python3-pip using your package manager)'
-            fi
-            exit 1
-        fi
-        # Install dependencies (prefer vendor directory for offline install)
-        # Exclude psycopg2-binary (use system package instead) and psycogreen (source dist, handled separately)
-        TEMP_REQ=\$(mktemp)
-        grep -v -e 'psycopg2-binary' -e 'psycogreen' requirements.txt > \$TEMP_REQ || true
-        offline_install_failed=false
-        if [ -d 'vendor' ] && [ \"\$(ls -A vendor 2>/dev/null)\" ]; then
-            echo 'Installing from vendor directory (offline mode)...'
-            # VERSION-CHECK-BEGIN: Check version compatibility before offline install
-            current_minor=\$(python3 -c 'import sys; print(sys.version_info.minor)' 2>/dev/null)
-            supported_versions=\$(ls vendor/*.whl 2>/dev/null | grep -o 'cp3[0-9][0-9]*' | sort -u | sed 's/cp3/3./' | tr '\\n' ' ')
-            if [ -n \"\$supported_versions\" ] && ! echo \" \$supported_versions \" | grep -q \" 3.\$current_minor \"; then
-                echo -e \"\\033[1;33mWarning: Current Python 3.\$current_minor may not be in offline package support list\\033[0m\"
-                echo -e \"\\033[0;34mSupported versions: \${supported_versions}\\033[0m\"
-                echo -e \"\\033[0;34mAttempting online download from PyPI...\\033[0m\"
-            fi
-            # VERSION-CHECK-END
-            # Pre-install setuptools + wheel for building source distributions
-            if ls vendor/setuptools*.whl 1>/dev/null 2>&1 || ls vendor/wheel*.whl 1>/dev/null 2>&1; then
-                echo 'Installing build tools (setuptools, wheel)...'
-                if command -v pip3 >/dev/null 2>&1; then
-                    pip3 install --user --no-warn-script-location --no-index --find-links=vendor setuptools 2>/dev/null || true
-                    if ls vendor/wheel*.whl 1>/dev/null 2>&1; then
-                        pip3 install --user --no-warn-script-location --no-index --find-links=vendor wheel 2>/dev/null || true
-                    fi
-                elif command -v pip >/dev/null 2>&1; then
-                    pip install --user --no-warn-script-location --no-index --find-links=vendor setuptools 2>/dev/null || true
-                    if ls vendor/wheel*.whl 1>/dev/null 2>&1; then
-                        pip install --user --no-warn-script-location --no-index --find-links=vendor wheel 2>/dev/null || true
-                    fi
-                fi
-            fi
-            # Try offline installation from vendor directory
-            if command -v pip3 >/dev/null 2>&1; then
-                if ! pip3 install --user --no-warn-script-location --no-index --find-links=vendor -r \$TEMP_REQ 2>&1; then
-                    offline_install_failed=true
-                    echo 'Warning: Vendor directory installation failed (wheels may be incompatible with current Python version)'
-                    echo 'Falling back to online installation...'
-                fi
-            elif command -v pip >/dev/null 2>&1; then
-                if ! pip install --user --no-warn-script-location --no-index --find-links=vendor -r \$TEMP_REQ 2>&1; then
-                    offline_install_failed=true
-                    echo 'Warning: Vendor directory installation failed (wheels may be incompatible with current Python version)'
-                    echo 'Falling back to online installation...'
-                fi
-            fi
-            # Install psycogreen separately (source dist, needs build tools) - only if offline succeeded
-            if [ \"\$offline_install_failed\" = false ]; then
-                echo 'Installing psycogreen...'
-                if command -v pip3 >/dev/null 2>&1; then
-                    pip3 install --user --no-warn-script-location --no-build-isolation --no-index --find-links=vendor psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-                elif command -v pip >/dev/null 2>&1; then
-                    pip install --user --no-warn-script-location --no-build-isolation --no-index --find-links=vendor psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-                fi
-            fi
-        fi
-        # Fallback to online installation if vendor install failed or vendor directory doesn't exist
-        if [ \"\$offline_install_failed\" = true ] || [ ! -d 'vendor' ] || [ ! \"\$(ls -A vendor 2>/dev/null)\" ]; then
-            echo 'Installing dependencies from network...'
-            if command -v pip3 >/dev/null 2>&1; then
-                pip3 install --user --no-warn-script-location -r \$TEMP_REQ || echo 'ERROR: Failed to install dependencies'
-            elif command -v pip >/dev/null 2>&1; then
-                pip install --user --no-warn-script-location -r \$TEMP_REQ || echo 'ERROR: Failed to install dependencies'
-            fi
-            # Install psycogreen from network
-            echo 'Installing psycogreen...'
-            if command -v pip3 >/dev/null 2>&1; then
-                pip3 install --user --no-warn-script-location --no-build-isolation psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-            elif command -v pip >/dev/null 2>&1; then
-                pip install --user --no-warn-script-location --no-build-isolation psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-            fi
-        fi
-        rm -f \$TEMP_REQ
-    " || {
+    # Install Python dependencies for the exact remote service interpreter.
+    install_python_deps_remote "$remote" "$target_path" "$DEPLOY_USER" "$remote_pg_ok" || {
         print_error "Failed to install dependencies on remote."
-        print_info "Please ensure pip is installed on the remote machine."
         exit 1
     }
 
-    # Initialize database schema
-    print_info "Initializing database schema on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        # Determine database type from config
-        db_type='postgresql'
-        config_file=\$(python3 -c \"import os; print(os.path.expanduser('~/.open-ace/config.json'))\" 2>/dev/null)
-        if [ -f \"\$config_file\" ]; then
-            db_type=\$(python3 -c \"import json; c=json.load(open('\$config_file')); print(c.get('database', {}).get('type', 'postgresql'))\" 2>/dev/null || echo 'postgresql')
-        fi
-
-        if [ \"\$db_type\" = 'postgresql' ]; then
-            schema_file='schema/schema-postgres.sql'
-            db_url=\$(python3 -c \"import json; c=json.load(open('\$config_file')); print(c.get('database', {}).get('url', ''))\" 2>/dev/null)
-            if [ -n \"\$db_url\" ] && [ -f \"\$schema_file\" ]; then
-                eval \$(python3 -c \"
-from urllib.parse import urlparse
-u = urlparse('\$db_url')
-print(f'db_host={u.hostname or \"localhost\"}')
-print(f'db_port={u.port or 5432}')
-print(f'db_name={(u.path or \"/\").lstrip(\"/\")}')
-print(f'db_user={u.username or \"\"}')
-pw = u.password or ''
-print(f\"db_pass='{pw}'\")
-\")
-                if [ -z \"\$db_name\" ]; then
-                    echo 'ERROR: Could not parse database name from URL'
-                    exit 1
-                fi
-
-                # Check for existing schema (Issue #1095)
-                schema_exists=\$(PGPASSWORD=\"\$db_pass\" psql -h \"\$db_host\" -p \"\$db_port\" -U \"\$db_user\" -d \"\$db_name\" -tAc \"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users', 'agent_sessions', 'session_messages')\" 2>/dev/null || echo \"0\")
-
-                if [ \"\$schema_exists\" = \"3\" ]; then
-                    echo 'Existing Open ACE schema detected (3 sentinel tables found)'
-                    # Verify minimum supported revision, then upgrade
-                    if ! python3 scripts/check_min_revision.py; then
-                        echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
-                        echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
-                        exit 1
-                    fi
-                    echo 'Running database migrations...'
-                    if python3 -m alembic upgrade head; then
-                        echo 'Database migrations applied'
-                        # Issue #2770: Verify physical schema after migration
-                        echo 'Verifying database schema integrity...'
-                        if python3 scripts/verify_schema_integrity.py; then
-                            echo 'Schema integrity verified'
-                        else
-                            echo 'ERROR: Schema integrity check failed.'
-                            exit 1
-                        fi
-                    else
-                        echo 'ERROR: alembic upgrade failed'
-                        exit 1
-                    fi
-                else
-                    echo 'Executing full schema for fresh database...'
-                    if PGPASSWORD=\"\$db_pass\" psql -h \"\$db_host\" -p \"\$db_port\" -U \"\$db_user\" -d \"\$db_name\" -f \"\$schema_file\"; then
-                        echo 'Database schema created'
-                        # Mark alembic version as head
-                        python3 -m alembic stamp head || echo 'ERROR: Failed to stamp version'
-                    else
-                        echo 'ERROR: Failed to execute PostgreSQL schema.'
-                        exit 1
-                    fi
-                fi
-            else
-                echo 'ERROR: Database URL not found or schema file missing'
-                exit 1
-            fi
-        elif [ -f 'schema/schema-sqlite.sql' ]; then
-            if python3 -c \"import sqlite3, os; c=sqlite3.connect(os.path.expanduser('~/.open-ace/ace.db')); c.executescript(open('schema/schema-sqlite.sql').read())\"; then
-                echo 'SQLite schema created'
-                # Mark alembic version for SQLite
-                python3 -m alembic stamp head || echo 'Warning: Failed to stamp SQLite version'
-            else
-                echo 'ERROR: Failed to execute SQLite schema.'
-                exit 1
-            fi
-        fi
-    " || {
+    init_db_schema_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON" || {
         print_error "Failed to initialize database schema on remote."
         exit 1
     }
@@ -6317,20 +6902,7 @@ print(f\"db_pass='{pw}'\")
     # Note: For PostgreSQL with existing schema, alembic upgrade was already done above
     # Only need to handle SQLite here (SQLite schema already stamped above)
 
-    # Create default admin user
-    print_info "Creating default admin user on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        if [ -f 'scripts/init_db.py' ]; then
-            if OPENACE_SYSTEM_ACCOUNT='$DEPLOY_USER' python3 scripts/init_db.py; then
-                echo 'Default admin user created successfully (system_account=$DEPLOY_USER)'
-            else
-                echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
-            fi
-        else
-            echo 'Warning: init_db.py not found, skipping default user creation'
-        fi
-    "
+    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON"
 
     print_success "Fresh remote installation completed"
 }
@@ -6390,6 +6962,17 @@ do_upgrade_remote() {
     # credentialless launcher requires these runtime tools as well as the
     # existing native Python build dependencies.
     check_build_dependencies_remote "$remote" || exit 1
+    remote_pg_ok=0
+    if pg_driver_out="$(ensure_psycopg2_remote "$remote" "$target_path" "$DEPLOY_USER" 2>&1)"; then
+        printf '%s\n' "$pg_driver_out"
+        case "$pg_driver_out" in
+            *OPENACE_PG_SYSTEM_OK=1*) remote_pg_ok=1 ;;
+        esac
+    else
+        printf '%s\n' "$pg_driver_out" >&2
+        print_error "Remote psycopg2 preparation failed."
+        exit 1
+    fi
 
     # Set permissions
     ssh "$remote" "chmod +x '$target_path/scripts/'*.py '$target_path/scripts/'*.sh 2>/dev/null || true"
@@ -6402,148 +6985,18 @@ do_upgrade_remote() {
     ssh "$remote" "chmod +x ~/.open-ace-agent/*.py ~/.open-ace-agent/cli_adapters/*.py 2>/dev/null || true"
     ssh "$remote" "systemctl restart open-ace-agent 2>/dev/null || echo 'Note: open-ace-agent service not found or not installed'"
 
-    # Install Python dependencies
-    print_info "Installing Python dependencies on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        # Check if pip is available
-        if ! command -v pip3 >/dev/null 2>&1 && ! command -v pip >/dev/null 2>&1; then
-            echo 'ERROR: pip is not installed on remote machine.'
-            echo 'Please install pip first:'
-            if command -v dnf >/dev/null 2>&1; then
-                echo '  dnf install python3-pip'
-            elif command -v yum >/dev/null 2>&1; then
-                echo '  yum install python3-pip'
-            elif command -v apt-get >/dev/null 2>&1; then
-                echo '  apt-get install python3-pip'
-            else
-                echo '  (install python3-pip using your package manager)'
-            fi
-            exit 1
-        fi
-        # Install dependencies (prefer vendor directory for offline install)
-        # Exclude psycopg2-binary (use system package instead) and psycogreen (source dist, handled separately)
-        TEMP_REQ=\$(mktemp)
-        grep -v -e 'psycopg2-binary' -e 'psycogreen' requirements.txt > \$TEMP_REQ || true
-        offline_install_failed=false
-        if [ -d 'vendor' ] && [ \"\$(ls -A vendor 2>/dev/null)\" ]; then
-            echo 'Installing from vendor directory (offline mode)...'
-            # VERSION-CHECK-BEGIN: Check version compatibility before offline install
-            current_minor=\$(python3 -c 'import sys; print(sys.version_info.minor)' 2>/dev/null)
-            supported_versions=\$(ls vendor/*.whl 2>/dev/null | grep -o 'cp3[0-9][0-9]*' | sort -u | sed 's/cp3/3./' | tr '\\n' ' ')
-            if [ -n \"\$supported_versions\" ] && ! echo \" \$supported_versions \" | grep -q \" 3.\$current_minor \"; then
-                echo -e \"\\033[1;33mWarning: Current Python 3.\$current_minor may not be in offline package support list\\033[0m\"
-                echo -e \"\\033[0;34mSupported versions: \${supported_versions}\\033[0m\"
-                echo -e \"\\033[0;34mAttempting online download from PyPI...\\033[0m\"
-            fi
-            # VERSION-CHECK-END
-            # Pre-install setuptools + wheel for building source distributions
-            if ls vendor/setuptools*.whl 1>/dev/null 2>&1 || ls vendor/wheel*.whl 1>/dev/null 2>&1; then
-                echo 'Installing build tools (setuptools, wheel)...'
-                if command -v pip3 >/dev/null 2>&1; then
-                    pip3 install --user --no-warn-script-location --no-index --find-links=vendor setuptools 2>/dev/null || true
-                    if ls vendor/wheel*.whl 1>/dev/null 2>&1; then
-                        pip3 install --user --no-warn-script-location --no-index --find-links=vendor wheel 2>/dev/null || true
-                    fi
-                elif command -v pip >/dev/null 2>&1; then
-                    pip install --user --no-warn-script-location --no-index --find-links=vendor setuptools 2>/dev/null || true
-                    if ls vendor/wheel*.whl 1>/dev/null 2>&1; then
-                        pip install --user --no-warn-script-location --no-index --find-links=vendor wheel 2>/dev/null || true
-                    fi
-                fi
-            fi
-            # Try offline installation from vendor directory
-            if command -v pip3 >/dev/null 2>&1; then
-                if ! pip3 install --user --no-warn-script-location --no-index --find-links=vendor -r \$TEMP_REQ 2>&1; then
-                    offline_install_failed=true
-                    echo 'Warning: Vendor directory installation failed (wheels may be incompatible with current Python version)'
-                    echo 'Falling back to online installation...'
-                fi
-            elif command -v pip >/dev/null 2>&1; then
-                if ! pip install --user --no-warn-script-location --no-index --find-links=vendor -r \$TEMP_REQ 2>&1; then
-                    offline_install_failed=true
-                    echo 'Warning: Vendor directory installation failed (wheels may be incompatible with current Python version)'
-                    echo 'Falling back to online installation...'
-                fi
-            fi
-            # Install psycogreen separately (source dist, needs build tools) - only if offline succeeded
-            if [ \"\$offline_install_failed\" = false ]; then
-                echo 'Installing psycogreen...'
-                if command -v pip3 >/dev/null 2>&1; then
-                    pip3 install --user --no-warn-script-location --no-build-isolation --no-index --find-links=vendor psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-                elif command -v pip >/dev/null 2>&1; then
-                    pip install --user --no-warn-script-location --no-build-isolation --no-index --find-links=vendor psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-                fi
-            fi
-        fi
-        # Fallback to online installation if vendor install failed or vendor directory doesn't exist
-        if [ \"\$offline_install_failed\" = true ] || [ ! -d 'vendor' ] || [ ! \"\$(ls -A vendor 2>/dev/null)\" ]; then
-            echo 'Installing dependencies from network...'
-            if command -v pip3 >/dev/null 2>&1; then
-                pip3 install --user --no-warn-script-location -r \$TEMP_REQ || echo 'ERROR: Failed to install dependencies'
-            elif command -v pip >/dev/null 2>&1; then
-                pip install --user --no-warn-script-location -r \$TEMP_REQ || echo 'ERROR: Failed to install dependencies'
-            fi
-            # Install psycogreen from network
-            echo 'Installing psycogreen...'
-            if command -v pip3 >/dev/null 2>&1; then
-                pip3 install --user --no-warn-script-location --no-build-isolation psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-            elif command -v pip >/dev/null 2>&1; then
-                pip install --user --no-warn-script-location --no-build-isolation psycogreen 2>/dev/null || echo 'Warning: psycogreen install failed (non-critical)'
-            fi
-        fi
-        rm -f \$TEMP_REQ
-    " || {
+    # Install Python dependencies for the exact remote service interpreter.
+    install_python_deps_remote "$remote" "$target_path" "$DEPLOY_USER" "$remote_pg_ok" || {
         print_error "Failed to install dependencies on remote."
-        print_info "Please ensure pip is installed on the remote machine."
         exit 1
     }
 
-    # Run database migrations FIRST (init_db.py depends on tables created by migrations)
-    print_info "Running database migrations on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        if ! python3 scripts/check_min_revision.py; then
-            echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
-            echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
-            exit 1
-        fi
-        if [ -f 'alembic.ini' ] && [ -d 'migrations' ]; then
-            if python3 -m alembic upgrade head; then
-                echo 'Database migrations applied'
-                # Issue #2770: Verify physical schema after migration
-                echo 'Verifying database schema integrity...'
-                if python3 scripts/verify_schema_integrity.py; then
-                    echo 'Schema integrity verified'
-                else
-                    echo 'ERROR: Schema integrity check failed. Service will not be restarted.'
-                    echo 'Manual recovery: run python3 scripts/verify_schema_integrity.py to diagnose.'
-                    exit 1
-                fi
-            else
-                echo 'ERROR: Database migration failed. Service will not be restarted.'
-                echo 'Manual recovery: fix migration issues and re-run upgrade.'
-                exit 1
-            fi
-        else
-            echo 'Warning: Alembic not found, skipping database migrations'
-        fi
-    "
+    run_db_migrations_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON" || {
+        print_error "Failed to run database migrations on remote."
+        exit 1
+    }
 
-    # Create default admin user AFTER migrations (init_db.py queries tables created by migrations)
-    print_info "Ensuring default admin user exists on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        if [ -f 'scripts/init_db.py' ]; then
-            if OPENACE_SYSTEM_ACCOUNT='$DEPLOY_USER' python3 scripts/init_db.py; then
-                echo 'Default admin user ready (system_account=$DEPLOY_USER)'
-            else
-                echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
-            fi
-        else
-            echo 'Warning: init_db.py not found, skipping default user creation'
-        fi
-    "
+    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON"
 
     print_success "Remote upgrade completed"
     print_info "Backup saved to: $backup_dir on $DEPLOY_HOST"
@@ -6653,12 +7106,33 @@ show_help() {
     exit 0
 }
 
+# Issue #3503: record CLI authorization flags in a private file instead of a
+# shell variable (a sourced config file could overwrite a variable).
+PG_CLI_ARGS_FILE=$(mktemp "${TMPDIR:-/tmp}/openace-pg-cli.XXXXXX")
+chmod 600 "$PG_CLI_ARGS_FILE"
+: > "$PG_CLI_ARGS_FILE"
+readonly PG_CLI_ARGS_FILE
+trap 'rm -f "$PG_CLI_ARGS_FILE"' EXIT
+trap 'rm -f "$PG_CLI_ARGS_FILE"; exit 130' HUP INT TERM
+
 # Parse arguments
 while [[ $# -gt 0 ]]; do
     case $1 in
         --config|-c)
             CONFIG_FILE="$2"
             shift 2
+            ;;
+        --pg-driver-allow-binary-wheel)
+            printf '%s\0' "$1" >> "$PG_CLI_ARGS_FILE"
+            shift
+            ;;
+        --pg-driver-isolated-target)
+            printf '%s\0' "$1" >> "$PG_CLI_ARGS_FILE"
+            shift
+            ;;
+        --pg-driver-remove-existing-pip)
+            printf '%s\0' "$1" >> "$PG_CLI_ARGS_FILE"
+            shift
             ;;
         --help|-h)
             show_help
@@ -6670,6 +7144,9 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# Restore CLI authorization from the private file (covers interactive installs).
+replay_pg_cli_flags
 
 # Main execution
 print_header "Open ACE - Installer"
@@ -6693,6 +7170,7 @@ else
 fi
 
 # Perform installation
+resolve_service_python
 case $INSTALL_MODE in
     local)
         install_local
