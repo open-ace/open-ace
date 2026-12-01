@@ -6637,6 +6637,203 @@ with open('$config_dir/config.json', 'w') as f:
     print_info "Backup saved to: $backup_dir"
 }
 
+# Remote DB scripts must run as the service account: --user-installed modules
+# (alembic, psycogreen, ...) live in that account's site-packages, not in the
+# SSH login user's.  All three helpers pass the interpreter positionally and
+# reuse the same run_as_svc / service-HOME resolution.
+init_db_schema_remote() {
+    local remote="$1" target="$2" user="$3" py="$4"
+    ssh "$remote" bash -s -- "$target" "$user" "$py" <<'REMOTE_DB_SCHEMA'
+set -e
+target="$1"; user="$2"; PY="$3"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+svc_home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"
+if [ -z "$svc_home" ]; then
+    svc_home="$(run_as_svc "$PY" -c 'import os; print(os.path.expanduser("~"))' 2>/dev/null)"
+fi
+cfg="${svc_home:-$target}/.open-ace/config.json"
+[ -f "$cfg" ] || cfg="$target/.open-ace/config.json"
+
+cd "$target"
+db_type=postgresql
+if [ -f "$cfg" ]; then
+    db_type="$(run_as_svc "$PY" -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c.get("database",{}).get("type","postgresql"))' "$cfg" 2>/dev/null || echo postgresql)"
+fi
+
+if [ "$db_type" = postgresql ]; then
+    schema_file='schema/schema-postgres.sql'
+    db_url="$(run_as_svc "$PY" -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c.get("database",{}).get("url",""))' "$cfg" 2>/dev/null)"
+    if [ -n "$db_url" ] && [ -f "$schema_file" ]; then
+        eval "$(run_as_svc "$PY" -c '
+from urllib.parse import urlparse
+import sys
+u = urlparse(sys.argv[1])
+print("db_host=%s" % (u.hostname or "localhost"))
+print("db_port=%s" % (u.port or 5432))
+print("db_name=%s" % ((u.path or "/").lstrip("/")))
+print("db_user=%s" % (u.username or ""))
+print("db_pass=%s" % repr(u.password or ""))
+' "$db_url")"
+        if [ -z "$db_name" ]; then
+            echo 'ERROR: Could not parse database name from URL'
+            exit 1
+        fi
+        schema_exists="$(PGPASSWORD="$db_pass" psql -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users', 'agent_sessions', 'session_messages')" 2>/dev/null || echo 0)"
+        if [ "$schema_exists" = 3 ]; then
+            echo 'Existing Open ACE schema detected (3 sentinel tables found)'
+            if ! run_as_svc "$PY" scripts/check_min_revision.py; then
+                echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
+                echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
+                exit 1
+            fi
+            echo 'Running database migrations...'
+            if run_as_svc "$PY" -m alembic upgrade head; then
+                echo 'Database migrations applied'
+                echo 'Verifying database schema integrity...'
+                if run_as_svc "$PY" scripts/verify_schema_integrity.py; then
+                    echo 'Schema integrity verified'
+                else
+                    echo 'ERROR: Schema integrity check failed.'
+                    exit 1
+                fi
+            else
+                echo 'ERROR: alembic upgrade failed'
+                exit 1
+            fi
+        else
+            echo 'Executing full schema for fresh database...'
+            if PGPASSWORD="$db_pass" psql -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" -f "$schema_file"; then
+                echo 'Database schema created'
+                if ! run_as_svc "$PY" -m alembic stamp head; then
+                    echo 'ERROR: Failed to stamp version'
+                    exit 1
+                fi
+            else
+                echo 'ERROR: Failed to execute PostgreSQL schema.'
+                exit 1
+            fi
+        fi
+    else
+        echo 'ERROR: Database URL not found or schema file missing'
+        exit 1
+    fi
+elif [ -f 'schema/schema-sqlite.sql' ]; then
+    db_path="${svc_home:-$target}/.open-ace/ace.db"
+    if run_as_svc "$PY" -c '
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript(open("schema/schema-sqlite.sql").read())
+' "$db_path"; then
+        echo 'SQLite schema created'
+        if ! run_as_svc "$PY" -m alembic stamp head; then
+            echo 'Warning: Failed to stamp SQLite version'
+        fi
+    else
+        echo 'ERROR: Failed to execute SQLite schema.'
+        exit 1
+    fi
+fi
+REMOTE_DB_SCHEMA
+}
+
+run_db_migrations_remote() {
+    local remote="$1" target="$2" user="$3" py="$4"
+    ssh "$remote" bash -s -- "$target" "$user" "$py" <<'REMOTE_DB_MIGRATE'
+set -e
+target="$1"; user="$2"; PY="$3"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+cd "$target"
+if ! run_as_svc "$PY" scripts/check_min_revision.py; then
+    echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
+    echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
+    exit 1
+fi
+if [ -f 'alembic.ini' ] && [ -d 'migrations' ]; then
+    if run_as_svc "$PY" -m alembic upgrade head; then
+        echo 'Database migrations applied'
+        echo 'Verifying database schema integrity...'
+        if run_as_svc "$PY" scripts/verify_schema_integrity.py; then
+            echo 'Schema integrity verified'
+        else
+            echo 'ERROR: Schema integrity check failed. Service will not be restarted.'
+            echo 'Manual recovery: fix the reported schema problem, then re-run the upgrade.'
+            exit 1
+        fi
+    else
+        echo 'ERROR: Database migration failed. Service will not be restarted.'
+        exit 1
+    fi
+else
+    echo 'Warning: Alembic not found, skipping database migrations'
+fi
+REMOTE_DB_MIGRATE
+}
+
+create_admin_user_remote() {
+    local remote="$1" target="$2" user="$3" py="$4" deploy_user="$5"
+    ssh "$remote" bash -s -- "$target" "$user" "$py" "$deploy_user" <<'REMOTE_INIT_DB'
+set -e
+target="$1"; user="$2"; PY="$3"; deploy_user="$4"
+
+sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
+run_as_svc() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ] && id "$user" >/dev/null 2>&1; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- "$@"
+        else
+            cmd=""
+            for a in "$@"; do cmd="$cmd $(sq "$a")"; done
+            su -s /bin/sh "$user" -c "$cmd"
+        fi
+    else
+        "$@"
+    fi
+}
+
+cd "$target"
+if [ -f 'scripts/init_db.py' ]; then
+    # `env` keeps OPENACE_SYSTEM_ACCOUNT intact in all three run_as_svc branches.
+    if run_as_svc env "OPENACE_SYSTEM_ACCOUNT=$deploy_user" "$PY" scripts/init_db.py; then
+        echo "Default admin user ready (system_account=$deploy_user)"
+    else
+        echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
+    fi
+else
+    echo 'Warning: init_db.py not found, skipping default user creation'
+fi
+REMOTE_INIT_DB
+}
+
 do_fresh_install_remote() {
     local remote="$1"
     local target_path="$2"
@@ -6681,88 +6878,7 @@ do_fresh_install_remote() {
         exit 1
     }
 
-    # Initialize database schema
-    print_info "Initializing database schema on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        # Determine database type from config
-        db_type='postgresql'
-        config_file=\$(\"$OPENACE_REMOTE_PYTHON\" -c \"import os; print(os.path.expanduser('~/.open-ace/config.json'))\" 2>/dev/null)
-        if [ -f \"\$config_file\" ]; then
-            db_type=\$(\"$OPENACE_REMOTE_PYTHON\" -c \"import json; c=json.load(open('\$config_file')); print(c.get('database', {}).get('type', 'postgresql'))\" 2>/dev/null || echo 'postgresql')
-        fi
-
-        if [ \"\$db_type\" = 'postgresql' ]; then
-            schema_file='schema/schema-postgres.sql'
-            db_url=\$(\"$OPENACE_REMOTE_PYTHON\" -c \"import json; c=json.load(open('\$config_file')); print(c.get('database', {}).get('url', ''))\" 2>/dev/null)
-            if [ -n \"\$db_url\" ] && [ -f \"\$schema_file\" ]; then
-                eval \$(\"$OPENACE_REMOTE_PYTHON\" -c \"
-from urllib.parse import urlparse
-u = urlparse('\$db_url')
-print(f'db_host={u.hostname or \"localhost\"}')
-print(f'db_port={u.port or 5432}')
-print(f'db_name={(u.path or \"/\").lstrip(\"/\")}')
-print(f'db_user={u.username or \"\"}')
-pw = u.password or ''
-print(f\"db_pass='{pw}'\")
-\")
-                if [ -z \"\$db_name\" ]; then
-                    echo 'ERROR: Could not parse database name from URL'
-                    exit 1
-                fi
-
-                # Check for existing schema (Issue #1095)
-                schema_exists=\$(PGPASSWORD=\"\$db_pass\" psql -h \"\$db_host\" -p \"\$db_port\" -U \"\$db_user\" -d \"\$db_name\" -tAc \"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users', 'agent_sessions', 'session_messages')\" 2>/dev/null || echo \"0\")
-
-                if [ \"\$schema_exists\" = \"3\" ]; then
-                    echo 'Existing Open ACE schema detected (3 sentinel tables found)'
-                    # Verify minimum supported revision, then upgrade
-                    if ! \"$OPENACE_REMOTE_PYTHON\" scripts/check_min_revision.py; then
-                        echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
-                        echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
-                        exit 1
-                    fi
-                    echo 'Running database migrations...'
-                    if \"$OPENACE_REMOTE_PYTHON\" -m alembic upgrade head; then
-                        echo 'Database migrations applied'
-                        # Issue #2770: Verify physical schema after migration
-                        echo 'Verifying database schema integrity...'
-                        if \"$OPENACE_REMOTE_PYTHON\" scripts/verify_schema_integrity.py; then
-                            echo 'Schema integrity verified'
-                        else
-                            echo 'ERROR: Schema integrity check failed.'
-                            exit 1
-                        fi
-                    else
-                        echo 'ERROR: alembic upgrade failed'
-                        exit 1
-                    fi
-                else
-                    echo 'Executing full schema for fresh database...'
-                    if PGPASSWORD=\"\$db_pass\" psql -h \"\$db_host\" -p \"\$db_port\" -U \"\$db_user\" -d \"\$db_name\" -f \"\$schema_file\"; then
-                        echo 'Database schema created'
-                        # Mark alembic version as head
-                        \"$OPENACE_REMOTE_PYTHON\" -m alembic stamp head || echo 'ERROR: Failed to stamp version'
-                    else
-                        echo 'ERROR: Failed to execute PostgreSQL schema.'
-                        exit 1
-                    fi
-                fi
-            else
-                echo 'ERROR: Database URL not found or schema file missing'
-                exit 1
-            fi
-        elif [ -f 'schema/schema-sqlite.sql' ]; then
-            if \"$OPENACE_REMOTE_PYTHON\" -c \"import sqlite3, os; c=sqlite3.connect(os.path.expanduser('~/.open-ace/ace.db')); c.executescript(open('schema/schema-sqlite.sql').read())\"; then
-                echo 'SQLite schema created'
-                # Mark alembic version for SQLite
-                \"$OPENACE_REMOTE_PYTHON\" -m alembic stamp head || echo 'Warning: Failed to stamp SQLite version'
-            else
-                echo 'ERROR: Failed to execute SQLite schema.'
-                exit 1
-            fi
-        fi
-    " || {
+    init_db_schema_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON" || {
         print_error "Failed to initialize database schema on remote."
         exit 1
     }
@@ -6770,20 +6886,7 @@ print(f\"db_pass='{pw}'\")
     # Note: For PostgreSQL with existing schema, alembic upgrade was already done above
     # Only need to handle SQLite here (SQLite schema already stamped above)
 
-    # Create default admin user
-    print_info "Creating default admin user on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        if [ -f 'scripts/init_db.py' ]; then
-            if OPENACE_SYSTEM_ACCOUNT='$DEPLOY_USER' \"$OPENACE_REMOTE_PYTHON\" scripts/init_db.py; then
-                echo 'Default admin user created successfully (system_account=$DEPLOY_USER)'
-            else
-                echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
-            fi
-        else
-            echo 'Warning: init_db.py not found, skipping default user creation'
-        fi
-    "
+    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON"
 
     print_success "Fresh remote installation completed"
 }
@@ -6872,51 +6975,12 @@ do_upgrade_remote() {
         exit 1
     }
 
-    # Run database migrations FIRST (init_db.py depends on tables created by migrations)
-    print_info "Running database migrations on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        if ! \"$OPENACE_REMOTE_PYTHON\" scripts/check_min_revision.py; then
-            echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
-            echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
-            exit 1
-        fi
-        if [ -f 'alembic.ini' ] && [ -d 'migrations' ]; then
-            if \"$OPENACE_REMOTE_PYTHON\" -m alembic upgrade head; then
-                echo 'Database migrations applied'
-                # Issue #2770: Verify physical schema after migration
-                echo 'Verifying database schema integrity...'
-                if \"$OPENACE_REMOTE_PYTHON\" scripts/verify_schema_integrity.py; then
-                    echo 'Schema integrity verified'
-                else
-                    echo 'ERROR: Schema integrity check failed. Service will not be restarted.'
-                    echo 'Manual recovery: run \"$OPENACE_REMOTE_PYTHON\" scripts/verify_schema_integrity.py to diagnose.'
-                    exit 1
-                fi
-            else
-                echo 'ERROR: Database migration failed. Service will not be restarted.'
-                echo 'Manual recovery: fix migration issues and re-run upgrade.'
-                exit 1
-            fi
-        else
-            echo 'Warning: Alembic not found, skipping database migrations'
-        fi
-    "
+    run_db_migrations_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON" || {
+        print_error "Failed to run database migrations on remote."
+        exit 1
+    }
 
-    # Create default admin user AFTER migrations (init_db.py queries tables created by migrations)
-    print_info "Ensuring default admin user exists on remote..."
-    ssh "$remote" "
-        cd '$target_path'
-        if [ -f 'scripts/init_db.py' ]; then
-            if OPENACE_SYSTEM_ACCOUNT='$DEPLOY_USER' \"$OPENACE_REMOTE_PYTHON\" scripts/init_db.py; then
-                echo 'Default admin user ready (system_account=$DEPLOY_USER)'
-            else
-                echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
-            fi
-        else
-            echo 'Warning: init_db.py not found, skipping default user creation'
-        fi
-    "
+    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON"
 
     print_success "Remote upgrade completed"
     print_info "Backup saved to: $backup_dir on $DEPLOY_HOST"
