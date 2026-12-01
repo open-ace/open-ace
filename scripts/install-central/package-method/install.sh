@@ -6679,16 +6679,32 @@ if [ "$db_type" = postgresql ]; then
     schema_file='schema/schema-postgres.sql'
     db_url="$(run_as_svc "$PY" -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c.get("database",{}).get("url",""))' "$cfg" 2>/dev/null)"
     if [ -n "$db_url" ] && [ -f "$schema_file" ]; then
-        eval "$(run_as_svc "$PY" -c '
-from urllib.parse import urlparse
+        # Emit NUL-separated fields and read them with `read -r -d ''`.
+        # No eval: passwords containing quotes, backslashes, spaces or newlines
+        # are preserved byte-for-byte (shell quoting alone cannot do newlines).
+        db_parts=()
+        while IFS= read -r -d '' db_part; do db_parts+=("$db_part"); done < <(run_as_svc "$PY" -c '
+from urllib.parse import urlparse, unquote
 import sys
 u = urlparse(sys.argv[1])
-print("db_host=%s" % (u.hostname or "localhost"))
-print("db_port=%s" % (u.port or 5432))
-print("db_name=%s" % ((u.path or "/").lstrip("/")))
-print("db_user=%s" % (u.username or ""))
-print("db_pass=%s" % repr(u.password or ""))
-' "$db_url")"
+for value in (
+    u.hostname or "localhost",
+    str(u.port or 5432),
+    (u.path or "/").lstrip("/"),
+    unquote(u.username or ""),
+    unquote(u.password or ""),
+):
+    sys.stdout.buffer.write(value.encode("utf-8") + b"\0")
+' "$db_url")
+        if [ "${#db_parts[@]}" -ne 5 ]; then
+            echo 'ERROR: Could not parse database URL'
+            exit 1
+        fi
+        db_host="${db_parts[0]}"
+        db_port="${db_parts[1]}"
+        db_name="${db_parts[2]}"
+        db_user="${db_parts[3]}"
+        db_pass="${db_parts[4]}"
         if [ -z "$db_name" ]; then
             echo 'ERROR: Could not parse database name from URL'
             exit 1
