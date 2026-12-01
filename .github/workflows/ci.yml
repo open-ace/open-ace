@@ -97,6 +97,9 @@ jobs:
         if: contains(github.event.pull_request.labels.*.name, 'skip-security-check')
         run: echo "::warning::Security checks bypassed with skip-security-check label"
 
+      - name: Installer regression checks (Issue #3503)
+        run: bash scripts/install-central/package-method/tests/test_pg_driver.sh
+
       - name: Run pre-commit
         env:
           # Bandit has its own baseline-aware step above.
