@@ -3,7 +3,7 @@
 # Runs on a regular runner: no systemd, no PostgreSQL, no network.
 set -euo pipefail
 
-ROOT="${OPENACE_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+ROOT="${OPENACE_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
 INSTALL="$ROOT/scripts/install-central/package-method/install.sh"
 PACKAGE="$ROOT/scripts/install-central/package-method/package.sh"
 TMPD="$(mktemp -d)"
