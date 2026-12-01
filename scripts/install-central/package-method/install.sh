@@ -250,7 +250,8 @@ stop_nohup_server() {
 # Version check uses three numeric segments; psycopg2.__version__ looks like
 # "2.9.12 (dt dec pq3 ext lo64)", so only the leading numbers are compared.
 pg_driver_version_ok() {
-    "$1" - <<'PY' >/dev/null 2>&1
+    local py="$1" user="$2"
+    run_py_as_service_user "$user" "$py" - <<'PY' >/dev/null 2>&1
 import re, sys
 try:
     import psycopg2
@@ -287,7 +288,8 @@ pg_pkg_installed() {
 pg_pkg_remove_safe() {
     if command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
         local rev
-        rev=$(rpm -q --whatrequires python3-psycopg2 2>/dev/null | grep -v '^no package requires' || true)
+        rev=$(LC_ALL=C rpm -q --whatrequires --qf='%{NAME}\n' python3-psycopg2 2>/dev/null \
+            | grep -v '^no package requires' | sed '/^$/d' || true)
         if [ -n "$rev" ]; then
             print_warning "Refusing to remove python3-psycopg2; required by: $rev"
             return 1
@@ -295,9 +297,8 @@ pg_pkg_remove_safe() {
         return 0
     elif command -v apt-get >/dev/null 2>&1; then
         local removed
-        removed=$(apt-get -s remove python3-psycopg2 2>/dev/null \
-            | sed -n '/^The following packages will be REMOVED:/,/^$/p' \
-            | sed '1d' | tr ' ' '\n' | sed '/^$/d')
+        removed=$(LC_ALL=C apt-get -s remove python3-psycopg2 2>/dev/null \
+            | awk '/^The following packages will be REMOVED:/{f=1;next} f && !/^[[:space:]]/{f=0} f && /^[[:space:]]/{for(i=1;i<=NF;i++) print $i}')
         if [ -n "$removed" ] && [ "$removed" != "python3-psycopg2" ]; then
             print_warning "Refusing to remove python3-psycopg2; apt would also remove: $removed"
             return 1
@@ -387,7 +388,7 @@ ensure_psycopg2() {
     fi
     [ "$db_type" = "postgresql" ] || return 0
 
-    if pg_driver_version_ok "$py"; then
+    if pg_driver_version_ok "$py" "$user"; then
         print_success "psycopg2 already available for $py"
         # A compliant preinstalled driver must never be shadowed by the
         # binary wheel from requirements.txt (Issue #38 double-module crash).

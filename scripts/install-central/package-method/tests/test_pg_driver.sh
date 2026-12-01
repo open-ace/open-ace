@@ -87,6 +87,14 @@ checks = {
     "three-segment version regex": r'(\d+)\.(\d+)\.(\d+)' in s,
     "libpq link probe": "-lpq" in s,
     "source build fail-fast": "refusing to fall back to a binary wheel" in s,
+    "local version check uses service account": s.count('run_py_as_service_user "$user" "$py" - <<\'PY\'') == 2
+        and 'pg_driver_version_ok() {' in s
+        and 'pg_driver_version_ok "$py" "$user"' in s,
+    "rpm query pins C locale and queryformat": 'LC_ALL=C rpm -q --whatrequires' in s
+        and r"--qf='%{NAME}\n'" in s,
+    "apt query pins C locale": 'LC_ALL=C apt-get -s remove' in s,
+    "apt awk prints all fields": 'for(i=1;i<=NF;i++) print $i' in s
+        and 'f && /^[[:space:]]/{print $1}' not in s,
 }
 for name, passed in checks.items():
     if not passed:
@@ -261,5 +269,98 @@ check_db_password "with space" "space"
 check_db_password 'back\slash' "backslash"
 check_db_password $'line\nbreak' "newline"
 check_db_password $'mix\'e"d\\ \nline' "combined specials"
+
+# ----------------------------------------- Issue #3506 regression ---------
+sed -n '/^pg_driver_version_ok() {/,/^}/p' "$INSTALL" > "$TMPD/pg_driver_funcs.sh"
+[ -s "$TMPD/pg_driver_funcs.sh" ] || fail "cannot extract pg_driver_version_ok"
+source "$TMPD/pg_driver_funcs.sh"
+sed -n '/^pg_pkg_remove_safe() {/,/^}/p' "$INSTALL" > "$TMPD/pg_pkg_funcs.sh"
+[ -s "$TMPD/pg_pkg_funcs.sh" ] || fail "cannot extract pg_pkg_remove_safe"
+source "$TMPD/pg_pkg_funcs.sh"
+
+fake_py() {
+    # Drain the heredoc, then report a compliant driver only when the helper
+    # has injected the service-account marker (user site-packages visibility).
+    cat >/dev/null 2>&1 || true
+    [ "${OPENACE_TEST_SVC_MARK:-0}" = 1 ] && return 0
+    return 1
+}
+
+run_py_as_service_user() {
+    local user="$1" py="$2"; shift 2
+    OPENACE_TEST_SVC_MARK=1 "$py" "$@"
+}
+if pg_driver_version_ok fake_py svc_account; then
+    ok "version check sees driver only visible to service account"
+else
+    fail "version check must run as service account"
+fi
+
+run_py_as_service_user() {
+    local user="$1" py="$2"; shift 2
+    "$py" "$@"
+}
+if pg_driver_version_ok fake_py svc_account; then
+    fail "negative control: direct execution must be detected as failure"
+fi
+ok "negative control detects direct-execution regression"
+
+print_warning() { printf 'WARN:%s\n' "$*" >&2; }
+unset LC_ALL
+
+dnf() { :; }
+rpm() {
+    if [ "${LC_ALL:-}" = C ]; then
+        case "${PGTEST_RPM_MODE:-none}" in
+            dep) printf '%s\n' 'reverse-dep-package' ;;
+            *)   printf '%s\n' 'no package requires python3-psycopg2' ;;
+        esac
+    else
+        printf '%s\n' '没有软件包需要 python3-psycopg2'
+    fi
+}
+
+PGTEST_RPM_MODE=none
+if out="$(pg_pkg_remove_safe 2>&1)"; then
+    case "$out" in *Refusing*) fail "rpm no-dependency case was refused: $out";; esac
+    ok "rpm localized sentinel not treated as reverse dependency"
+else
+    fail "rpm no-dependency case must return 0, got: $out"
+fi
+
+PGTEST_RPM_MODE=dep
+if out="$(pg_pkg_remove_safe 2>&1)"; then
+    fail "rpm real reverse dependency must return 1"
+else
+    case "$out" in *reverse-dep-package*) ;; *) fail "missing rpm refusal warning: $out";; esac
+    ok "rpm real reverse dependency returns 1"
+fi
+
+unset -f dnf rpm yum
+apt-get() {
+    if [ "${LC_ALL:-}" = C ]; then
+        printf '%s\n' 'The following packages will be REMOVED:' "$PGTEST_APT_PAYLOAD" '' \
+            '0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.'
+    else
+        printf '%s\n' '下列软件包将被移除：' "$PGTEST_APT_PAYLOAD" '' \
+            '0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.'
+    fi
+}
+
+PGTEST_APT_PAYLOAD='  python3-psycopg2 reverse-dep-package'
+if out="$(pg_pkg_remove_safe 2>&1)"; then
+    fail "apt single-line multi-package must return 1 (print \$1 would return 0)"
+else
+    case "$out" in *reverse-dep-package*) ;; *) fail "missing apt refusal warning: $out";; esac
+    ok "apt single-line multi-package returns 1"
+fi
+
+PGTEST_APT_PAYLOAD='  python3-psycopg2'
+if out="$(pg_pkg_remove_safe 2>&1)"; then
+    case "$out" in *Refusing*) fail "apt single-package case was refused: $out";; esac
+    ok "apt only system package returns 0"
+else
+    fail "apt single-package case must return 0, got: $out"
+fi
 
 echo "ALL INSTALLER REGRESSION CHECKS PASSED"
