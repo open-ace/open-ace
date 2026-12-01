@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 # Installer regression tests for Issue #3503.
 # Runs on a regular runner: no systemd, no PostgreSQL, no network.
 set -euo pipefail
