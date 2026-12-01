@@ -531,6 +531,9 @@ if [ "$SKIP_DOWNLOAD" = false ] && [ -f "$PROJECT_DIR/requirements.txt" ]; then
                     --python-version "$py_ver" \
                     --platform manylinux2014_x86_64 \
                     --platform manylinux_2_17_x86_64 \
+                    --platform manylinux_2_28_x86_64 \
+                    --platform manylinux2014_aarch64 \
+                    --platform manylinux_2_17_aarch64 \
                     --implementation cp \
                     --abi "$abi" \
                     --only-binary=:all: \
@@ -561,6 +564,9 @@ if [ "$SKIP_DOWNLOAD" = false ] && [ -f "$PROJECT_DIR/requirements.txt" ]; then
                 --python-version "$py_ver" \
                 --platform manylinux2014_x86_64 \
                 --platform manylinux_2_17_x86_64 \
+                --platform manylinux_2_28_x86_64 \
+                --platform manylinux2014_aarch64 \
+                --platform manylinux_2_17_aarch64 \
                 --implementation cp \
                 --abi "$abi" \
                 --only-binary=:all: 2>/dev/null || \
