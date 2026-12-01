@@ -54,7 +54,9 @@ ok "service templates"
 
 if command -v shellcheck >/dev/null 2>&1; then
     sed -n '/^replay_pg_cli_flags()/,/^}/p' "$INSTALL" > "$TMPD/funcs.sh"
-    shellcheck -s bash "$TMPD/funcs.sh" || fail "shellcheck on extracted functions"
+    # SC2034 is expected: the extracted snippet defines opt-ins consumed by the
+    # rest of install.sh, which is not part of this isolated file.
+    shellcheck -e SC2034 -s bash "$TMPD/funcs.sh" || fail "shellcheck on extracted functions"
     ok "shellcheck (new functions only)"
 else
     ok "shellcheck not installed (skipped)"
