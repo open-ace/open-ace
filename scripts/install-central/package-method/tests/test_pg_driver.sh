@@ -24,9 +24,18 @@ import io, sys
 s = io.open(sys.argv[1], encoding="utf-8").read()
 checks = {
     "dpkg direct-shell format": "dpkg-query -W -f='${Status}' python3-psycopg2" in s,
-    "template PYTHONPATH render (local)": "s|__PYTHONPATH__|$pg_pythonpath|g" in s,
-    "template PYTHONPATH render (remote)": "s|__PYTHONPATH__|$pg_pythonpath|g" in s,
-    "scheduler PYTHONPATH sync": "cs_pythonpath=$(grep '^Environment=PYTHONPATH='" in s,
+    "PYTHONPATH render in both web units": s.count("s|__PYTHONPATH__|$pg_pythonpath|g") == 2,
+    "scheduler PYTHONPATH sync": "s|__PYTHONPATH__|$cs_pythonpath|g" in s
+        and "cs_pythonpath=$(grep '^Environment=PYTHONPATH='" in s,
+    "remote driver preparation in both flows": s.count('ensure_psycopg2_remote "$remote"') == 2,
+    "compliant system package excludes binary wheel": s.count("PG_USE_SYSTEM_PACKAGE=1") >= 2
+        and "psycopg2 already available for $py" in s
+        and 'PG_USE_SYSTEM_PACKAGE=1\n        if ! verify_psycopg2_runtime' in s,
+    "remote uses remote interpreter": 'do_fresh_install_remote() {' in s
+        and "OPENACE_SERVICE_PYTHON" not in s[s.index('do_fresh_install_remote() {'):],
+    "remote pip unified": "$OPENACE_REMOTE_PYTHON -m pip install" in s,
+    "DB chain uses service user helper": 'run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON"' in s,
+    "no sqlite schema on bare python3": 'python3 -c "import sqlite3' not in s,
     "no bare which in ExecStart rewrite": "ExecStart=$(which python3)" not in s,
     "no broad pkill": "pkill -u \"$DEPLOY_USER\" -f" not in s,
     "NUL flag write": "printf '%s\\0' \"$1\" >> \"$PG_CLI_ARGS_FILE\"" in s,
