@@ -33,7 +33,22 @@ checks = {
         and 'PG_USE_SYSTEM_PACKAGE=1\n        if ! verify_psycopg2_runtime' in s,
     "remote uses remote interpreter": 'do_fresh_install_remote() {' in s
         and "OPENACE_SERVICE_PYTHON" not in s[s.index('do_fresh_install_remote() {'):],
-    "remote pip unified": "$OPENACE_REMOTE_PYTHON -m pip install" in s,
+    "no broken remote pip command": "-m $OPENACE_REMOTE_PYTHON -m" not in s,
+    "no unreachable elif pip branch": 'elif "$OPENACE_REMOTE_PYTHON" -m pip --version' not in s,
+    "remote pip unified via heredoc": 'REMOTE_PY_DEPS' in s
+        and s.count('install_python_deps_remote "$remote"') == 2
+        and 'run_as_svc "$PY" -m pip install' in s,
+    "remote pip runs as service account": s.count('run_as_svc "$PY" -m pip install') >= 6
+        and s.count('run_as_svc "$py" -m pip install') >= 2
+        and 'runuser -u "$user" --' in s,
+    "remote config from remote home": "remote_cfg()" in s
+        and 'ensure_psycopg2_remote "$remote" "$target_path" "$DEPLOY_USER" "$HOME' not in s,
+    "remote binary wheel exclusion": "grep -v -e 'psycopg2-binary' -e 'psycogreen' requirements.txt" in s
+        and 'OPENACE_PG_SYSTEM_OK=1' in s
+        and 'remote_pg_ok' in s,
+    "remote interpreter quoted in ssh strings": '\\"$OPENACE_REMOTE_PYTHON\\"' in s
+        and 'if \\"$OPENACE_REMOTE_PYTHON\\" -c \\"import sqlite3' in s,
+    "portable shell escaping": 'shell_quote()' in s and "%q" not in s,
     "DB chain uses service user helper": 'run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON"' in s,
     "no sqlite schema on bare python3": 'python3 -c "import sqlite3' not in s,
     "no bare which in ExecStart rewrite": "ExecStart=$(which python3)" not in s,
