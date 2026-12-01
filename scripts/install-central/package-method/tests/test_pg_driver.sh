@@ -46,8 +46,8 @@ checks = {
     "remote binary wheel exclusion": "grep -v -e 'psycopg2-binary' -e 'psycogreen' requirements.txt" in s
         and 'OPENACE_PG_SYSTEM_OK=1' in s
         and 'remote_pg_ok' in s,
-    "remote interpreter quoted in ssh strings": '\\"$OPENACE_REMOTE_PYTHON\\"' in s
-        and 'if \\"$OPENACE_REMOTE_PYTHON\\" -c \\"import sqlite3' in s,
+    "remote interpreter passed via quoted heredoc args": 'run_db_migrations_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON"' in s
+        and 'PY="$4"' in s and 'PY="$3"' in s and 'run_as_svc "$PY"' in s,
     "portable shell escaping": 'shell_quote()' in s and "%q" not in s,
     "remote verification runs as service account": s.count('run_as_svc "$py" - <<\'PY\'') == 2
         and 'run_as_svc "$py" -c \'import sys; sys.exit(0 if sys.prefix' in s,
@@ -59,6 +59,21 @@ checks = {
     "remote uninstall controlled": 'uninstall_conflicting_binary' in s
         and 'pip uninstall -y psycopg2-binary >/dev/null 2>&1 || true' not in s[
             s.index('ensure_psycopg2_remote() {'):s.index('install_python_deps_remote() {')],
+    "remote DB chain runs as service account": s.count('init_db_schema_remote "$remote"') == 1
+        and s.count('run_db_migrations_remote "$remote"') == 1
+        and s.count('create_admin_user_remote "$remote"') == 2
+        and 'run_as_svc "$PY" scripts/check_min_revision.py' in s
+        and 'run_as_svc "$PY" -m alembic upgrade head' in s
+        and 'run_as_svc "$PY" scripts/verify_schema_integrity.py' in s
+        and 'run_as_svc env "OPENACE_SYSTEM_ACCOUNT=$deploy_user"' in s,
+    "no direct remote python DB execution": not [
+        l for l in s[s.index('do_fresh_install_remote() {'):].splitlines()
+        if 'OPENACE_REMOTE_PYTHON' in l
+        and not any(f in l for f in ('init_db_schema_remote', 'run_db_migrations_remote', 'create_admin_user_remote'))
+    ],
+    "remote DB config via service account home": 'getent passwd "$user"' in s
+        and 'db_type="$(run_as_svc "$PY"' in s
+        and 'expanduser(\'~/.open-ace' not in s[s.index('init_db_schema_remote() {'):s.index('do_fresh_install_remote() {')],
     "DB chain uses service user helper": 'run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON"' in s,
     "no sqlite schema on bare python3": 'python3 -c "import sqlite3' not in s,
     "no bare which in ExecStart rewrite": "ExecStart=$(which python3)" not in s,
