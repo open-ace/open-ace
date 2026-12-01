@@ -49,6 +49,8 @@ def check_column_exists(connection: sa.engine.Connection, table: str, column: st
 
 def audit_database(db_url: str) -> dict:
     """Audit a single database for schema status."""
+    from scripts.shared.db import normalize_sqlalchemy_url
+
     result = {
         "url": db_url.split("@")[-1] if "@" in db_url else db_url,  # Hide credentials
         "status": "unknown",
@@ -58,7 +60,7 @@ def audit_database(db_url: str) -> dict:
     }
 
     try:
-        engine = sa.create_engine(db_url)
+        engine = sa.create_engine(normalize_sqlalchemy_url(db_url))
         with engine.connect() as conn:
             # Check revision
             result["revision"] = get_database_revision(conn)

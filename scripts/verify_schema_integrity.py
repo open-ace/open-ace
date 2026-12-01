@@ -150,14 +150,14 @@ def verify_indexes(inspector: sa.Inspector) -> list[str]:
 
 def main() -> int:
     """Run schema integrity verification."""
-    from scripts.shared.db import _get_db_url
+    from scripts.shared.db import _get_db_url, normalize_sqlalchemy_url
 
     db_url = _get_db_url()
 
     logger.info("Verifying database schema integrity...")
     logger.info(f"Database: {db_url.split('@')[-1] if '@' in db_url else db_url}")
 
-    engine = sa.create_engine(db_url)
+    engine = sa.create_engine(normalize_sqlalchemy_url(db_url))
 
     all_errors = []
 

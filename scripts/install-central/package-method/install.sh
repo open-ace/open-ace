@@ -5829,6 +5829,34 @@ install_deploy() {
 # Installation Functions
 # ============================================================================
 
+# Run the minimum-revision checker without swallowing its output. Exit code 1
+# means a genuine schema incompatibility; any other non-zero code means the
+# checker itself failed (missing driver, bad config, connection error, ...).
+# The command runs in a subshell at workdir so the caller's cwd is unchanged.
+run_min_revision_check() {
+    local workdir="$1"
+    shift
+    local rc=0
+
+    if ( cd "$workdir" && "$@" ); then
+        rc=0
+    else
+        rc=$?
+    fi
+
+    if [ "$rc" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$rc" -eq 1 ]; then
+        print_error "Database schema is incompatible with the minimum supported starting point (baseline_2026_06_23)."
+        print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
+    else
+        print_error "Database revision check failed to execute (exit $rc)."
+        print_info "Check the service account Python interpreter and its dependencies, then re-run the check."
+    fi
+    return "$rc"
+}
+
 do_fresh_install() {
     local target_path="$1"
     local config_dir="$2"
@@ -6052,17 +6080,9 @@ do_fresh_install() {
                 # Existing schema: verify minimum supported revision, then upgrade
                 print_info "Existing Open ACE schema detected, verifying minimum supported revision..."
                 if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
-                    ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py ) || {
-                        print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
-                        print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
-                        exit 1
-                    }
+                    ( export OPENACE_SYSTEM_ACCOUNT="$install_user"; run_min_revision_check "$target_path" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py ) || exit 1
                 else
-                    "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py || {
-                        print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
-                        print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
-                        exit 1
-                    }
+                    run_min_revision_check "$target_path" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py || exit 1
                 fi
                 print_info "Running database migrations..."
                 if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
@@ -6547,20 +6567,9 @@ with open('$config_dir/config.json', 'w') as f:
     # Run database migrations FIRST (init_db.py depends on tables created by migrations)
     print_info "Running database migrations..."
     if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
-        ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py ) || {
-            print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
-            print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
-            exit 1
-        }
+        ( export OPENACE_SYSTEM_ACCOUNT="$install_user"; run_min_revision_check "$target_path" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py ) || exit 1
     else
-        cd "$target_path"
-        "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py || {
-            print_error "Database revision is below the minimum supported starting point (baseline_2026_06_23)."
-            print_info "Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade."
-            cd - > /dev/null
-            exit 1
-        }
-        cd - > /dev/null
+        run_min_revision_check "$target_path" "$OPENACE_SERVICE_PYTHON" scripts/check_min_revision.py || exit 1
     fi
     if [ -f "$target_path/alembic.ini" ] && [ -d "$target_path/migrations" ]; then
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
@@ -6663,6 +6672,24 @@ run_as_svc() {
     fi
 }
 
+run_min_revision_check() {
+    local rc=0
+    if "$@"; then
+        rc=0
+    else
+        rc=$?
+    fi
+    if [ "$rc" -eq 0 ]; then return 0; fi
+    if [ "$rc" -eq 1 ]; then
+        echo 'ERROR: database schema is incompatible with the minimum supported starting point (baseline_2026_06_23).'
+        echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
+    else
+        echo "ERROR: database revision check failed to execute (exit $rc)."
+        echo '       Inspect the check output above; verify the service account Python interpreter and dependencies.'
+    fi
+    return "$rc"
+}
+
 svc_home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"
 if [ -z "$svc_home" ]; then
     svc_home="$(run_as_svc "$PY" -c 'import os; print(os.path.expanduser("~"))' 2>/dev/null)"
@@ -6713,11 +6740,7 @@ for value in (
         schema_exists="$(PGPASSWORD="$db_pass" psql -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users', 'agent_sessions', 'session_messages')" 2>/dev/null || echo 0)"
         if [ "$schema_exists" = 3 ]; then
             echo 'Existing Open ACE schema detected (3 sentinel tables found)'
-            if ! run_as_svc "$PY" scripts/check_min_revision.py; then
-                echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
-                echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
-                exit 1
-            fi
+            if ! run_min_revision_check run_as_svc "$PY" scripts/check_min_revision.py; then exit 1; fi
             echo 'Running database migrations...'
             if run_as_svc "$PY" -m alembic upgrade head; then
                 echo 'Database migrations applied'
@@ -6789,12 +6812,26 @@ run_as_svc() {
     fi
 }
 
+run_min_revision_check() {
+    local rc=0
+    if "$@"; then
+        rc=0
+    else
+        rc=$?
+    fi
+    if [ "$rc" -eq 0 ]; then return 0; fi
+    if [ "$rc" -eq 1 ]; then
+        echo 'ERROR: database schema is incompatible with the minimum supported starting point (baseline_2026_06_23).'
+        echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
+    else
+        echo "ERROR: database revision check failed to execute (exit $rc)."
+        echo '       Inspect the check output above; verify the service account Python interpreter and dependencies.'
+    fi
+    return "$rc"
+}
+
 cd "$target"
-if ! run_as_svc "$PY" scripts/check_min_revision.py; then
-    echo 'ERROR: database revision is below the minimum supported starting point (baseline_2026_06_23).'
-    echo '       Restore a known-healthy backup already on the baseline lineage, then re-run the upgrade.'
-    exit 1
-fi
+if ! run_min_revision_check run_as_svc "$PY" scripts/check_min_revision.py; then exit 1; fi
 if [ -f 'alembic.ini' ] && [ -d 'migrations' ]; then
     if run_as_svc "$PY" -m alembic upgrade head; then
         echo 'Database migrations applied'

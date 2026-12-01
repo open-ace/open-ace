@@ -95,6 +95,13 @@ checks = {
     "apt query pins C locale": 'LC_ALL=C apt-get -s remove' in s,
     "apt awk prints all fields": 'for(i=1;i<=NF;i++) print $i' in s
         and 'f && /^[[:space:]]/{print $1}' not in s,
+    "min revision check wrapped and classified": s.count('scripts/check_min_revision.py') == 6
+        and s.count('run_min_revision_check') >= 6
+        and 'print_error "Database revision is below the minimum supported starting point' not in s
+        and "echo 'ERROR: database revision is below the minimum supported starting point" not in s,
+    "local helper captures rc under set -e": 'if ( cd "$workdir" && "$@" ); then' in s,
+    "heredoc helpers capture rc under set -e": s.count('if "$@"; then') == 2,
+    "service account env prefix preserved": 'export OPENACE_SYSTEM_ACCOUNT="$install_user"; run_min_revision_check' in s,
 }
 for name, passed in checks.items():
     if not passed:
@@ -362,5 +369,88 @@ if out="$(pg_pkg_remove_safe 2>&1)"; then
 else
     fail "apt single-package case must return 0, got: $out"
 fi
+
+# ------------------------ Issue #3508 error-classification stubs -----------
+python3 - "$INSTALL" "$TMPD" <<'PY' || fail "extract min revision helpers"
+import io, os, sys
+s = io.open(sys.argv[1], encoding="utf-8").read()
+d = sys.argv[2]
+marker = "run_min_revision_check() {\n"
+parts = s.split(marker)
+if len(parts) < 4:
+    sys.exit("expected local + two heredoc helpers")
+
+def close(body):
+    return body[:body.index("\n}\n") + 3]
+
+io.open(os.path.join(d, "local_minrev_helper.sh"), "w", encoding="utf-8", newline="\n").write(
+    marker + close(parts[1]))
+io.open(os.path.join(d, "remote_minrev_helper.sh"), "w", encoding="utf-8", newline="\n").write(
+    marker + close(parts[2]))
+PY
+bash -n "$TMPD/local_minrev_helper.sh" || fail "local helper syntax"
+bash -n "$TMPD/remote_minrev_helper.sh" || fail "remote helper syntax"
+ok "min revision helpers extracted"
+
+cat > "$TMPD/local_runner.sh" <<EOF
+set -e
+print_error() { printf 'ERR:%s\\n' "\$*" >&2; }
+print_info() { printf 'INFO:%s\\n' "\$*" >&2; }
+source "$TMPD/local_minrev_helper.sh"
+fake_check() {
+    printf '%s\\n' 'STDOUT_MARK'
+    printf '%s\\n' 'STDERR_MARK' >&2
+    return "\$FAKE_RC"
+}
+run_min_revision_check "\$PWD" fake_check
+EOF
+
+cat > "$TMPD/remote_runner.sh" <<EOF
+set -e
+source "$TMPD/remote_minrev_helper.sh"
+fake_check() {
+    printf '%s\\n' 'STDOUT_MARK'
+    printf '%s\\n' 'STDERR_MARK' >&2
+    return "\$FAKE_RC"
+}
+run_min_revision_check fake_check
+EOF
+
+run_case() {
+    local runner="$1" want_rc="$2"
+    set +e
+    HELPER_OUT="$(FAKE_RC="$want_rc" bash "$runner" 2>&1)"
+    HELPER_RC=$?
+    set -e
+}
+
+run_case "$TMPD/local_runner.sh" 1
+[ "$HELPER_RC" -eq 1 ] || fail "rc=1 helper returned $HELPER_RC"
+case "$HELPER_OUT" in *"Database schema is incompatible"*) ;; *) fail "rc=1 missing incompatibility message: $HELPER_OUT";; esac
+case "$HELPER_OUT" in *"Restore a known-healthy backup"*) ;; *) fail "rc=1 missing backup hint: $HELPER_OUT";; esac
+case "$HELPER_OUT" in *"STDOUT_MARK"*) ;; *) fail "rc=1 lost stdout: $HELPER_OUT";; esac
+case "$HELPER_OUT" in *"STDERR_MARK"*) ;; *) fail "rc=1 lost stderr: $HELPER_OUT";; esac
+case "$HELPER_OUT" in *"failed to execute"*) fail "rc=1 must not report execution failure: $HELPER_OUT";; esac
+ok "rc=1 classified as schema incompatibility with output passthrough"
+
+for want_rc in 2 127; do
+    run_case "$TMPD/local_runner.sh" "$want_rc"
+    [ "$HELPER_RC" -eq "$want_rc" ] || fail "rc=$want_rc helper returned $HELPER_RC"
+    case "$HELPER_OUT" in *"failed to execute (exit $want_rc)"*) ;; *) fail "rc=$want_rc missing execution message: $HELPER_OUT";; esac
+    case "$HELPER_OUT" in *"service account Python interpreter"*) ;; *) fail "rc=$want_rc missing dependency hint: $HELPER_OUT";; esac
+    case "$HELPER_OUT" in *"STDOUT_MARK"*) ;; *) fail "rc=$want_rc lost stdout: $HELPER_OUT";; esac
+    case "$HELPER_OUT" in *"STDERR_MARK"*) ;; *) fail "rc=$want_rc lost stderr: $HELPER_OUT";; esac
+    case "$HELPER_OUT" in *"Restore a known-healthy backup"*) fail "rc=$want_rc must not suggest backup restore: $HELPER_OUT";; esac
+    case "$HELPER_OUT" in *"below the minimum supported starting point"*) fail "rc=$want_rc must not claim below baseline: $HELPER_OUT";; esac
+    ok "rc=$want_rc classified as execution failure with output passthrough"
+done
+
+run_case "$TMPD/remote_runner.sh" 2
+[ "$HELPER_RC" -eq 2 ] || fail "remote helper returned $HELPER_RC"
+case "$HELPER_OUT" in *"database revision check failed to execute"*) ;; *) fail "remote helper missing execution message: $HELPER_OUT";; esac
+case "$HELPER_OUT" in *"baseline lineage"*) fail "remote helper must not suggest backup restore: $HELPER_OUT";; esac
+case "$HELPER_OUT" in *"STDOUT_MARK"*) ;; *) fail "remote helper lost stdout: $HELPER_OUT";; esac
+case "$HELPER_OUT" in *"STDERR_MARK"*) ;; *) fail "remote helper lost stderr: $HELPER_OUT";; esac
+ok "remote heredoc helper classifies execution failure"
 
 echo "ALL INSTALLER REGRESSION CHECKS PASSED"
