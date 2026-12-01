@@ -74,6 +74,10 @@ checks = {
     "remote DB config via service account home": 'getent passwd "$user"' in s
         and 'db_type="$(run_as_svc "$PY"' in s
         and 'expanduser(\'~/.open-ace' not in s[s.index('init_db_schema_remote() {'):s.index('do_fresh_install_remote() {')],
+    "no eval for remote db password": 'eval "$(run_as_svc' not in s
+        and 'repr(u.password' not in s
+        and "read -r -d '' db_part" in s
+        and '"${#db_parts[@]}" -ne 5' in s,
     "DB chain uses service user helper": 'run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON"' in s,
     "no sqlite schema on bare python3": 'python3 -c "import sqlite3' not in s,
     "no bare which in ExecStart rewrite": "ExecStart=$(which python3)" not in s,
@@ -218,5 +222,44 @@ if command -v dpkg-query >/dev/null 2>&1; then
 else
     ok "dpkg-query unavailable (context assertion covered statically)"
 fi
+
+# ------------------------ remote db password round-trip (no eval) ----------
+python3 - "$INSTALL" "$TMPD" <<'PY' || fail "remote db password parser extraction"
+import io, os, sys
+s = io.open(sys.argv[1], encoding="utf-8").read()
+d = sys.argv[2]
+marker = "done < <(run_as_svc \"$PY\" -c '\n"
+a = s.index(marker) + len(marker)
+b = s.index("\n' \"$db_url\")", a)
+io.open(os.path.join(d, "dbparse.py"), "w", encoding="utf-8", newline="\n").write(s[a:b])
+hm = "<<'REMOTE_DB_SCHEMA'\n"
+a2 = s.index(hm) + len(hm)
+b2 = s.index("\nREMOTE_DB_SCHEMA\n", a2)
+io.open(os.path.join(d, "remote-schema.sh"), "w", encoding="utf-8", newline="\n").write(s[a2:b2])
+PY
+bash -n "$TMPD/remote-schema.sh" || fail "remote schema heredoc syntax"
+ok "remote schema init heredoc is valid shell"
+
+check_db_password() {
+    local pw="$1" label="$2" url out=() part
+    url="$(python3 -c 'import sys,urllib.parse; print("postgresql://service:" + urllib.parse.quote(sys.argv[1], safe="") + "@db:5432/app")' "$pw")"
+    while IFS= read -r -d '' part; do out+=("$part"); done < <(python3 "$TMPD/dbparse.py" "$url")
+    [ "${#out[@]}" -eq 5 ] || fail "$label: expected 5 fields, got ${#out[@]}"
+    [ "${out[0]}" = "db" ] || fail "$label: host mismatch"
+    [ "${out[1]}" = "5432" ] || fail "$label: port mismatch"
+    [ "${out[2]}" = "app" ] || fail "$label: db name mismatch"
+    [ "${out[3]}" = "service" ] || fail "$label: user mismatch"
+    [ "${out[4]}" = "$pw" ] || fail "$label: password round-trip mismatch"
+    ok "remote db password round-trip: $label"
+}
+
+check_db_password "plain" "plain"
+check_db_password "only'single" "single quote"
+check_db_password 'only"double' "double quote"
+check_db_password "a'b\"c" "both quotes"
+check_db_password "with space" "space"
+check_db_password 'back\slash' "backslash"
+check_db_password $'line\nbreak' "newline"
+check_db_password $'mix\'e"d\\ \nline' "combined specials"
 
 echo "ALL INSTALLER REGRESSION CHECKS PASSED"
