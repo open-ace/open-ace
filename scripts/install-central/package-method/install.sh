@@ -476,7 +476,27 @@ run_as_svc() {
     fi
 }
 
-remote_cfg() { "$py" -c "import os; print(os.path.expanduser('~/.open-ace'))" 2>/dev/null; }
+uninstall_conflicting_binary() {
+    local out rc
+    set +e
+    out="$(run_as_svc "$py" -m pip uninstall -y psycopg2-binary 2>&1)"
+    rc=$?
+    set -e
+    [ "$rc" -eq 0 ] && return 0
+    case "$out" in
+        *not\ installed*|*Not\ installed*|*Skipping*) return 0 ;;
+    esac
+    printf '%s\n' "$out" >&2
+    return "$rc"
+}
+
+# Resolve the service account's HOME on the remote host.  getent is primary;
+# the python fallback runs as the service account so its own HOME is used.
+svc_home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6)"
+if [ -z "$svc_home" ]; then
+    svc_home="$(run_as_svc "$py" -c 'import os; print(os.path.expanduser("~"))' 2>/dev/null)"
+fi
+remote_cfg() { printf '%s/.open-ace\n' "${svc_home:-$target}"; }
 
 # Resolve the config directory ON THE REMOTE HOST (never from the local $HOME).
 cfg=""
@@ -487,7 +507,7 @@ done
 
 db_type=postgresql
 if [ -n "$cfg" ] && [ -f "$cfg/config.json" ]; then
-    db_type=$("$py" -c "import json;c=json.load(open('$cfg/config.json'));print(c.get('database',{}).get('type','postgresql'))" 2>/dev/null || echo postgresql)
+    db_type=$(run_as_svc "$py" -c "import json;c=json.load(open('$cfg/config.json'));print(c.get('database',{}).get('type','postgresql'))" 2>/dev/null || echo postgresql)
 fi
 # Non-PostgreSQL deployments must never pull in a PostgreSQL driver.
 if [ "$db_type" != postgresql ]; then
@@ -496,7 +516,7 @@ if [ "$db_type" != postgresql ]; then
 fi
 
 driver_version_ok() {
-    "$py" - <<'PY' >/dev/null 2>&1
+    run_as_svc "$py" - <<'PY' >/dev/null 2>&1
 import re, sys
 try:
     import psycopg2
@@ -511,7 +531,7 @@ PY
 }
 
 driver_verify() {
-    "$py" - <<'PY'
+    run_as_svc "$py" - <<'PY'
 from gevent import monkey
 monkey.patch_all()
 import re, sys, psycopg2, psycogreen.gevent
@@ -528,7 +548,7 @@ PY
 
 # --user is meaningless inside a virtualenv and would fail pip.
 user_opt="--user"
-if "$py" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1; then
+if run_as_svc "$py" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1; then
     user_opt=""
 fi
 
@@ -558,7 +578,11 @@ if [ "$build_ok" = 1 ]; then
         exit 1
     fi
     # Clean up the other distribution only in this interpreter (Issue #38).
-    run_as_svc "$py" -m pip uninstall -y psycopg2-binary >/dev/null 2>&1 || true
+    # "not installed" is benign; any other failure is fatal.
+    if ! uninstall_conflicting_binary; then
+        echo "ERROR: failed to remove a conflicting psycopg2-binary from $py" >&2
+        exit 1
+    fi
     printf 'OPENACE_PG_SYSTEM_OK=1\n'
 else
     if [ "$bin_opt" != 1 ]; then
@@ -601,7 +625,7 @@ run_as_svc() {
 
 cd "$target"
 
-if ! "$PY" -m pip --version >/dev/null 2>&1; then
+if ! run_as_svc "$PY" -m pip --version >/dev/null 2>&1; then
     echo 'ERROR: pip is not available for the remote service interpreter.' >&2
     echo "  $PY -m ensurepip" >&2
     exit 1
@@ -619,14 +643,14 @@ chmod 644 "$TEMP_REQ"
 
 # --user targets the service account HOME; skip it inside a virtualenv.
 user_opt="--user"
-if "$PY" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1; then
+if run_as_svc "$PY" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1; then
     user_opt=""
 fi
 
 offline_install_failed=false
 if [ -d vendor ] && [ -n "$(ls -A vendor 2>/dev/null)" ]; then
     echo 'Installing from vendor directory (offline mode)...'
-    current_minor=$("$PY" -c 'import sys; print(sys.version_info.minor)' 2>/dev/null)
+    current_minor="$(run_as_svc "$PY" -c 'import sys; print(sys.version_info.minor)' 2>/dev/null)"
     supported_versions="$(ls vendor/*.whl 2>/dev/null | grep -o 'cp3[0-9][0-9]*' | sort -u | sed 's/cp3/3./' | tr '\n' ' ')"
     if [ -n "$supported_versions" ] && ! echo " $supported_versions " | grep -q " 3.$current_minor "; then
         echo "Warning: Python 3.$current_minor may not be in offline package support list"
