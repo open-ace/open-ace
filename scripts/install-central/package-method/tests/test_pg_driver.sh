@@ -49,6 +49,16 @@ checks = {
     "remote interpreter quoted in ssh strings": '\\"$OPENACE_REMOTE_PYTHON\\"' in s
         and 'if \\"$OPENACE_REMOTE_PYTHON\\" -c \\"import sqlite3' in s,
     "portable shell escaping": 'shell_quote()' in s and "%q" not in s,
+    "remote verification runs as service account": s.count('run_as_svc "$py" - <<\'PY\'') == 2
+        and 'run_as_svc "$py" -c \'import sys; sys.exit(0 if sys.prefix' in s,
+    "remote config via service account home": 'getent passwd "$user"' in s
+        and 'remote_cfg() { printf' in s
+        and 'db_type=$(run_as_svc "$py"' in s,
+    "remote pip probe as service account": 'run_as_svc "$PY" -m pip --version' in s
+        and 'current_minor="$(run_as_svc "$PY"' in s,
+    "remote uninstall controlled": 'uninstall_conflicting_binary' in s
+        and 'pip uninstall -y psycopg2-binary >/dev/null 2>&1 || true' not in s[
+            s.index('ensure_psycopg2_remote() {'):s.index('install_python_deps_remote() {')],
     "DB chain uses service user helper": 'run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON"' in s,
     "no sqlite schema on bare python3": 'python3 -c "import sqlite3' not in s,
     "no bare which in ExecStart rewrite": "ExecStart=$(which python3)" not in s,
