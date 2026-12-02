@@ -22,6 +22,7 @@ from app.services.auth_service import (
     ChangePasswordError,
     _check_change_password_lockout,
     _clear_change_password_failures,
+    _get_session_timeout_hours,
     _record_change_password_failure,
 )
 
@@ -192,6 +193,346 @@ def api_login():
     )
 
     return jsonify({"error": token_or_error}), 401
+
+
+def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | None]:
+    """Try to authenticate against configured LDAP providers.
+
+    This is called when local password authentication fails for a user
+    that doesn't have a local password hash.
+
+    Args:
+        username: Username to authenticate.
+        password: Password to verify.
+
+    Returns:
+        Tuple of (user_data, session_token) or (None, error_message).
+    """
+    from app.modules.sso.ldap import LDAPProvider
+    from app.modules.sso.manager import SSOManager
+
+    try:
+        sso_manager = SSOManager()
+    except Exception as e:
+        logger.warning(f"Failed to get SSO manager for LDAP login: {e}")
+        return None, None
+
+    # Find enabled LDAP providers
+    providers = sso_manager.list_providers()
+    ldap_providers = [
+        p for p in providers if p.get("provider_type") == "ldap" and p.get("is_active")
+    ]
+
+    if not ldap_providers:
+        return None, None
+
+    # Try each LDAP provider
+    for provider_info in ldap_providers:
+        provider_name = provider_info.get("name")
+        if not provider_name:
+            continue
+
+        try:
+            provider = sso_manager.get_provider(provider_name)
+            if not provider or not isinstance(provider, LDAPProvider):
+                continue
+
+            # Attempt LDAP authentication
+            result = provider.authenticate_user(username, password)
+
+            if not result.success:
+                logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
+                continue
+
+            # LDAP auth succeeded - find or create local user
+            sso_user = result.user
+            if not sso_user:
+                continue
+
+            # Check if user already linked
+            user_id = sso_manager.get_user_by_sso_identity(
+                provider_name,
+                sso_user.provider_user_id,
+            )
+
+            # If not linked, check by email or create new user
+            if not user_id and sso_user.email:
+                existing_user = user_repo.get_user_by_email(sso_user.email, include_deleted=False)
+                if existing_user:
+                    # Link the identity
+                    user_id = existing_user.get("id")
+                    sso_manager.link_identity(
+                        user_id=user_id,
+                        provider_name=provider_name,
+                        provider_user_id=sso_user.provider_user_id,
+                        provider_data=sso_user.to_dict(),
+                    )
+
+            if not user_id:
+                # Create new user
+                user_id = _create_user_from_ldap(sso_user, provider_name, provider)
+
+            if not user_id:
+                logger.warning(f"Failed to create user from LDAP for {username}")
+                continue
+
+            # Get user data
+            user_data = user_repo.get_user_by_id(user_id)
+            if not user_data:
+                continue
+
+            # Check if user is active
+            if not user_data.get("is_active"):
+                logger.warning(f"LDAP login for disabled account: {username}")
+                return None, "Account is disabled"
+
+            # Apply group-to-role mapping
+            member_of = sso_user.raw_data.get("member_of", [])
+            if member_of and provider.group_mapping_enabled:
+                _apply_ldap_group_mapping(user_id, member_of, provider, user_data.get("role"))
+
+            # Create session
+            token = _create_session_for_user(user_id)
+            if not token:
+                continue
+
+            logger.info(f"User logged in via LDAP ({provider_name}): {username}")
+
+            return {
+                "id": user_data["id"],
+                "username": user_data["username"],
+                "email": user_data.get("email"),
+                "role": user_data["role"],
+                "must_change_password": bool(user_data.get("must_change_password")),
+                "avatar_url": user_data.get("avatar_url"),
+            }, token
+
+        except Exception as e:
+            logger.warning(f"LDAP login error via {provider_name}: {e}")
+            continue
+
+    return None, None
+
+
+def _create_user_from_ldap(sso_user, provider_name: str, provider) -> int | None:
+    """Create a local user from LDAP authentication result.
+
+    Args:
+        sso_user: SSOUser from LDAP authentication.
+        provider_name: LDAP provider name.
+        provider: LDAP provider instance.
+
+    Returns:
+        User ID or None if creation failed.
+    """
+    from app.modules.sso.manager import SSOManager
+
+    # Generate username
+    username = sso_user.username or sso_user.email or f"ldap_{sso_user.provider_user_id[-8:]}"
+
+    # Ensure unique username
+    base_username = username
+    counter = 1
+    while user_repo.get_user_by_username(username, include_deleted=False):
+        username = f"{base_username}_{counter}"
+        counter += 1
+        if counter > 100:
+            return None
+
+    # Determine tenant from provider config
+    tenant_id = None
+    if provider.config.tenant_id:
+        tenant_id = provider.config.tenant_id
+    elif provider.config.extra_params.get("default_tenant_id"):
+        tenant_id = int(provider.config.extra_params["default_tenant_id"])
+
+    # Determine role from group mapping
+    role = "user"
+    member_of = sso_user.raw_data.get("member_of", [])
+    if member_of:
+        mapped_role = provider.map_groups_to_role(member_of)
+        if mapped_role:
+            role = mapped_role
+
+    # Create user (no password - LDAP only)
+    try:
+        user_id = user_repo.create_user(
+            username=username,
+            email=sso_user.email or "",
+            password_hash="",  # No local password for LDAP users
+            role=role,
+            is_active=True,
+            system_account=None,
+            tenant_id=tenant_id,
+        )
+
+        if user_id:
+            # Link the SSO identity
+            sso_manager = SSOManager()
+            sso_manager.link_identity(
+                user_id=user_id,
+                provider_name=provider_name,
+                provider_user_id=sso_user.provider_user_id,
+                provider_data={
+                    **sso_user.to_dict(),
+                    "synced_by": "ldap_login",
+                },
+            )
+            logger.info(
+                f"Created user {username} from LDAP provider {provider_name} "
+                f"with tenant_id={tenant_id}"
+            )
+
+        return user_id
+
+    except Exception as e:
+        logger.error(f"Failed to create user from LDAP: {e}")
+        return None
+
+
+def _apply_ldap_group_mapping(
+    user_id: int,
+    member_of: list[str],
+    provider,
+    current_role: str | None,
+) -> None:
+    """Apply LDAP group-to-role mapping to a user.
+
+    Args:
+        user_id: User ID.
+        member_of: List of group DNs the user belongs to.
+        provider: LDAP provider instance.
+        current_role: User's current role.
+    """
+    mapped_role = provider.map_groups_to_role(member_of, current_role)
+    if mapped_role and mapped_role != current_role:
+        try:
+            user_repo.update_user(user_id=user_id, role=mapped_role)
+            logger.info(
+                f"Applied LDAP group mapping: user {user_id} role changed "
+                f"from {current_role} to {mapped_role}"
+            )
+            # Audit the role change
+            audit_logger.log_action(
+                action=AuditAction.USER_ROLE_CHANGE,
+                user_id=user_id,
+                resource_type="user",
+                resource_id=str(user_id),
+                details={
+                    "source": "ldap_group_mapping",
+                    "provider": provider.name,
+                    "old_role": current_role,
+                    "new_role": mapped_role,
+                },
+            )
+        except Exception as e:
+            logger.warning(f"Failed to apply LDAP group mapping: {e}")
+
+
+def _create_session_for_user(user_id: int) -> str | None:
+    """Create a session for a user.
+
+    Args:
+        user_id: User ID.
+
+    Returns:
+        Session token or None if creation failed.
+    """
+    import secrets
+    from datetime import timedelta
+
+    token = secrets.token_hex(32)
+    timeout_hours = _get_session_timeout_hours()
+    expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=timeout_hours)
+
+    if user_repo.create_session(user_id, token, expires_at):
+        user_repo.update_last_login(user_id)
+        return token
+
+    return None
+
+
+@auth_bp.route("/auth/ldap/login", methods=["POST"])
+@public_endpoint
+def api_ldap_login():
+    """LDAP login endpoint.
+
+    This endpoint is for direct LDAP/Active Directory authentication.
+    It tries all configured LDAP providers in order.
+
+    Request body:
+        username: Username to authenticate
+        password: Password to verify
+
+    Returns:
+        Success with user data and session cookie, or error.
+    """
+    data = request.get_json() or {}
+    username = data.get("username")
+    password = data.get("password")
+
+    if not username or not password:
+        return jsonify({"error": "Username and password required"}), 400
+
+    # Try LDAP login
+    user, token_or_error = _try_ldap_login(username, password)
+
+    if user:
+        from app.utils.workspace import ensure_user_workspace
+
+        # Validate avatar
+        user["avatar_url"] = _validate_avatar_url(user["id"], user.get("avatar_url"))
+
+        # Ensure workspace
+        user_id = int(user.get("id", 0))
+        user_data = user_repo.get_user_by_id(user_id)
+
+        try:
+            from app.services.webui_manager import get_webui_manager
+
+            manager = get_webui_manager()
+            multi_user_mode = bool(manager.config.enabled and manager.config.multi_user_mode)
+        except Exception:
+            manager = None
+            multi_user_mode = False
+
+        if user_data:
+            system_account = user_data.get("system_account") or user.get("username")
+            provision_account = (
+                system_account if not multi_user_mode else user_data.get("system_account")
+            )
+            if provision_account:
+                try:
+                    ensure_user_workspace(provision_account, tenant_id=user_data.get("tenant_id"))
+                except Exception as e:
+                    logger.warning(f"Failed to ensure workspace for {provision_account}: {e}")
+
+        timeout_seconds = int(_get_session_timeout_hours() * 3600)
+        response = make_response(jsonify({"success": True, "user": user}))
+        response.set_cookie(
+            "session_token",
+            token_or_error,
+            httponly=True,
+            secure=request.is_secure,
+            samesite="Lax",
+            max_age=timeout_seconds,
+        )
+
+        # Log successful login
+        audit_logger.log_action(
+            action=AuditAction.LOGIN,
+            user_id=user["id"],
+            username=user["username"],
+            resource_type="session",
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get("User-Agent", ""),
+            details={"method": "ldap"},
+        )
+
+        return response
+
+    # No LDAP provider succeeded
+    return jsonify({"error": "Invalid username or password"}), 401
 
 
 @auth_bp.route("/auth/logout", methods=["POST"])

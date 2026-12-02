@@ -586,6 +586,22 @@ def register_provider():
     if provider_type == "saml":
         if not client_id:
             return jsonify({"error": "client_id is required as the SAML SP entity ID"}), 400
+    elif provider_type == "ldap":
+        # LDAP providers have different requirements:
+        # - server_url in extra_params
+        # - base_dn in extra_params
+        # - bind_dn (optional) in extra_params
+        # - bind_password stored in client_secret
+        extra_params = data.get("extra_params", {})
+        if not extra_params.get("server_url"):
+            return (
+                jsonify({"error": "server_url is required in extra_params for LDAP providers"}),
+                400,
+            )
+        if not extra_params.get("base_dn"):
+            return jsonify({"error": "base_dn is required in extra_params for LDAP providers"}), 400
+        # bind_password for service account searches (optional but recommended)
+        # Stored in client_secret for consistency with other providers
     elif not client_id or not client_secret:
         return jsonify({"error": "client_id and client_secret are required"}), 400
 
@@ -1116,6 +1132,7 @@ def test_provider_connection(provider_name: str):
             all_passed = False
 
         # Test token_url for OAuth/OIDC. SAML validates its IdP certificate instead.
+        # LDAP tests connection directly.
         token_url = config.get("token_url", "")
         if provider_type == "saml":
             idp_cert = (
@@ -1136,6 +1153,50 @@ def test_provider_connection(provider_name: str):
                 }
             )
             if not cert_ok:
+                all_passed = False
+        elif provider_type == "ldap":
+            # Test LDAP connection
+            from app.modules.sso.ldap import LDAPProvider
+
+            provider = get_sso_manager().get_provider(provider_name)
+            if provider and isinstance(provider, LDAPProvider):
+                ldap_ok, ldap_error = provider.test_connection()
+                results.append(
+                    {
+                        "check": "ldap_connection",
+                        "success": ldap_ok,
+                        "error": ldap_error,
+                    }
+                )
+                if not ldap_ok:
+                    all_passed = False
+
+                # Check base_dn configuration
+                base_dn = extra_params.get("base_dn", "")
+                if base_dn:
+                    results.append(
+                        {
+                            "check": "base_dn",
+                            "success": True,
+                        }
+                    )
+                else:
+                    results.append(
+                        {
+                            "check": "base_dn",
+                            "success": False,
+                            "error": "Base DN not configured",
+                        }
+                    )
+                    all_passed = False
+            else:
+                results.append(
+                    {
+                        "check": "ldap_connection",
+                        "success": False,
+                        "error": "Failed to load LDAP provider",
+                    }
+                )
                 all_passed = False
         elif token_url:
             url_result = _test_url_accessible(token_url)

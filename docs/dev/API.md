@@ -320,6 +320,9 @@ Platform administration: user lifecycle and quotas, Feishu/DingTalk organization
 | POST | `/api/admin/feishu/sync` | admin_required | Manually trigger a Feishu organization sync. |
 | GET | `/api/admin/feishu/sync/lock-state` | admin_required | Inspect the Feishu org-sync advisory lock (holder pid + hold time). |
 | POST | `/api/admin/feishu/sync/release-lock` | admin_required | Forcefully release a stuck Feishu org-sync advisory lock. |
+| POST | `/api/admin/ldap/<provider_name>/sync` | admin_required | Manually trigger an LDAP organization sync for the specified provider. |
+| GET | `/api/admin/ldap/<provider_name>/sync/lock-state` | admin_required | Inspect the LDAP org-sync advisory lock (holder pid + hold time). |
+| POST | `/api/admin/ldap/<provider_name>/sync/release-lock` | admin_required | Forcefully release a stuck LDAP org-sync advisory lock. |
 | POST | `/api/admin/quota/health-check` | admin_required | Check tenant quota health status. |
 | GET | `/api/admin/quota/stats` | admin_required | Get quota allocation statistics for reference. |
 | GET | `/api/admin/quota/usage` | admin_required | Get quota usage for all users the caller may see. |
@@ -564,6 +567,7 @@ Session login/logout, password change and current-user profile.
 | POST | `/api/auth/change-password` | auth_required | Change password endpoint. |
 | GET | `/api/auth/check` | - | Check if user is authenticated and extend session if needed. |
 | POST | `/api/auth/login` | - | Login endpoint. |
+| POST | `/api/auth/ldap/login` | public_endpoint | LDAP/Active Directory direct bind login endpoint. |
 | POST | `/api/auth/logout` | public_endpoint | Logout endpoint. |
 | GET | `/api/auth/me` | auth_required | Get current user info (alias for /auth/profile). |
 | GET | `/api/auth/profile` | auth_required | Get current user profile. |
@@ -1017,6 +1021,9 @@ SSO 提供商注册（OAuth2/OIDC/SAML）、登录流程、SAML 元数据/ACS/SL
 | POST | `/api/admin/feishu/sync` | admin_required | 手动触发飞书组织架构同步。 |
 | GET | `/api/admin/feishu/sync/lock-state` | admin_required | 查看飞书组织同步咨询锁状态（持有者 PID 与持锁时长）。 |
 | POST | `/api/admin/feishu/sync/release-lock` | admin_required | 强制释放卡死的飞书组织同步咨询锁。 |
+| POST | `/api/admin/ldap/<provider_name>/sync` | admin_required | 手动触发指定 LDAP provider 的组织架构同步。 |
+| GET | `/api/admin/ldap/<provider_name>/sync/lock-state` | admin_required | 查看 LDAP 组织同步咨询锁状态（持有者 PID 与持锁时长）。 |
+| POST | `/api/admin/ldap/<provider_name>/sync/release-lock` | admin_required | 强制释放卡死的 LDAP 组织同步咨询锁。 |
 | POST | `/api/admin/quota/health-check` | admin_required | 检查租户配额健康状态。 |
 | GET | `/api/admin/quota/stats` | admin_required | 获取配额分配统计（供参考）。 |
 | GET | `/api/admin/quota/usage` | admin_required | 获取调用者可见范围内所有用户的配额使用情况。 |
@@ -1261,6 +1268,7 @@ AI 请求数（assistant 响应）统计：今日、趋势、按工具、按用�
 | POST | `/api/auth/change-password` | auth_required | 修改当前用户密码。 |
 | GET | `/api/auth/check` | - | 检查登录态，必要时延长会话。 |
 | POST | `/api/auth/login` | - | 用户登录。 |
+| POST | `/api/auth/ldap/login` | public_endpoint | LDAP/Active Directory 直接绑定登录。 |
 | POST | `/api/auth/logout` | public_endpoint | 用户登出。 |
 | GET | `/api/auth/me` | auth_required | 获取当前用户信息（/auth/profile 的别名）。 |
 | GET | `/api/auth/profile` | auth_required | 获取当前用户资料。 |

@@ -19,6 +19,7 @@ class ProviderType(Enum):
     OAUTH2 = "oauth2"
     OIDC = "oidc"
     SAML = "saml"
+    LDAP = "ldap"
 
 
 @dataclass
@@ -292,7 +293,7 @@ class SSOProvider(ABC):
 # Predefined provider configurations
 # NOTE: When modifying this configuration, ensure the frontend fallback constants
 # at frontend/src/constants/ssoFallback.ts are updated accordingly to maintain consistency.
-PROVIDER_CONFIGS = {
+PROVIDER_CONFIGS: dict[str, dict[str, Any]] = {
     "google": {
         "name": "Google",
         "provider_type": "oidc",
@@ -345,6 +346,17 @@ PROVIDER_CONFIGS = {
         "issuer_url": "",  # https://{domain}
         "scope": ["openid", "profile", "email"],
         "icon": "bi-shield-lock",
+    },
+    "ldap": {
+        "name": "LDAP / Active Directory",
+        "provider_type": "ldap",
+        # LDAP uses direct bind, not OAuth URLs
+        # Configuration is done via extra_params:
+        # - server_url: ldap://host or ldaps://host
+        # - base_dn: Base DN for user searches
+        # - bind_dn: Service account DN (optional)
+        # - bind_password: Service account password (stored in client_secret)
+        "icon": "bi-person-badge",
     },
 }
 

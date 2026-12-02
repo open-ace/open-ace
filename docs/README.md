@@ -53,6 +53,7 @@ together with index consistency and endpoint/env coverage.
 | [REMOTE_WORKSPACE](guide/REMOTE_WORKSPACE.md) | Remote workspace from the server perspective |
 | [REMOTE_AGENT](guide/REMOTE_AGENT.md) | Remote agent client — install, config, CLI adapters |
 | [SSO_CONFIG](guide/SSO_CONFIG.md) | SSO: SAML 2.0, OIDC, OAuth2, SLO, redirect allowlist |
+| [AD_LDAP_CONFIG](guide/AD_LDAP_CONFIG.md) | Active Directory / LDAP: ADFS SAML, Entra ID OIDC, LDAP direct |
 | [EXTERNAL_IDENTITY](guide/EXTERNAL_IDENTITY.md) | Server-to-server external identity: HMAC probes and token exchange |
 | [FEISHU_CONFIG](guide/FEISHU_CONFIG.md) | Feishu/Lark integration |
 | [DINGTALK_CONFIG](guide/DINGTALK_CONFIG.md) | DingTalk integration |

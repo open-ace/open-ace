@@ -16,6 +16,7 @@ from typing import Any, cast
 import jwt
 import requests
 
+from app.modules.sso.ldap import LDAPProvider
 from app.modules.sso.oauth2 import OAuth2Provider
 from app.modules.sso.provider import SSOAuthResult, SSOProviderConfig, SSOUser
 from app.modules.sso.saml import SAMLProvider
@@ -426,6 +427,7 @@ PROVIDER_CLASSES = {
     "okta": OktaProvider,
     "auth0": Auth0Provider,
     "saml": SAMLProvider,
+    "ldap": LDAPProvider,
 }
 
 
