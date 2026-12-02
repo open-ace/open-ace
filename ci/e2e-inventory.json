@@ -4358,6 +4358,22 @@
       "cadence": "nightly",
       "collects": true,
       "notes": "migrated from tests/issues/52 (#2429 batch 17)"
+    },
+    {
+      "path": "tests/e2e/manage/e2e_api_key_model_picker.py",
+      "mode": "pytest-automated",
+      "owner": "e2e-governance",
+      "issue": 3510,
+      "home_lane": "nightly",
+      "executor": "pytest",
+      "capabilities": [
+        "browser",
+        "server"
+      ],
+      "timeout_seconds": 240,
+      "cadence": "nightly",
+      "collects": true,
+      "notes": "issue #3510 model picker: pytest-collected; in-process stub via resolver injection, no SSRF bypass"
     }
   ],
   "schema_name": "openace-e2e-inventory",

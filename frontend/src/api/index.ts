@@ -161,6 +161,8 @@ export type {
   RemoteMachine,
   MachineAssignment,
   ApiKey,
+  ApiKeyModel,
+  ApiKeyModelsResponse,
   StoreApiKeyRequest,
   UpdateApiKeyRequest,
   RemoteSession,

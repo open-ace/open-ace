@@ -594,6 +594,7 @@ Smaller families without a dedicated section: analytics and insights, audit trai
 | DELETE | `/api/api-keys/<int:key_id>` | api_key_admin_required | Delete an API key by ID. Admin only. |
 | PUT | `/api/api-keys/<int:key_id>` | api_key_admin_required | Update an API key by ID. Admin only. |
 | POST | `/api/api-keys/<int:key_id>/test` | api_key_admin_required | Test API key connection and optionally model availability. Admin only. |
+| POST | `/api/api-keys/<int:key_id>/models` | api_key_admin_required | List models exposed by an API key's upstream endpoint (id/name whitelist only). Admin only. |
 | GET | `/api/audit-actions` | admin_required | Get all audit action types with categories. |
 | GET | `/api/audit-logs` | admin_required | Get audit logs with filters (alias for /audit/logs). |
 | GET | `/api/audit/logs` | admin_required | Get audit logs with filters. |
@@ -1291,6 +1292,7 @@ AI 请求数（assistant 响应）统计：今日、趋势、按工具、按用�
 | DELETE | `/api/api-keys/<int:key_id>` | api_key_admin_required | 按 ID 删除 API Key，仅管理员。 |
 | PUT | `/api/api-keys/<int:key_id>` | api_key_admin_required | 按 ID 更新 API Key，仅管理员。 |
 | POST | `/api/api-keys/<int:key_id>/test` | api_key_admin_required | 测试 API Key 连接及可选的模型可用性，仅管理员。 |
+| POST | `/api/api-keys/<int:key_id>/models` | api_key_admin_required | 列出 API Key 上游端点提供的模型（仅返回 id/name 白名单字段），仅管理员。 |
 | GET | `/api/audit-actions` | admin_required | 获取所有审计动作类型及其分类。 |
 | GET | `/api/audit-logs` | admin_required | 按条件筛选获取审计日志（/audit/logs 的别名）。 |
 | GET | `/api/audit/logs` | admin_required | 按条件筛选获取审计日志。 |

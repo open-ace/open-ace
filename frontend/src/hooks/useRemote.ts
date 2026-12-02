@@ -4,7 +4,11 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { remoteApi } from '@/api';
-import type { StoreApiKeyRequest, UpdateApiKeyRequest, CreateRemoteSessionRequest } from '@/api';
+import type {
+  StoreApiKeyRequest,
+  UpdateApiKeyRequest,
+  CreateRemoteSessionRequest,
+} from '@/api';
 import { generateUUID } from '@/utils/uuid';
 
 // ==================== Machine Hooks ====================
@@ -161,6 +165,13 @@ export function useUpdateApiKey() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys'] });
     },
+  });
+}
+
+export function useFetchApiKeyModels() {
+  return useMutation({
+    mutationFn: ({ keyId, tenantId }: { keyId: number; tenantId?: number }) =>
+      remoteApi.fetchApiKeyModels(keyId, tenantId),
   });
 }
 

@@ -186,6 +186,26 @@ def delete_api_key(key_id):
     return jsonify({"error": "API key not found or access denied"}), 403
 
 
+@api_keys_bp.route("/api-keys/<int:key_id>/models", methods=["POST"])
+@api_key_admin_required
+def fetch_api_key_models(key_id):
+    """List the models available from an API key's upstream endpoint.
+
+    Issue #3510: lets admins pick models in the UI instead of hand-writing
+    JSON/TOML. The decrypted key stays on the server; only model id/name are
+    returned. Non-OpenAI protocols get an explicit ``supported: false``.
+    """
+    scope = g.actor_scope
+
+    api_proxy = get_api_key_proxy_service()
+    result = api_proxy.fetch_upstream_models(
+        key_id=key_id,
+        tenant_id=scope.target_tenant_id,
+    )
+
+    return jsonify({"success": bool(result.get("ok")), "data": result})
+
+
 @api_keys_bp.route("/api-keys/<int:key_id>/test", methods=["POST"])
 @api_key_admin_required
 def test_api_key_connection(key_id):
