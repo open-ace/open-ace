@@ -35,7 +35,11 @@ describe('buildToolSettings', () => {
   });
 
   it('builds codex TOML with escaped model ids', () => {
-    const result = buildToolSettings('codex-cli', [{ id: 'a"b', name: 'a"b' }], 'wire_api = "responses"');
+    const result = buildToolSettings(
+      'codex-cli',
+      [{ id: 'a"b', name: 'a"b' }],
+      'wire_api = "responses"'
+    );
     expect(result).toContain('model = "a\\"b"');
     expect(result).toContain('wire_api = "responses"');
   });
@@ -52,7 +56,10 @@ describe('buildToolSettings', () => {
 describe('selectedModelsFromSettings', () => {
   it('reads qwen ids', () => {
     const settings = JSON.stringify({ modelProviders: { openai: [{ id: 'm1' }, { id: 'm2' }] } });
-    expect(selectedModelsFromSettings('qwen-code', settings).map((m) => m.id)).toEqual(['m1', 'm2']);
+    expect(selectedModelsFromSettings('qwen-code', settings).map((m) => m.id)).toEqual([
+      'm1',
+      'm2',
+    ]);
   });
 
   it('reads zcode ids and strips provider prefix', () => {
@@ -61,9 +68,9 @@ describe('selectedModelsFromSettings', () => {
   });
 
   it('reads codex model id from TOML', () => {
-    expect(selectedModelsFromSettings('codex-cli', 'model = "m1"\nwire_api = "responses"')).toEqual([
-      { id: 'm1', name: 'm1' },
-    ]);
+    expect(selectedModelsFromSettings('codex-cli', 'model = "m1"\nwire_api = "responses"')).toEqual(
+      [{ id: 'm1', name: 'm1' }]
+    );
   });
 });
 

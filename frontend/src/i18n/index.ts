@@ -2125,11 +2125,14 @@ export const translations: Record<Language, Translations> = {
     generatedConfig: 'Generated configuration (read-only)',
     copyConfig: 'Copy configuration',
     configCopied: 'Copied',
-    modelPickerHint: 'Select models from your upstream provider, then save — settings are generated automatically.',
+    modelPickerHint:
+      'Select models from your upstream provider, then save — settings are generated automatically.',
     modelsTruncatedHint: 'Only the first 500 models are shown.',
-    modelsUnsupportedHint: 'This protocol does not support model listing. Configure models in advanced settings.',
+    modelsUnsupportedHint:
+      'This protocol does not support model listing. Configure models in advanced settings.',
     modelsFetchFailed: 'Failed to fetch models: {message}',
-    cliSettingsTooLarge: 'Configuration too large: at most 500 models per tool and 100000 characters in total.',
+    cliSettingsTooLarge:
+      'Configuration too large: at most 500 models per tool and 100000 characters in total.',
     rawConfigSettings: 'Advanced: edit configuration manually',
     showRawConfig: 'Edit configuration manually (JSON / TOML)',
     providerCannotChange: 'Provider cannot be changed',
@@ -7440,9 +7443,11 @@ export const translations: Record<Language, Translations> = {
     generatedConfig: '生成された設定（読み取り専用）',
     copyConfig: '設定をコピー',
     configCopied: 'コピーしました',
-    modelPickerHint: '上流からモデルを選択して保存すると、設定が自動生成されます。JSON を手動で書く必要はありません。',
+    modelPickerHint:
+      '上流からモデルを選択して保存すると、設定が自動生成されます。JSON を手動で書く必要はありません。',
     modelsTruncatedHint: '最初の 500 件のモデルのみ表示されます。',
-    modelsUnsupportedHint: 'このプロトコルはモデルの一覧取得に対応していません。詳細設定で手動構成してください。',
+    modelsUnsupportedHint:
+      'このプロトコルはモデルの一覧取得に対応していません。詳細設定で手動構成してください。',
     modelsFetchFailed: 'モデルの取得に失敗しました: {message}',
     cliSettingsTooLarge: '設定が大きすぎます: ツールごとに最大 500 モデル、合計 100000 文字以内。',
     rawConfigSettings: '詳細: 設定を手動編集',
@@ -9768,9 +9773,11 @@ export const translations: Record<Language, Translations> = {
     generatedConfig: '생성된 설정(읽기 전용)',
     copyConfig: '설정 복사',
     configCopied: '복사됨',
-    modelPickerHint: '상류에서 모델을 선택하고 저장하면 설정이 자동으로 생성됩니다. JSON을 직접 작성할 필요가 없습니다.',
+    modelPickerHint:
+      '상류에서 모델을 선택하고 저장하면 설정이 자동으로 생성됩니다. JSON을 직접 작성할 필요가 없습니다.',
     modelsTruncatedHint: '처음 500개의 모델만 표시됩니다.',
-    modelsUnsupportedHint: '이 프로토콜은 모델 목록 가져오기를 지원하지 않습니다. 고급 설정에서 수동으로 구성하세요.',
+    modelsUnsupportedHint:
+      '이 프로토콜은 모델 목록 가져오기를 지원하지 않습니다. 고급 설정에서 수동으로 구성하세요.',
     modelsFetchFailed: '모델 가져오기 실패: {message}',
     cliSettingsTooLarge: '설정이 너무 큽니다: 도구별 최대 500개 모델, 전체 100000자 이내.',
     rawConfigSettings: '고급: 설정 수동 편집',

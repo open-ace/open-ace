@@ -389,7 +389,8 @@ export const remoteApi = {
     keyId: number,
     tenantId?: number
   ): Promise<{ success: boolean; data: ApiKeyModelsResponse }> {
-    const query = tenantId !== undefined ? `?tenant_id=${encodeURIComponent(String(tenantId))}` : '';
+    const query =
+      tenantId !== undefined ? `?tenant_id=${encodeURIComponent(String(tenantId))}` : '';
     return apiClient.post(`/api/api-keys/${keyId}/models${query}`, {});
   },
 

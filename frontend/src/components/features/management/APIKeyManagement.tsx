@@ -151,6 +151,18 @@ const defaultZcodeSettings = `{
   }
 }`;
 
+const MODEL_TOOL_KEYS: ModelToolKey[] = ['qwen-code', 'claude-code', 'codex-cli', 'zcode'];
+
+const SETTINGS_FIELD_BY_TOOL: Record<
+  ModelToolKey,
+  'qwen_settings' | 'claude_settings' | 'codex_settings' | 'zcode_settings'
+> = {
+  'qwen-code': 'qwen_settings',
+  'claude-code': 'claude_settings',
+  'codex-cli': 'codex_settings',
+  zcode: 'zcode_settings',
+};
+
 export const APIKeyManagement: React.FC = () => {
   const language = useLanguage();
 
@@ -238,21 +250,12 @@ export const APIKeyManagement: React.FC = () => {
   const [modelsUnsupported, setModelsUnsupported] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
 
-  const modelToolKeys: ModelToolKey[] = ['qwen-code', 'claude-code', 'codex-cli', 'zcode'];
-
   const activeModelTool = useMemo(() => {
-    for (const tool of modelToolKeys) {
+    for (const tool of MODEL_TOOL_KEYS) {
       if (formData.cli_tools.includes(tool)) return tool;
     }
     return null;
   }, [formData.cli_tools]);
-
-  const settingsFieldByTool: Record<ModelToolKey, 'qwen_settings' | 'claude_settings' | 'codex_settings' | 'zcode_settings'> = {
-    'qwen-code': 'qwen_settings',
-    'claude-code': 'claude_settings',
-    'codex-cli': 'codex_settings',
-    zcode: 'zcode_settings',
-  };
 
   const currentSettings: Record<ModelToolKey, string> = {
     'qwen-code': formData.qwen_settings,
@@ -262,8 +265,14 @@ export const APIKeyManagement: React.FC = () => {
   };
 
   const redactedPreview = useMemo(() => {
-    const enabled = modelToolKeys.filter((tool) => formData.cli_tools.includes(tool));
-    return buildRedactedCliSettingsJson(currentSettings, enabled);
+    const enabled = MODEL_TOOL_KEYS.filter((tool) => formData.cli_tools.includes(tool));
+    const settings: Record<ModelToolKey, string> = {
+      'qwen-code': formData.qwen_settings,
+      'claude-code': formData.claude_settings,
+      'codex-cli': formData.codex_settings,
+      zcode: formData.zcode_settings,
+    };
+    return buildRedactedCliSettingsJson(settings, enabled);
   }, [
     formData.qwen_settings,
     formData.claude_settings,
@@ -294,7 +303,11 @@ export const APIKeyManagement: React.FC = () => {
         if (data.supported === false) {
           setModelsUnsupported(true);
         } else {
-          setModelsError(t('modelsFetchFailed', language, { message: data.message ?? data.error_type ?? 'unknown' }));
+          setModelsError(
+            t('modelsFetchFailed', language, {
+              message: data.message ?? data.error_type ?? 'unknown',
+            })
+          );
         }
         return;
       }
@@ -303,7 +316,9 @@ export const APIKeyManagement: React.FC = () => {
       setModelsTruncated(Boolean(data.truncated));
       if (activeModelTool) {
         setSelectedModelIds(
-          selectedModelsFromSettings(activeModelTool, currentSettings[activeModelTool]).map((m) => m.id)
+          selectedModelsFromSettings(activeModelTool, currentSettings[activeModelTool]).map(
+            (m) => m.id
+          )
         );
       }
     } catch (err: unknown) {
@@ -319,7 +334,7 @@ export const APIKeyManagement: React.FC = () => {
       : [...selectedModelIds, id];
     setSelectedModelIds(next);
     if (!activeModelTool) return;
-    const field = settingsFieldByTool[activeModelTool];
+    const field = SETTINGS_FIELD_BY_TOOL[activeModelTool];
     const selected = fetchedModels.filter((model) => next.includes(model.id));
     setFormData((previous) => ({
       ...previous,
@@ -331,7 +346,7 @@ export const APIKeyManagement: React.FC = () => {
     const next = selectAll ? fetchedModels.map((model) => model.id) : [];
     setSelectedModelIds(next);
     if (!activeModelTool) return;
-    const field = settingsFieldByTool[activeModelTool];
+    const field = SETTINGS_FIELD_BY_TOOL[activeModelTool];
     const selected = selectAll ? fetchedModels : [];
     setFormData((previous) => ({
       ...previous,
@@ -1364,17 +1379,28 @@ export const APIKeyManagement: React.FC = () => {
             {fetchedModels.length > 0 && (
               <>
                 <div className="d-flex gap-3 mb-2">
-                  <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setAllModelSelection(true)}>
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm p-0"
+                    onClick={() => setAllModelSelection(true)}
+                  >
                     {t('selectAllModels', language)}
                   </button>
-                  <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setAllModelSelection(false)}>
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm p-0"
+                    onClick={() => setAllModelSelection(false)}
+                  >
                     {t('clearModels', language)}
                   </button>
                   <small className="text-muted ms-auto">
                     {t('selectedModelsCount', language, { count: selectedModelIds.length })}
                   </small>
                 </div>
-                <div className="model-picker-list border rounded bg-white p-2" style={{ maxHeight: '220px', overflowY: 'auto' }}>
+                <div
+                  className="model-picker-list border rounded bg-white p-2"
+                  style={{ maxHeight: '220px', overflowY: 'auto' }}
+                >
                   {fetchedModels.map((model) => (
                     <div key={model.id} className="form-check">
                       <input
@@ -1391,7 +1417,9 @@ export const APIKeyManagement: React.FC = () => {
                   ))}
                 </div>
                 {modelsTruncated && (
-                  <small className="text-muted d-block mt-2">{t('modelsTruncatedHint', language)}</small>
+                  <small className="text-muted d-block mt-2">
+                    {t('modelsTruncatedHint', language)}
+                  </small>
                 )}
               </>
             )}
@@ -1400,7 +1428,12 @@ export const APIKeyManagement: React.FC = () => {
               <div className="mt-3">
                 <div className="d-flex align-items-center justify-content-between mb-1">
                   <label className="form-label mb-0">{t('generatedConfig', language)}</label>
-                  <button type="button" className="btn btn-link btn-sm p-0" onClick={copyRedactedPreview} data-testid="copy-config">
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm p-0"
+                    onClick={copyRedactedPreview}
+                    data-testid="copy-config"
+                  >
                     <i className="bi bi-clipboard me-1" />
                     {t('copyConfig', language)}
                   </button>
@@ -1430,80 +1463,80 @@ export const APIKeyManagement: React.FC = () => {
           </button>
           {formData.showRawConfig && (
             <div className="mt-2 border rounded p-3 bg-light" data-testid="raw-config-section">
-        {formData.cli_tools.includes('claude-code') && (
-          <div className="mb-3">
-            <label className="form-label">{t('claudeCodeSettings', language)}</label>
-            <textarea
-              className={`form-control ${
-                formData.claude_settings.trim() && !claudeValidation.valid ? 'is-invalid' : ''
-              }`}
-              rows={8}
-              value={formData.claude_settings}
-              onChange={(e) => setFormData({ ...formData, claude_settings: e.target.value })}
-            />
-            <JsonValidationIndicator
-              jsonStr={formData.claude_settings}
-              validation={claudeValidation}
-              language={language}
-            />
-            <small className="text-muted">{t('claudeCodeSettingsHint', language)}</small>
-          </div>
-        )}
+              {formData.cli_tools.includes('claude-code') && (
+                <div className="mb-3">
+                  <label className="form-label">{t('claudeCodeSettings', language)}</label>
+                  <textarea
+                    className={`form-control ${
+                      formData.claude_settings.trim() && !claudeValidation.valid ? 'is-invalid' : ''
+                    }`}
+                    rows={8}
+                    value={formData.claude_settings}
+                    onChange={(e) => setFormData({ ...formData, claude_settings: e.target.value })}
+                  />
+                  <JsonValidationIndicator
+                    jsonStr={formData.claude_settings}
+                    validation={claudeValidation}
+                    language={language}
+                  />
+                  <small className="text-muted">{t('claudeCodeSettingsHint', language)}</small>
+                </div>
+              )}
 
-        {/* Qwen Code Settings */}
-        {formData.cli_tools.includes('qwen-code') && (
-          <div className="mb-3">
-            <label className="form-label">{t('qwenCodeSettings', language)}</label>
-            <textarea
-              className={`form-control ${
-                formData.qwen_settings.trim() && !qwenValidation.valid ? 'is-invalid' : ''
-              }`}
-              rows={10}
-              value={formData.qwen_settings}
-              onChange={(e) => setFormData({ ...formData, qwen_settings: e.target.value })}
-            />
-            <JsonValidationIndicator
-              jsonStr={formData.qwen_settings}
-              validation={qwenValidation}
-              language={language}
-            />
-            <small className="text-muted">{t('qwenCodeSettingsHint', language)}</small>
-          </div>
-        )}
+              {/* Qwen Code Settings */}
+              {formData.cli_tools.includes('qwen-code') && (
+                <div className="mb-3">
+                  <label className="form-label">{t('qwenCodeSettings', language)}</label>
+                  <textarea
+                    className={`form-control ${
+                      formData.qwen_settings.trim() && !qwenValidation.valid ? 'is-invalid' : ''
+                    }`}
+                    rows={10}
+                    value={formData.qwen_settings}
+                    onChange={(e) => setFormData({ ...formData, qwen_settings: e.target.value })}
+                  />
+                  <JsonValidationIndicator
+                    jsonStr={formData.qwen_settings}
+                    validation={qwenValidation}
+                    language={language}
+                  />
+                  <small className="text-muted">{t('qwenCodeSettingsHint', language)}</small>
+                </div>
+              )}
 
-        {formData.cli_tools.includes('codex-cli') && (
-          <div className="mb-3">
-            <label className="form-label">{t('codexSettings', language)}</label>
-            <textarea
-              className="form-control"
-              rows={8}
-              value={formData.codex_settings}
-              onChange={(e) => setFormData({ ...formData, codex_settings: e.target.value })}
-            />
-            <small className="text-muted">{t('codexSettingsHint', language)}</small>
-          </div>
-        )}
+              {formData.cli_tools.includes('codex-cli') && (
+                <div className="mb-3">
+                  <label className="form-label">{t('codexSettings', language)}</label>
+                  <textarea
+                    className="form-control"
+                    rows={8}
+                    value={formData.codex_settings}
+                    onChange={(e) => setFormData({ ...formData, codex_settings: e.target.value })}
+                  />
+                  <small className="text-muted">{t('codexSettingsHint', language)}</small>
+                </div>
+              )}
 
-        {formData.cli_tools.includes('zcode') && (
-          <div className="mb-3">
-            <label className="form-label">{t('zcodeSettings', language)}</label>
-            <textarea
-              className={`form-control ${
-                formData.zcode_settings.trim() && !zcodeValidation.valid ? 'is-invalid' : ''
-              }`}
-              rows={10}
-              value={formData.zcode_settings}
-              onChange={(e) => setFormData({ ...formData, zcode_settings: e.target.value })}
-              placeholder={defaultZcodeSettings}
-            />
-            <JsonValidationIndicator
-              jsonStr={formData.zcode_settings}
-              validation={zcodeValidation}
-              language={language}
-            />
-            <small className="text-muted">{t('zcodeSettingsHint', language)}</small>
-          </div>
-        )}
+              {formData.cli_tools.includes('zcode') && (
+                <div className="mb-3">
+                  <label className="form-label">{t('zcodeSettings', language)}</label>
+                  <textarea
+                    className={`form-control ${
+                      formData.zcode_settings.trim() && !zcodeValidation.valid ? 'is-invalid' : ''
+                    }`}
+                    rows={10}
+                    value={formData.zcode_settings}
+                    onChange={(e) => setFormData({ ...formData, zcode_settings: e.target.value })}
+                    placeholder={defaultZcodeSettings}
+                  />
+                  <JsonValidationIndicator
+                    jsonStr={formData.zcode_settings}
+                    validation={zcodeValidation}
+                    language={language}
+                  />
+                  <small className="text-muted">{t('zcodeSettingsHint', language)}</small>
+                </div>
+              )}
             </div>
           )}
         </div>

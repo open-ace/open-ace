@@ -71,24 +71,61 @@ vi.mock('@/i18n', () => ({
       jsonInvalid: 'Invalid',
     };
     const value = strings[key] ?? key;
-    return params ? value.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? '')) : value;
+    return params
+      ? value.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ''))
+      : value;
   },
 }));
 
 vi.mock('@/components/common', () => ({
-  Button: ({ children, onClick, loading, ...rest }: {
-    children: React.ReactNode; onClick?: () => void; loading?: boolean; [key: string]: unknown;
+  Button: ({
+    children,
+    onClick,
+    loading,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    onClick?: () => void;
+    loading?: boolean;
+    [key: string]: unknown;
   }) => (
-    <button onClick={onClick} disabled={loading} {...rest}>{children}</button>
+    <button onClick={onClick} disabled={loading} {...rest}>
+      {children}
+    </button>
   ),
-  Modal: ({ isOpen, children, title }: { isOpen: boolean; children: React.ReactNode; title: string }) =>
-    isOpen ? <div role="dialog"><h2>{title}</h2>{children}</div> : null,
+  Modal: ({
+    isOpen,
+    children,
+    title,
+  }: {
+    isOpen: boolean;
+    children: React.ReactNode;
+    title: string;
+  }) =>
+    isOpen ? (
+      <div role="dialog">
+        <h2>{title}</h2>
+        {children}
+      </div>
+    ) : null,
   TextInput: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
     <input value={value} onChange={(e) => onChange(e.target.value)} />
   ),
-  Select: ({ options, value, onChange }: { options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) => (
+  Select: ({
+    options,
+    value,
+    onChange,
+  }: {
+    options: { value: string; label: string }[];
+    value: string;
+    onChange: (v: string) => void;
+  }) => (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
-      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
     </select>
   ),
   Loading: () => <div>Loading</div>,
@@ -99,18 +136,38 @@ vi.mock('@/components/common', () => ({
 }));
 
 vi.mock('@/hooks', () => ({
-  useApiKeys: () => ({ data: { keys: [mockKey] }, isLoading: false, isError: false, error: null, refetch }),
+  useApiKeys: () => ({
+    data: { keys: [mockKey] },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch,
+  }),
   useStoreApiKey: () => ({ mutateAsync, isPending: false }),
   useUpdateApiKey: () => ({ mutateAsync, isPending: false }),
   useDeleteApiKey: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useFetchApiKeyModels: () => ({ mutateAsync: vi.fn().mockResolvedValue({ data: { ok: true, models: [
-    { id: 'm1', name: 'Model 1' },
-    { id: 'm2', name: 'Model 2' },
-  ] } }), isPending: false }),
+  useFetchApiKeyModels: () => ({
+    mutateAsync: vi.fn().mockResolvedValue({
+      data: {
+        ok: true,
+        models: [
+          { id: 'm1', name: 'Model 1' },
+          { id: 'm2', name: 'Model 2' },
+        ],
+      },
+    }),
+    isPending: false,
+  }),
   usePageRefresh: () => ({}),
   useAdminTenant: () => ({
-    tenants: [{ id: 1, name: 'Tenant 1' }], selectedTenantId: 1, selectTenant: vi.fn(), clearSelection: vi.fn(),
-    effectiveTenantId: 1, isLoading: false, error: null, retry: vi.fn(),
+    tenants: [{ id: 1, name: 'Tenant 1' }],
+    selectedTenantId: 1,
+    selectTenant: vi.fn(),
+    clearSelection: vi.fn(),
+    effectiveTenantId: 1,
+    isLoading: false,
+    error: null,
+    retry: vi.fn(),
   }),
 }));
 

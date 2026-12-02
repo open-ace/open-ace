@@ -65,7 +65,11 @@ export function buildToolSettings(
       return entry;
     });
     return JSON.stringify(
-      { ...existing, modelProviders: { ...providers, [providerKey]: entries }, model: { name: ids[0] } },
+      {
+        ...existing,
+        modelProviders: { ...providers, [providerKey]: entries },
+        model: { name: ids[0] },
+      },
       null,
       2
     );
@@ -98,7 +102,9 @@ export function buildToolSettings(
   if (tool === 'codex-cli') {
     const lines = existingSettings
       .split('\n')
-      .filter((line) => !/^model\s*=/.test(line.trim()) && !/^model_provider\s*=/.test(line.trim()));
+      .filter(
+        (line) => !/^model\s*=/.test(line.trim()) && !/^model_provider\s*=/.test(line.trim())
+      );
     const header = [`model = "${escapeToml(ids[0])}"`, `model_provider = "openace"`];
     return [...header, ...lines].join('\n').trim();
   }
@@ -131,7 +137,10 @@ function escapeToml(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
-function firstZcodePrefix(existing: Record<string, unknown>, model: Record<string, unknown>): string {
+function firstZcodePrefix(
+  existing: Record<string, unknown>,
+  model: Record<string, unknown>
+): string {
   for (const value of Object.values(model)) {
     if (typeof value === 'string' && value.includes('/')) return `${value.split('/')[0]}/`;
   }
@@ -172,8 +181,11 @@ export function selectedModelsFromSettings(tool: ModelToolKey, settings: string)
     if (tool === 'claude-code') {
       const env = parsed.env ?? {};
       return uniqueModels(
-        [env.ANTHROPIC_MODEL, env.ANTHROPIC_DEFAULT_SONNET_MODEL, env.ANTHROPIC_DEFAULT_HAIKU_MODEL]
-          .filter((id): id is string => typeof id === 'string' && Boolean(id))
+        [
+          env.ANTHROPIC_MODEL,
+          env.ANTHROPIC_DEFAULT_SONNET_MODEL,
+          env.ANTHROPIC_DEFAULT_HAIKU_MODEL,
+        ].filter((id): id is string => typeof id === 'string' && Boolean(id))
       );
     }
     const values = Object.values(parsed.model ?? {});
