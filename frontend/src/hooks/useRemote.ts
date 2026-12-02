@@ -164,6 +164,13 @@ export function useUpdateApiKey() {
   });
 }
 
+export function useFetchApiKeyModels() {
+  return useMutation({
+    mutationFn: ({ keyId, tenantId }: { keyId: number; tenantId?: number }) =>
+      remoteApi.fetchApiKeyModels(keyId, tenantId),
+  });
+}
+
 // ==================== Available Machines Hooks ====================
 
 export function useAvailableMachines() {

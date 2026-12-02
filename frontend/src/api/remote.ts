@@ -77,6 +77,22 @@ export interface ApiKey {
   weight: number;
 }
 
+export interface ApiKeyModel {
+  id: string;
+  name: string;
+}
+
+export interface ApiKeyModelsResponse {
+  ok: boolean;
+  status?: number | null;
+  supported?: boolean;
+  models?: ApiKeyModel[];
+  truncated?: boolean;
+  protocol?: string;
+  error_type?: string | null;
+  message?: string;
+}
+
 export interface StoreApiKeyRequest {
   provider: string;
   key_name: string;
@@ -367,6 +383,15 @@ export const remoteApi = {
   updateApiKey(data: UpdateApiKeyRequest): Promise<{ success: boolean; message: string }> {
     const { keyId, ...body } = data;
     return apiClient.put(`/api/api-keys/${keyId}`, body);
+  },
+
+  fetchApiKeyModels(
+    keyId: number,
+    tenantId?: number
+  ): Promise<{ success: boolean; data: ApiKeyModelsResponse }> {
+    const query =
+      tenantId !== undefined ? `?tenant_id=${encodeURIComponent(String(tenantId))}` : '';
+    return apiClient.post(`/api/api-keys/${keyId}/models${query}`, {});
   },
 
   // Available machines (for session creation)

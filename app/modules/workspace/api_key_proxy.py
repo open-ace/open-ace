@@ -132,10 +132,82 @@ def _parse_codex_settings(raw_settings: Any, *, raise_on_error: bool = False) ->
     return {}
 
 
+# Issue #3510: guard rails for CLI settings written by the model picker.
+MAX_CLI_SETTINGS_CHARS = 100_000
+MAX_MODELS_PER_TOOL = 500
+MAX_FETCHED_MODELS = 500
+MAX_MODEL_ID_CHARS = 256
+MAX_MODEL_NAME_CHARS = 200
+
+
+def extract_tool_model_entries(canonical: str, settings: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract model entries from one tool's settings.
+
+    Issue #3510: shared by :meth:`APIKeyProxyService._extract_models_for_tool`
+    (model pool / HA routing) and :func:`validate_cli_settings_payload` (size
+    limits) so the two can never drift apart.
+    """
+    if canonical == "claude":
+        env = settings.get("env") or {}
+        models: list[dict[str, Any]] = []
+        for key in (
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        ):
+            value = env.get(key)
+            if isinstance(value, str) and value.strip():
+                models.append({"id": value.strip(), "name": value.strip()})
+        return models
+
+    if canonical == "zcode":
+        raw_model = settings.get("model")
+        candidates: list[str] = []
+        if isinstance(raw_model, dict):
+            candidates = [v for v in raw_model.values() if isinstance(v, str)]
+        elif isinstance(raw_model, str):
+            candidates = [raw_model]
+        models = []
+        for value in candidates:
+            name = value.split("/", 1)[1] if "/" in value else value
+            name = name.strip()
+            if name:
+                models.append({"id": name, "name": name})
+        return models
+
+    if canonical == "codex":
+        codex_models: list[dict[str, Any]] = []
+        seen_codex: set[str] = set()
+        top_model = settings.get("model")
+        if isinstance(top_model, str) and top_model.strip():
+            mid = top_model.strip()
+            codex_models.append({"id": mid, "name": mid})
+            seen_codex.add(mid)
+        for provider in (settings.get("model_providers") or {}).values():
+            if isinstance(provider, dict):
+                mid = str(provider.get("id") or provider.get("model") or "").strip()
+                if mid and mid not in seen_codex:
+                    codex_models.append({"id": mid, "name": mid})
+                    seen_codex.add(mid)
+        return codex_models
+
+    models = []
+    for provider_models in (settings.get("modelProviders") or {}).values():
+        if not isinstance(provider_models, list):
+            continue
+        for entry in provider_models:
+            if isinstance(entry, dict) and entry.get("id"):
+                models.append({"id": entry["id"], "name": entry.get("name") or entry["id"]})
+    return models
+
+
 def validate_cli_settings_payload(raw_cli_settings: str | None) -> str | None:
     """Validate CLI settings payload before storing it."""
     if not raw_cli_settings:
         return None
+
+    if len(raw_cli_settings) > MAX_CLI_SETTINGS_CHARS:
+        return f"cli_settings exceeds maximum length of {MAX_CLI_SETTINGS_CHARS} characters"
 
     try:
         parsed = json.loads(raw_cli_settings)
@@ -153,6 +225,25 @@ def validate_cli_settings_payload(raw_cli_settings: str | None) -> str | None:
             _parse_codex_settings(codex_settings, raise_on_error=True)
         except ValueError as exc:
             return str(exc)
+
+    # Issue #3510: count models with the same parser used by the model pool.
+    # Each canonical tool is checked independently; cross-tool duplicates are
+    # intentional (different CLI tools may target different providers).
+    counted: set[str] = set()
+    for tool_key, tool_settings in parsed.items():
+        canonical = normalize_tool_name(tool_key)
+        if canonical not in {"claude", "qwen", "codex", "zcode"} or canonical in counted:
+            continue
+        counted.add(canonical)
+        if not isinstance(tool_settings, dict):
+            if canonical == "codex":
+                tool_settings = _parse_codex_settings(tool_settings)
+            else:
+                continue
+        elif canonical == "codex":
+            tool_settings = _parse_codex_settings(tool_settings)
+        if len(extract_tool_model_entries(canonical, tool_settings)) > MAX_MODELS_PER_TOOL:
+            return f"cli_settings exceeds maximum of {MAX_MODELS_PER_TOOL} models per tool"
 
     return None
 
@@ -1270,6 +1361,205 @@ class APIKeyProxyService:
         conn.close()
         return success
 
+    def fetch_upstream_models(
+        self,
+        key_id: int,
+        tenant_id: int,
+        *,
+        resolver: Any = None,
+    ) -> dict[str, Any]:
+        """Fetch the list of models exposed by an API key's upstream endpoint.
+
+        Issue #3510: powers the model picker in the API key management UI.
+        Only model ``id`` / ``name`` are returned — the decrypted key and the
+        raw upstream payload never leave the server.
+        """
+        key_info = self.get_key_by_id_with_decrypted_key(tenant_id, key_id)
+        if not key_info:
+            return {
+                "ok": False,
+                "error_type": "not_found",
+                "message": "API key not found or access denied",
+            }
+
+        api_key = key_info.get("api_key")
+        base_url = key_info.get("base_url")
+        provider = key_info.get("provider", "openai")
+        if not api_key:
+            return {
+                "ok": False,
+                "error_type": "invalid_key",
+                "message": "API key is empty or corrupted",
+            }
+
+        protocol = get_protocol_for_provider(provider)
+        if protocol != "openai":
+            return {
+                "ok": False,
+                "supported": False,
+                "error_type": "unsupported_protocol",
+                "message": (
+                    "This protocol does not expose a model list endpoint; "
+                    "configure models manually in advanced settings"
+                ),
+            }
+
+        # Imports stay inside the function so tests can patch them at module level.
+        from app.utils.llm_proxy_url_validator import (
+            audit_blocked_url,
+            sanitize_error_message,
+            validate_llm_proxy_url,
+        )
+        from app.utils.outbound_url_guard import OutboundUrlBlockedError, safe_request
+
+        target_base = (base_url or "https://api.openai.com").rstrip("/")
+        url = (
+            f"{target_base}/models"
+            if target_base.endswith("/v1") or target_base.endswith("/v2")
+            else f"{target_base}/v1/models"
+        )
+
+        validation_result = validate_llm_proxy_url(
+            url, tenant_id, "api-key-models", resolver=resolver
+        )
+        if not validation_result.allowed:
+            sanitized_error = sanitize_error_message(validation_result.error or "Invalid URL")
+            logger.warning(
+                "API key model fetch blocked for tenant %s: %s", tenant_id, sanitized_error
+            )
+            audit_blocked_url(
+                tenant_id=tenant_id,
+                provider="api-key-models",
+                url=url,
+                reason=validation_result.error or "ssrf_violation",
+            )
+            return {
+                "ok": False,
+                "error_type": "ssrf_blocked",
+                "message": sanitized_error,
+            }
+
+        connect_timeout = int(os.environ.get("OPENACE_APIKEY_TEST_CONNECT_TIMEOUT", "5"))
+        read_timeout = int(os.environ.get("OPENACE_APIKEY_TEST_READ_TIMEOUT", "10"))
+        request_kwargs: dict[str, Any] = {
+            "method": "GET",
+            "url": url,
+            "headers": {"Authorization": f"Bearer {api_key}"},
+            "timeout": (connect_timeout, read_timeout),
+        }
+        if resolver is not None:
+            request_kwargs["resolver"] = resolver
+
+        try:
+            resp = safe_request(**request_kwargs)
+        except OutboundUrlBlockedError:
+            return {
+                "ok": False,
+                "error_type": "ssrf_blocked",
+                "message": "Connection blocked by security policy",
+            }
+        except Exception as exc:
+            error_msg = str(exc).lower()
+            if "timeout" in error_msg or "timed out" in error_msg:
+                return {
+                    "ok": False,
+                    "error_type": "connection_timeout",
+                    "message": "Connection timed out",
+                }
+            if "connection refused" in error_msg:
+                return {
+                    "ok": False,
+                    "error_type": "connection_refused",
+                    "message": "Connection refused - server unreachable",
+                }
+            return {
+                "ok": False,
+                "error_type": "connection_error",
+                "message": f"Connection failed: {type(exc).__name__}",
+            }
+
+        if resp.status_code in (401, 403):
+            error_type = "auth_failed" if resp.status_code == 401 else "forbidden"
+            return {
+                "ok": False,
+                "status": resp.status_code,
+                "error_type": error_type,
+                "message": (
+                    "Authentication failed - invalid API key"
+                    if resp.status_code == 401
+                    else "Forbidden - insufficient permissions"
+                ),
+            }
+        if resp.status_code == 404:
+            return {
+                "ok": False,
+                "status": 404,
+                "error_type": "not_found",
+                "message": "Endpoint not found - check base URL",
+            }
+        if resp.status_code == 429:
+            return {
+                "ok": False,
+                "status": 429,
+                "error_type": "rate_limited",
+                "message": "Rate limited - too many requests",
+            }
+        if resp.status_code != 200:
+            return {
+                "ok": False,
+                "status": resp.status_code,
+                "error_type": "unknown_error",
+                "message": f"Unexpected response: status {resp.status_code}",
+            }
+
+        try:
+            payload = resp.json()
+        except (ValueError, TypeError):
+            return {
+                "ok": False,
+                "status": 200,
+                "error_type": "invalid_response",
+                "message": "Upstream returned an invalid response",
+            }
+
+        entries = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            return {
+                "ok": False,
+                "status": 200,
+                "error_type": "invalid_response",
+                "message": "Upstream response did not contain a model list",
+            }
+
+        models: list[dict[str, str]] = []
+        seen: set[str] = set()
+        truncated = False
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            raw_id = entry.get("id")
+            if not isinstance(raw_id, str) or not raw_id.strip():
+                continue
+            model_id = raw_id.strip()[:MAX_MODEL_ID_CHARS]
+            if model_id in seen:
+                continue
+            if len(models) >= MAX_FETCHED_MODELS:
+                truncated = True
+                break
+            seen.add(model_id)
+            raw_name = entry.get("name")
+            name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else model_id
+            models.append({"id": model_id, "name": name[:MAX_MODEL_NAME_CHARS]})
+
+        return {
+            "ok": True,
+            "status": 200,
+            "supported": True,
+            "models": models,
+            "truncated": truncated,
+            "protocol": "openai",
+        }
+
     def test_connection(
         self,
         key_id: int,
@@ -2135,69 +2425,12 @@ class APIKeyProxyService:
 
     @staticmethod
     def _extract_models_for_tool(canonical: str, settings: dict[str, Any]) -> list[dict[str, Any]]:
-        """Extract model entries from one key's settings for a canonical tool."""
-        if canonical == "claude":
-            # claude-code configures models via env vars, not modelProviders.
-            env = settings.get("env") or {}
-            models: list[dict[str, Any]] = []
-            for key in (
-                "ANTHROPIC_MODEL",
-                "ANTHROPIC_DEFAULT_SONNET_MODEL",
-                "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-            ):
-                value = env.get(key)
-                if isinstance(value, str) and value.strip():
-                    models.append({"id": value.strip(), "name": value.strip()})
-            return models
+        """Extract model entries from one key's settings for a canonical tool.
 
-        if canonical == "zcode":
-            # zcode stores the active model(s) under a top-level `model` field.
-            raw_model = settings.get("model")
-            candidates: list[str] = []
-            if isinstance(raw_model, dict):
-                candidates = [v for v in raw_model.values() if isinstance(v, str)]
-            elif isinstance(raw_model, str):
-                candidates = [raw_model]
-            models = []
-            for value in candidates:
-                # Values look like "zai/glm-5.2"; drop the provider/ prefix.
-                name = value.split("/", 1)[1] if "/" in value else value
-                name = name.strip()
-                if name:
-                    models.append({"id": name, "name": name})
-            return models
-
-        if canonical == "codex":
-            # codex settings are stored as TOML (parsed to a dict). Models live
-            # in a top-level ``model`` field (the active model) and optionally
-            # model ids under ``model_providers.*`` entries. Unlike qwen's
-            # camelCase ``modelProviders.<provider> = [{id,...}]`` list shape,
-            # codex's TOML uses snake_case ``model_providers`` whose values are
-            # provider definitions, so the generic branch below never matched.
-            codex_models: list[dict[str, Any]] = []
-            seen_codex: set[str] = set()
-            top_model = settings.get("model")
-            if isinstance(top_model, str) and top_model.strip():
-                mid = top_model.strip()
-                codex_models.append({"id": mid, "name": mid})
-                seen_codex.add(mid)
-            for provider in (settings.get("model_providers") or {}).values():
-                if isinstance(provider, dict):
-                    mid = str(provider.get("id") or provider.get("model") or "").strip()
-                    if mid and mid not in seen_codex:
-                        codex_models.append({"id": mid, "name": mid})
-                        seen_codex.add(mid)
-            return codex_models
-
-        # qwen / codex / future tools: flatten every modelProviders subkey.
-        models = []
-        for provider_models in (settings.get("modelProviders") or {}).values():
-            if not isinstance(provider_models, list):
-                continue
-            for entry in provider_models:
-                if isinstance(entry, dict) and entry.get("id"):
-                    models.append({"id": entry["id"], "name": entry.get("name") or entry["id"]})
-        return models
+        Issue #3510: thin wrapper around the module-level shared parser so
+        model pool / HA routing and the payload size validator agree.
+        """
+        return extract_tool_model_entries(canonical, settings)
 
     def get_all_terminal_models(
         self,

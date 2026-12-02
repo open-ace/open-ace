@@ -102,6 +102,7 @@ export {
   useStoreApiKey,
   useUpdateApiKey,
   useDeleteApiKey,
+  useFetchApiKeyModels,
   useAvailableMachines,
   useCreateRemoteSession,
   useRemoteSession,
