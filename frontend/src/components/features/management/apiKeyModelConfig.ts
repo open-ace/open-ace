@@ -28,11 +28,12 @@ export const MAX_CLI_SETTINGS_CHARS = 100_000;
 export const MAX_MODELS_PER_TOOL = 500;
 export const MAX_FETCHED_MODELS = 500;
 
-const SENSITIVE_ENV_KEYS = new Set([
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_BASE_URL',
-  'OPENAI_API_KEY',
-  'OPENAI_BASE_URL',
+/** Only these env slots are ever shown in the read-only preview. */
+const ALLOWED_ANTHROPIC_MODEL_KEYS = new Set([
+  'ANTHROPIC_MODEL',
+  'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+  'ANTHROPIC_DEFAULT_SONNET_MODEL',
+  'ANTHROPIC_DEFAULT_OPUS_MODEL',
 ]);
 
 /** Build per-tool settings from selected models. Pure function. */
@@ -100,11 +101,9 @@ export function buildToolSettings(
   }
 
   if (tool === 'codex-cli') {
-    const lines = existingSettings
-      .split('\n')
-      .filter(
-        (line) => !/^model\s*=/.test(line.trim()) && !/^model_provider\s*=/.test(line.trim())
-      );
+    // Only drop top-level assignments; leave same-named keys inside
+    // [model_providers.*] tables untouched so advanced TOML survives.
+    const lines = stripTopLevelTomlAssignments(existingSettings, ['model', 'model_provider']);
     const header = [`model = "${escapeToml(ids[0])}"`, `model_provider = "openace"`];
     return [...header, ...lines].join('\n').trim();
   }
@@ -134,7 +133,39 @@ export function buildToolSettings(
 }
 
 function escapeToml(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t');
+  return Array.from(escaped)
+    .map((ch) => {
+      const code = ch.charCodeAt(0);
+      return code < 0x20 || code === 0x7f ? `\\u${code.toString(16).padStart(4, '0')}` : ch;
+    })
+    .join('');
+}
+
+/** Remove only top-level TOML assignments; keep table-scoped keys intact. */
+function stripTopLevelTomlAssignments(raw: string, keys: string[]): string[] {
+  const removed = new Set(keys);
+  const result: string[] = [];
+  let inTable = false;
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    if (/^\[/.test(trimmed)) {
+      inTable = true;
+      result.push(line);
+      continue;
+    }
+    if (!inTable) {
+      const match = trimmed.match(/^([A-Za-z0-9_-]+)\s*=/);
+      if (match && removed.has(match[1])) continue;
+    }
+    result.push(line);
+  }
+  return result;
 }
 
 function firstZcodePrefix(
@@ -211,9 +242,11 @@ function uniqueModels(ids: string[]): ApiKeyModel[] {
 }
 
 /**
- * Build a redacted, whitelist-only projection of CLI settings for the
- * read-only preview and the copy button. Never use this for saving: the
- * submit path uses buildCliSettingsJson() so the exact stored shape is kept.
+ * Build a strict whitelist projection of CLI settings for the read-only
+ * preview and the copy button. Unknown keys (including api_key/baseUrl at any
+ * level and any env entry not in ALLOWED_ANTHROPIC_MODEL_KEYS) are dropped.
+ * Never use this for saving: the submit path uses buildCliSettingsJson() so
+ * the exact stored shape is kept.
  */
 export function buildRedactedCliSettingsJson(
   toolSettings: Record<ModelToolKey, string>,
@@ -224,53 +257,122 @@ export function buildRedactedCliSettingsJson(
     const raw = toolSettings[tool];
     if (!raw?.trim()) continue;
     if (tool === 'codex-cli') {
-      const allowed = raw
-        .split('\n')
-        .filter((line) => {
-          const trimmed = line.trim();
-          return (
-            /^(model|model_provider|name|wire_api)\s*=/.test(trimmed) ||
-            /^\[model_providers\./.test(trimmed)
-          );
-        })
-        .join('\n');
-      output[tool] = allowed;
+      output[tool] = projectCodexToml(raw);
       continue;
     }
     try {
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
-      const cleaned: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(parsed)) {
-        if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-          const nested = { ...(value as Record<string, unknown>) };
-          for (const secret of SENSITIVE_ENV_KEYS) delete nested[secret];
-          cleaned[key] = nested;
-        } else {
-          cleaned[key] = value;
-        }
-      }
-      // Dynamic envKey values may be credential names — drop every envKey.
-      if (cleaned.modelProviders && typeof cleaned.modelProviders === 'object') {
-        const providers: Record<string, unknown> = {};
-        for (const [provider, list] of Object.entries(
-          cleaned.modelProviders as Record<string, unknown>
-        )) {
-          if (!Array.isArray(list)) continue;
-          providers[provider] = list.map((entry) => {
-            if (!entry || typeof entry !== 'object') return entry;
-            const copy = { ...(entry as Record<string, unknown>) };
-            delete copy.envKey;
-            delete copy.baseUrl;
-            return copy;
-          });
-        }
-        cleaned.modelProviders = providers;
-      }
-      output[tool] = cleaned;
+      output[tool] = projectJsonTool(tool, parsed as Record<string, unknown>);
     } catch {
       /* skip invalid JSON in preview */
     }
   }
   return JSON.stringify(output, null, 2);
+}
+
+/** TOML preview: table-scoped whitelist, never emits values from other tables. */
+function projectCodexToml(raw: string): string {
+  const lines: string[] = [];
+  let section = '';
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    const header = trimmed.match(/^\[([^\]]+)\]$/);
+    if (header) {
+      section = header[1];
+      if (/^model_providers\./.test(section)) lines.push(trimmed);
+      continue;
+    }
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const assignment = trimmed.match(/^([A-Za-z0-9_-]+)\s*=/);
+    if (!assignment) continue;
+    const key = assignment[1];
+    if (
+      section === '' &&
+      (key === 'model' || key === 'model_provider' || key === 'wire_api' || key === 'name')
+    ) {
+      lines.push(trimmed);
+    } else if (
+      /^model_providers\./.test(section) &&
+      (key === 'name' || key === 'wire_api' || key === 'id' || key === 'model')
+    ) {
+      lines.push(trimmed);
+    }
+  }
+  return lines.join('\n');
+}
+
+/** JSON preview: rebuild the object from allowed fields only. */
+function projectJsonTool(
+  tool: ModelToolKey,
+  parsed: Record<string, unknown>
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+
+  if (tool === 'qwen-code') {
+    const providers = parsed.modelProviders;
+    if (providers && typeof providers === 'object' && !Array.isArray(providers)) {
+      const projected: Record<string, unknown[]> = {};
+      for (const [provider, list] of Object.entries(providers as Record<string, unknown>)) {
+        if (!Array.isArray(list)) continue;
+        projected[provider] = list.map((entry) => {
+          const item: Record<string, unknown> = {};
+          if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+            const source = entry as Record<string, unknown>;
+            if (typeof source.id === 'string') item.id = source.id;
+            if (typeof source.name === 'string') item.name = source.name;
+          }
+          return item;
+        });
+      }
+      result.modelProviders = projected;
+    }
+    const model = parsed.model;
+    if (typeof model === 'string') {
+      result.model = model;
+    } else if (model && typeof model === 'object' && !Array.isArray(model)) {
+      const source = model as Record<string, unknown>;
+      result.model = typeof source.name === 'string' ? { name: source.name } : {};
+    }
+    return result;
+  }
+
+  if (tool === 'claude-code') {
+    const env = parsed.env;
+    if (env && typeof env === 'object' && !Array.isArray(env)) {
+      const source = env as Record<string, unknown>;
+      const projected: Record<string, string> = {};
+      for (const key of ALLOWED_ANTHROPIC_MODEL_KEYS) {
+        if (typeof source[key] === 'string') projected[key] = source[key] as string;
+      }
+      result.env = projected;
+    }
+    if (typeof parsed.model === 'string') result.model = parsed.model;
+    return result;
+  }
+
+  // zcode: model slot strings plus non-secret provider metadata.
+  const model = parsed.model;
+  if (model && typeof model === 'object' && !Array.isArray(model)) {
+    const projected: Record<string, string> = {};
+    for (const [key, value] of Object.entries(model as Record<string, unknown>)) {
+      if (typeof value === 'string') projected[key] = value;
+    }
+    result.model = projected;
+  }
+  const providers = parsed.provider;
+  if (providers && typeof providers === 'object' && !Array.isArray(providers)) {
+    const projected: Record<string, unknown> = {};
+    for (const [name, definition] of Object.entries(providers as Record<string, unknown>)) {
+      if (!definition || typeof definition !== 'object' || Array.isArray(definition)) continue;
+      const source = definition as Record<string, unknown>;
+      const item: Record<string, unknown> = {};
+      for (const key of ['id', 'kind', 'name']) {
+        if (typeof source[key] === 'string') item[key] = source[key];
+      }
+      projected[name] = item;
+    }
+    result.provider = projected;
+  }
+  return result;
 }

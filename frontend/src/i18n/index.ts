@@ -2126,7 +2126,7 @@ export const translations: Record<Language, Translations> = {
     copyConfig: 'Copy configuration',
     configCopied: 'Copied',
     modelPickerHint:
-      'Select models from your upstream provider, then save — settings are generated automatically.',
+      'Select models from your upstream provider, then save — configuration is generated automatically for all enabled tools.',
     modelsTruncatedHint: 'Only the first 500 models are shown.',
     modelsUnsupportedHint:
       'This protocol does not support model listing. Configure models in advanced settings.',
@@ -4693,7 +4693,7 @@ export const translations: Record<Language, Translations> = {
     generatedConfig: '生成的配置（只读）',
     copyConfig: '复制配置',
     configCopied: '已复制',
-    modelPickerHint: '从上游选择模型后直接保存，配置会自动生成，无需手写 JSON。',
+    modelPickerHint: '从上游选择模型后直接保存，所有已启用工具的配置都会自动生成，无需手写 JSON。',
     modelsTruncatedHint: '仅显示前 500 个模型。',
     modelsUnsupportedHint: '当前协议不支持获取模型列表，请在高级设置中手工配置。',
     modelsFetchFailed: '获取模型失败：{message}',
@@ -7444,7 +7444,7 @@ export const translations: Record<Language, Translations> = {
     copyConfig: '設定をコピー',
     configCopied: 'コピーしました',
     modelPickerHint:
-      '上流からモデルを選択して保存すると、設定が自動生成されます。JSON を手動で書く必要はありません。',
+      '上流からモデルを選択して保存すると、有効なすべてのツールの設定が自動生成されます。JSON を手動で書く必要はありません。',
     modelsTruncatedHint: '最初の 500 件のモデルのみ表示されます。',
     modelsUnsupportedHint:
       'このプロトコルはモデルの一覧取得に対応していません。詳細設定で手動構成してください。',
@@ -9774,7 +9774,7 @@ export const translations: Record<Language, Translations> = {
     copyConfig: '설정 복사',
     configCopied: '복사됨',
     modelPickerHint:
-      '상류에서 모델을 선택하고 저장하면 설정이 자동으로 생성됩니다. JSON을 직접 작성할 필요가 없습니다.',
+      '상류에서 모델을 선택하고 저장하면 활성화된 모든 도구의 설정이 자동으로 생성됩니다. JSON을 직접 작성할 필요가 없습니다.',
     modelsTruncatedHint: '처음 500개의 모델만 표시됩니다.',
     modelsUnsupportedHint:
       '이 프로토콜은 모델 목록 가져오기를 지원하지 않습니다. 고급 설정에서 수동으로 구성하세요.',

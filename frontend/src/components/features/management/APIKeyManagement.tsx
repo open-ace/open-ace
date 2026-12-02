@@ -250,36 +250,31 @@ export const APIKeyManagement: React.FC = () => {
   const [modelsUnsupported, setModelsUnsupported] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
 
-  const activeModelTool = useMemo(() => {
-    for (const tool of MODEL_TOOL_KEYS) {
-      if (formData.cli_tools.includes(tool)) return tool;
-    }
-    return null;
-  }, [formData.cli_tools]);
+  const enabledModelTools = useMemo(
+    () => MODEL_TOOL_KEYS.filter((tool) => formData.cli_tools.includes(tool)),
+    [formData.cli_tools]
+  );
+  const activeModelTool = enabledModelTools[0] ?? null;
 
-  const currentSettings: Record<ModelToolKey, string> = {
-    'qwen-code': formData.qwen_settings,
-    'claude-code': formData.claude_settings,
-    'codex-cli': formData.codex_settings,
-    zcode: formData.zcode_settings,
-  };
-
-  const redactedPreview = useMemo(() => {
-    const enabled = MODEL_TOOL_KEYS.filter((tool) => formData.cli_tools.includes(tool));
-    const settings: Record<ModelToolKey, string> = {
+  const currentSettings: Record<ModelToolKey, string> = useMemo(
+    () => ({
       'qwen-code': formData.qwen_settings,
       'claude-code': formData.claude_settings,
       'codex-cli': formData.codex_settings,
       zcode: formData.zcode_settings,
-    };
-    return buildRedactedCliSettingsJson(settings, enabled);
-  }, [
-    formData.qwen_settings,
-    formData.claude_settings,
-    formData.codex_settings,
-    formData.zcode_settings,
-    formData.cli_tools,
-  ]);
+    }),
+    [
+      formData.qwen_settings,
+      formData.claude_settings,
+      formData.codex_settings,
+      formData.zcode_settings,
+    ]
+  );
+
+  const redactedPreview = useMemo(
+    () => buildRedactedCliSettingsJson(currentSettings, enabledModelTools),
+    [currentSettings, enabledModelTools]
+  );
 
   const resetModelPicker = () => {
     setFetchedModels([]);
@@ -314,13 +309,14 @@ export const APIKeyManagement: React.FC = () => {
       const models = data.models ?? [];
       setFetchedModels(models);
       setModelsTruncated(Boolean(data.truncated));
-      if (activeModelTool) {
-        setSelectedModelIds(
-          selectedModelsFromSettings(activeModelTool, currentSettings[activeModelTool]).map(
-            (m) => m.id
-          )
-        );
+      // Preselect the union of models already configured across all enabled tools.
+      const preselected = new Set<string>();
+      for (const tool of enabledModelTools) {
+        for (const model of selectedModelsFromSettings(tool, currentSettings[tool])) {
+          preselected.add(model.id);
+        }
       }
+      setSelectedModelIds([...preselected]);
     } catch (err: unknown) {
       setModelsError(
         t('modelsFetchFailed', language, { message: (err as Error)?.message ?? 'unknown' })
@@ -328,30 +324,30 @@ export const APIKeyManagement: React.FC = () => {
     }
   };
 
+  /** Apply the current selection to every enabled CLI tool, not just the first. */
+  const applySelectionToAllTools = (selected: ApiKeyModel[]) => {
+    setFormData((previous) => {
+      const next = { ...previous };
+      for (const tool of enabledModelTools) {
+        const field = SETTINGS_FIELD_BY_TOOL[tool];
+        next[field] = buildToolSettings(tool, selected, previous[field]);
+      }
+      return next;
+    });
+  };
+
   const toggleModelSelection = (id: string) => {
     const next = selectedModelIds.includes(id)
       ? selectedModelIds.filter((value) => value !== id)
       : [...selectedModelIds, id];
     setSelectedModelIds(next);
-    if (!activeModelTool) return;
-    const field = SETTINGS_FIELD_BY_TOOL[activeModelTool];
-    const selected = fetchedModels.filter((model) => next.includes(model.id));
-    setFormData((previous) => ({
-      ...previous,
-      [field]: buildToolSettings(activeModelTool, selected, previous[field]),
-    }));
+    applySelectionToAllTools(fetchedModels.filter((model) => next.includes(model.id)));
   };
 
   const setAllModelSelection = (selectAll: boolean) => {
     const next = selectAll ? fetchedModels.map((model) => model.id) : [];
     setSelectedModelIds(next);
-    if (!activeModelTool) return;
-    const field = SETTINGS_FIELD_BY_TOOL[activeModelTool];
-    const selected = selectAll ? fetchedModels : [];
-    setFormData((previous) => ({
-      ...previous,
-      [field]: buildToolSettings(activeModelTool, selected, previous[field]),
-    }));
+    applySelectionToAllTools(selectAll ? fetchedModels : []);
   };
 
   const copyRedactedPreview = async () => {

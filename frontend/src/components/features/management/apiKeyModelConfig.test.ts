@@ -44,6 +44,20 @@ describe('buildToolSettings', () => {
     expect(result).toContain('wire_api = "responses"');
   });
 
+  it('does not remove table-scoped model keys from codex TOML', () => {
+    const existing =
+      'model = "old"\n[model_providers.openace]\nmodel = "provider-model"\nname = "OpenACE"';
+    const result = buildToolSettings('codex-cli', [models[0]], existing);
+    expect(result).toContain('model = "gpt-4o"');
+    expect(result).toContain('model = "provider-model"');
+    expect(result).toContain('name = "OpenACE"');
+  });
+
+  it('escapes control characters in codex model ids', () => {
+    const result = buildToolSettings('codex-cli', [{ id: 'a\nb', name: 'x' }], '');
+    expect(result).toContain('model = "a\\nb"');
+  });
+
   it('builds zcode main/lite with provider prefix', () => {
     const result = JSON.parse(
       buildToolSettings('zcode', models, JSON.stringify({ model: { main: 'zai/old' } }))
@@ -89,13 +103,42 @@ describe('buildRedactedCliSettingsJson', () => {
     expect(preview).toContain('m1');
   });
 
+  it('drops top-level credentials and dynamic env values from the preview', () => {
+    const qwen = JSON.stringify({
+      api_key: 'top-secret',
+      baseUrl: 'https://internal.example',
+      modelProviders: {
+        openai: [{ id: 'm1', name: 'Model 1', envKey: 'CUSTOM_API_KEY', baseUrl: 'https://x' }],
+      },
+      env: { CUSTOM_API_KEY: 'env-secret', ANTHROPIC_MODEL: 'm1' },
+    });
+    const preview = buildRedactedCliSettingsJson(
+      { 'qwen-code': qwen, 'claude-code': qwen } as never,
+      ['qwen-code', 'claude-code']
+    );
+    expect(preview).not.toContain('top-secret');
+    expect(preview).not.toContain('env-secret');
+    expect(preview).not.toContain('CUSTOM_API_KEY');
+    expect(preview).not.toContain('internal.example');
+    expect(preview).not.toContain('baseUrl');
+    expect(preview).toContain('"m1"');
+  });
+
   it('whitelists codex TOML lines only', () => {
     const preview = buildRedactedCliSettingsJson(
-      { 'codex-cli': 'model = "m1"\napi_key = "secret"\nwire_api = "responses"' } as never,
+      {
+        'codex-cli':
+          'model = "m1"\napi_key = "secret"\nwire_api = "responses"\n[model_providers.openace]\nname = "OpenACE"\nenv_key = "CUSTOM"\n[other.table]\nmodel = "hidden"',
+      } as never,
       ['codex-cli']
     );
     const parsed = JSON.parse(preview);
     expect(parsed['codex-cli']).toContain('model = "m1"');
+    expect(parsed['codex-cli']).toContain('wire_api = "responses"');
+    expect(parsed['codex-cli']).toContain('[model_providers.openace]');
+    expect(parsed['codex-cli']).toContain('name = "OpenACE"');
     expect(parsed['codex-cli']).not.toContain('api_key');
+    expect(parsed['codex-cli']).not.toContain('env_key');
+    expect(parsed['codex-cli']).not.toContain('hidden');
   });
 });

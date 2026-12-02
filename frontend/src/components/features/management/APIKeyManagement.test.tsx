@@ -69,6 +69,7 @@ vi.mock('@/i18n', () => ({
       zcodeSettingsInvalid: 'Bad ZCode settings',
       jsonValid: 'Valid',
       jsonInvalid: 'Invalid',
+      cliSettingsTooLarge: 'Too large',
     };
     const value = strings[key] ?? key;
     return params
@@ -179,8 +180,11 @@ const mockKey = {
   is_active: true,
   created_at: '2026-01-01',
   updated_at: '2026-01-01',
-  cli_tools: JSON.stringify(['qwen-code']),
-  cli_settings: JSON.stringify({ 'qwen-code': { modelProviders: { openai: [{ id: 'm1' }] } } }),
+  cli_tools: JSON.stringify(['qwen-code', 'codex-cli']),
+  cli_settings: JSON.stringify({
+    'qwen-code': { modelProviders: { openai: [{ id: 'm1' }] } },
+    'codex-cli': 'model = "m1"\nmodel_provider = "openace"',
+  }),
   scope: 'shared',
   priority: 0,
   weight: 100,
@@ -208,6 +212,26 @@ describe('APIKeyManagement model picker', () => {
 
     fireEvent.click(screen.getByLabelText('Model 2'));
     expect(screen.getByText('Selected: 2')).toBeInTheDocument();
+  });
+
+  it('applies the model selection to every enabled CLI tool', async () => {
+    render(<APIKeyManagement />);
+    const editButtons = screen.getAllByTitle('Edit');
+    fireEvent.click(editButtons[0]);
+    fireEvent.click(screen.getByTestId('fetch-models'));
+
+    await waitFor(() => expect(screen.getByText('Model 1')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Clear'));
+    fireEvent.click(screen.getByLabelText('Model 2'));
+
+    await waitFor(() => {
+      const preview = JSON.parse(
+        (screen.getByTestId('config-preview') as HTMLTextAreaElement).value
+      );
+      const qwenIds = preview['qwen-code'].modelProviders.openai.map((m: { id: string }) => m.id);
+      expect(qwenIds).toContain('m2');
+      expect(preview['codex-cli']).toContain('model = "m2"');
+    });
   });
 
   it('keeps raw config editor collapsed independently of the advanced section', () => {
