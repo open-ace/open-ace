@@ -61,7 +61,9 @@ def test_success_returns_whitelist_only(service):
         _setup_request(
             mock_validate,
             mock_request,
-            payload={"data": [{"id": "gpt-4o", "name": "GPT-4o", "owned_by": "openai"}, {"id": "gpt-4o"}]},
+            payload={
+                "data": [{"id": "gpt-4o", "name": "GPT-4o", "owned_by": "openai"}, {"id": "gpt-4o"}]
+            },
         )
         result = service.fetch_upstream_models(key_id=1, tenant_id=7)
 
@@ -104,7 +106,13 @@ def test_ssrf_blocked(service):
 
 @pytest.mark.parametrize(
     ("status", "error_type"),
-    [(401, "auth_failed"), (403, "forbidden"), (404, "not_found"), (429, "rate_limited"), (500, "unknown_error")],
+    [
+        (401, "auth_failed"),
+        (403, "forbidden"),
+        (404, "not_found"),
+        (429, "rate_limited"),
+        (500, "unknown_error"),
+    ],
 )
 def test_http_errors(service, status, error_type):
     service.get_key_by_id_with_decrypted_key = MagicMock(return_value=_key_info())

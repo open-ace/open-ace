@@ -5,9 +5,9 @@ import json
 import pytest
 
 from app.modules.workspace.api_key_proxy import (
-    APIKeyProxyService,
     MAX_CLI_SETTINGS_CHARS,
     MAX_MODELS_PER_TOOL,
+    APIKeyProxyService,
     extract_tool_model_entries,
     validate_cli_settings_payload,
 )
@@ -19,10 +19,9 @@ def test_model_limit_rejects_501(tool):
     if tool == "qwen-code":
         settings = {"qwen-code": {"modelProviders": {"openai": models}}}
     elif tool == "zcode":
-        settings = {"zcode": {"model": {"main": m["id"] for m in []}}}
-        settings["zcode"]["model"] = {f"m{i}": m["id"] for i, m in enumerate(models)}
+        settings = {"zcode": {"model": {f"m{i}": m["id"] for i, m in enumerate(models)}}}
     else:
-        toml = 'model = "unused"\n' + '\n'.join(
+        toml = 'model = "unused"\n' + "\n".join(
             f'[model_providers.p{i}]\nid = "{m["id"]}"' for i, m in enumerate(models)
         )
         settings = {"codex-cli": toml}
@@ -38,19 +37,20 @@ def test_model_limit_accepts_500(tool):
     elif tool == "zcode":
         settings = {"zcode": {"model": {f"m{i}": m["id"] for i, m in enumerate(models)}}}
     else:
-        toml = '\n'.join(
-            f'[model_providers.p{i}]\nid = "{m["id"]}"' for i, m in enumerate(models)
-        )
+        toml = "\n".join(f'[model_providers.p{i}]\nid = "{m["id"]}"' for i, m in enumerate(models))
         settings = {"codex-cli": toml}
     assert validate_cli_settings_payload(json.dumps(settings)) is None
 
 
-@pytest.mark.parametrize("tool,settings", [
-    ("claude-code", {"env": {"ANTHROPIC_MODEL": "m1"}}),
-    ("qwen-code", {"modelProviders": {"openai": [{"id": "m1"}]}}),
-    ("zcode", {"model": {"main": "zai/m1"}}),
-    ("codex-cli", {"model": "m1", "model_providers": {"p": {"id": "m2"}}}),
-])
+@pytest.mark.parametrize(
+    "tool,settings",
+    [
+        ("claude-code", {"env": {"ANTHROPIC_MODEL": "m1"}}),
+        ("qwen-code", {"modelProviders": {"openai": [{"id": "m1"}]}}),
+        ("zcode", {"model": {"main": "zai/m1"}}),
+        ("codex-cli", {"model": "m1", "model_providers": {"p": {"id": "m2"}}}),
+    ],
+)
 def test_count_matches_extract_models_for_tool(tool, settings):
     entries = extract_tool_model_entries(tool, settings)
     assert len(entries) == len(APIKeyProxyService._extract_models_for_tool(tool, settings))

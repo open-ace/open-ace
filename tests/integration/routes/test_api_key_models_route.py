@@ -48,7 +48,7 @@ def test_returns_models_payload(auth_client):
         "truncated": False,
     }
     with patch("app.routes.api_keys.get_api_key_proxy_service", return_value=service):
-        response = auth_client.post("/api/api-keys/5/models", json={'tenant_id': 1})
+        response = auth_client.post("/api/api-keys/5/models", json={"tenant_id": 1})
 
     assert response.status_code == 200
     payload = response.get_json()
@@ -66,7 +66,7 @@ def test_unsupported_protocol_contract(auth_client):
         "message": "not supported",
     }
     with patch("app.routes.api_keys.get_api_key_proxy_service", return_value=service):
-        response = auth_client.post("/api/api-keys/5/models", json={'tenant_id': 1})
+        response = auth_client.post("/api/api-keys/5/models", json={"tenant_id": 1})
 
     assert response.status_code == 200
     payload = response.get_json()

@@ -15,12 +15,14 @@ from app.modules.workspace.api_key_proxy import APIKeyProxyService
 @pytest.fixture
 def service():
     instance = APIKeyProxyService.__new__(APIKeyProxyService)
-    instance.get_key_by_id_with_decrypted_key = MagicMock(return_value={
-        "id": 1,
-        "provider": "openai",
-        "api_key": "test-key",
-        "base_url": "https://example.com/v1",
-    })
+    instance.get_key_by_id_with_decrypted_key = MagicMock(
+        return_value={
+            "id": 1,
+            "provider": "openai",
+            "api_key": "test-key",
+            "base_url": "https://example.com/v1",
+        }
+    )
     return instance
 
 
