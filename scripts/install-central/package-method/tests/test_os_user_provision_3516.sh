@@ -103,28 +103,6 @@ id() {
 # host/network/database, then ACTUALLY CALL each install path and assert the
 # provisioning helper was invoked. This catches a gate that silently no-ops
 # (the blocker the evaluation report required us to cover).
-stub_all_ops() {
-    provision_os_user_admin() { echo "PROVISION_LOCAL:$1" >> "$CALL_LOG"; ADMIN_SYSTEM_ACCOUNT="openace-admin"; return 0; }
-    remote_admin_provision_args() { echo "PROVISION_ARGS_REMOTE" >> "$CALL_LOG"; REMOTE_ADMIN_ACCOUNT="openace-admin"; REMOTE_ADMIN_PROVISION=1; }
-    create_admin_user_remote() { echo "CREATE_ADMIN_REMOTE:$6" >> "$CALL_LOG"; return 0; }
-    run_os_user_mapping_preflight() { echo "PREFLIGHT:$1" >> "$CALL_LOG"; return 0; }
-    mkdir() { return 0; }
-    cp() { return 0; }
-    scp() { return 0; }
-    ssh() { return 0; }
-    cd() { return 0; }
-    command() { return 0; }
-    curl() { return 0; }
-    echo() { return 0; }
-    printf() { return 0; }
-    sed() { return 0; }
-    grep() { return 0; }
-    find() { return 0; }
-    python3() { return 0; }
-    "$OPENACE_SERVICE_PYTHON"() { return 0; }
-    return 0
-}
-
 # Static structure must still be there for each path...
 for fn in do_fresh_install do_upgrade; do
     declare -f "$fn" | grep -q 'provision_os_user_admin "$config_dir"' || fail "$fn does not provision"
