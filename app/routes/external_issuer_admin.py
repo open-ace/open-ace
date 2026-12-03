@@ -76,23 +76,27 @@ def list_issuers():
     repo = ExternalIssuerRepository()
     issuers = repo.list_all()
 
-    return jsonify({
-        "success": True,
-        "issuers": [
-            {
-                "id": i.id,
-                "issuer_id": i.issuer_id,
-                "audience": i.audience,
-                "allowed_providers": json.loads(i.allowed_providers) if i.allowed_providers else [],
-                "allowed_models": json.loads(i.allowed_models) if i.allowed_models else [],
-                "max_ttl_seconds": i.max_ttl_seconds,
-                "enabled": i.enabled,
-                "created_at": i.created_at.isoformat() if i.created_at else None,
-                "updated_at": i.updated_at.isoformat() if i.updated_at else None,
-            }
-            for i in issuers
-        ],
-    })
+    return jsonify(
+        {
+            "success": True,
+            "issuers": [
+                {
+                    "id": i.id,
+                    "issuer_id": i.issuer_id,
+                    "audience": i.audience,
+                    "allowed_providers": (
+                        json.loads(i.allowed_providers) if i.allowed_providers else []
+                    ),
+                    "allowed_models": json.loads(i.allowed_models) if i.allowed_models else [],
+                    "max_ttl_seconds": i.max_ttl_seconds,
+                    "enabled": i.enabled,
+                    "created_at": i.created_at.isoformat() if i.created_at else None,
+                    "updated_at": i.updated_at.isoformat() if i.updated_at else None,
+                }
+                for i in issuers
+            ],
+        }
+    )
 
 
 @external_issuer_admin_bp.route("/admin/external-issuers/<int:issuer_pk>", methods=["GET"])
@@ -109,31 +113,37 @@ def get_issuer(issuer_pk: int):
     mapping_repo = ExternalIdentityMappingRepository()
     mappings = mapping_repo.list_by_issuer(issuer.issuer_id)
 
-    return jsonify({
-        "success": True,
-        "issuer": {
-            "id": issuer.id,
-            "issuer_id": issuer.issuer_id,
-            "audience": issuer.audience,
-            "allowed_providers": json.loads(issuer.allowed_providers) if issuer.allowed_providers else [],
-            "allowed_models": json.loads(issuer.allowed_models) if issuer.allowed_models else [],
-            "max_ttl_seconds": issuer.max_ttl_seconds,
-            "enabled": issuer.enabled,
-            "created_at": issuer.created_at.isoformat() if issuer.created_at else None,
-            "updated_at": issuer.updated_at.isoformat() if issuer.updated_at else None,
-            "mappings": [
-                {
-                    "id": m.id,
-                    "external_org": m.external_org,
-                    "external_user": m.external_user,
-                    "external_login": m.external_login,
-                    "tenant_id": m.tenant_id,
-                    "user_id": m.user_id,
-                }
-                for m in mappings
-            ],
-        },
-    })
+    return jsonify(
+        {
+            "success": True,
+            "issuer": {
+                "id": issuer.id,
+                "issuer_id": issuer.issuer_id,
+                "audience": issuer.audience,
+                "allowed_providers": (
+                    json.loads(issuer.allowed_providers) if issuer.allowed_providers else []
+                ),
+                "allowed_models": (
+                    json.loads(issuer.allowed_models) if issuer.allowed_models else []
+                ),
+                "max_ttl_seconds": issuer.max_ttl_seconds,
+                "enabled": issuer.enabled,
+                "created_at": issuer.created_at.isoformat() if issuer.created_at else None,
+                "updated_at": issuer.updated_at.isoformat() if issuer.updated_at else None,
+                "mappings": [
+                    {
+                        "id": m.id,
+                        "external_org": m.external_org,
+                        "external_user": m.external_user,
+                        "external_login": m.external_login,
+                        "tenant_id": m.tenant_id,
+                        "user_id": m.user_id,
+                    }
+                    for m in mappings
+                ],
+            },
+        }
+    )
 
 
 @external_issuer_admin_bp.route("/admin/external-issuers", methods=["POST"])
@@ -218,18 +228,23 @@ def create_issuer():
         },
     )
 
-    return jsonify({
-        "success": True,
-        "issuer": {
-            "id": issuer.id,
-            "issuer_id": issuer.issuer_id,
-            "audience": issuer.audience,
-            "allowed_providers": allowed_providers or [],
-            "allowed_models": allowed_models or [],
-            "max_ttl_seconds": issuer.max_ttl_seconds,
-            "enabled": issuer.enabled,
-        },
-    }), 201
+    return (
+        jsonify(
+            {
+                "success": True,
+                "issuer": {
+                    "id": issuer.id,
+                    "issuer_id": issuer.issuer_id,
+                    "audience": issuer.audience,
+                    "allowed_providers": allowed_providers or [],
+                    "allowed_models": allowed_models or [],
+                    "max_ttl_seconds": issuer.max_ttl_seconds,
+                    "enabled": issuer.enabled,
+                },
+            }
+        ),
+        201,
+    )
 
 
 @external_issuer_admin_bp.route("/admin/external-issuers/<int:issuer_pk>", methods=["PUT"])
@@ -305,18 +320,24 @@ def update_issuer(issuer_pk: int):
         },
     )
 
-    return jsonify({
-        "success": True,
-        "issuer": {
-            "id": updated.id,
-            "issuer_id": updated.issuer_id,
-            "audience": updated.audience,
-            "allowed_providers": json.loads(updated.allowed_providers) if updated.allowed_providers else [],
-            "allowed_models": json.loads(updated.allowed_models) if updated.allowed_models else [],
-            "max_ttl_seconds": updated.max_ttl_seconds,
-            "enabled": updated.enabled,
-        },
-    })
+    return jsonify(
+        {
+            "success": True,
+            "issuer": {
+                "id": updated.id,
+                "issuer_id": updated.issuer_id,
+                "audience": updated.audience,
+                "allowed_providers": (
+                    json.loads(updated.allowed_providers) if updated.allowed_providers else []
+                ),
+                "allowed_models": (
+                    json.loads(updated.allowed_models) if updated.allowed_models else []
+                ),
+                "max_ttl_seconds": updated.max_ttl_seconds,
+                "enabled": updated.enabled,
+            },
+        }
+    )
 
 
 @external_issuer_admin_bp.route("/admin/external-issuers/<int:issuer_pk>", methods=["DELETE"])
@@ -401,14 +422,16 @@ def update_allowed_models(issuer_pk: int):
         },
     )
 
-    return jsonify({
-        "success": True,
-        "issuer": {
-            "id": updated.id,
-            "issuer_id": updated.issuer_id,
-            "allowed_models": allowed_models,
-        },
-    })
+    return jsonify(
+        {
+            "success": True,
+            "issuer": {
+                "id": updated.id,
+                "issuer_id": updated.issuer_id,
+                "allowed_models": allowed_models,
+            },
+        }
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -429,21 +452,23 @@ def list_mappings():
     else:
         mappings = repo.list_all()
 
-    return jsonify({
-        "success": True,
-        "mappings": [
-            {
-                "id": m.id,
-                "issuer_id": m.issuer_id,
-                "external_org": m.external_org,
-                "external_user": m.external_user,
-                "external_login": m.external_login,
-                "tenant_id": m.tenant_id,
-                "user_id": m.user_id,
-            }
-            for m in mappings
-        ],
-    })
+    return jsonify(
+        {
+            "success": True,
+            "mappings": [
+                {
+                    "id": m.id,
+                    "issuer_id": m.issuer_id,
+                    "external_org": m.external_org,
+                    "external_user": m.external_user,
+                    "external_login": m.external_login,
+                    "tenant_id": m.tenant_id,
+                    "user_id": m.user_id,
+                }
+                for m in mappings
+            ],
+        }
+    )
 
 
 @external_issuer_admin_bp.route("/admin/external-identity-mappings", methods=["POST"])
@@ -469,7 +494,14 @@ def create_mapping():
     user_id = data.get("user_id")
 
     # Validation
-    required = ["issuer_id", "external_org", "external_user", "external_login", "tenant_id", "user_id"]
+    required = [
+        "issuer_id",
+        "external_org",
+        "external_user",
+        "external_login",
+        "tenant_id",
+        "user_id",
+    ]
     missing = [f for f in required if not data.get(f)]
     if missing:
         return jsonify({"error": f"Missing required fields: {', '.join(missing)}"}), 400
@@ -511,21 +543,28 @@ def create_mapping():
         },
     )
 
-    return jsonify({
-        "success": True,
-        "mapping": {
-            "id": mapping.id,
-            "issuer_id": mapping.issuer_id,
-            "external_org": mapping.external_org,
-            "external_user": mapping.external_user,
-            "external_login": mapping.external_login,
-            "tenant_id": mapping.tenant_id,
-            "user_id": mapping.user_id,
-        },
-    }), 201
+    return (
+        jsonify(
+            {
+                "success": True,
+                "mapping": {
+                    "id": mapping.id,
+                    "issuer_id": mapping.issuer_id,
+                    "external_org": mapping.external_org,
+                    "external_user": mapping.external_user,
+                    "external_login": mapping.external_login,
+                    "tenant_id": mapping.tenant_id,
+                    "user_id": mapping.user_id,
+                },
+            }
+        ),
+        201,
+    )
 
 
-@external_issuer_admin_bp.route("/admin/external-identity-mappings/<int:mapping_id>", methods=["DELETE"])
+@external_issuer_admin_bp.route(
+    "/admin/external-identity-mappings/<int:mapping_id>", methods=["DELETE"]
+)
 @admin_required
 def delete_mapping(mapping_id: int):
     """Delete an identity mapping."""

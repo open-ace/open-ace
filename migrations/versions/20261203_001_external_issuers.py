@@ -32,11 +32,23 @@ def upgrade() -> None:
             sa.Column("allowed_models", sa.Text(), nullable=True),
             sa.Column("max_ttl_seconds", sa.Integer(), nullable=False, server_default="900"),
             sa.Column("enabled", sa.Boolean(), nullable=False, server_default="1"),
-            sa.Column("created_at", sa.DateTime(), nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),
-            sa.Column("updated_at", sa.DateTime(), nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),
+            sa.Column(
+                "created_at",
+                sa.DateTime(),
+                nullable=False,
+                server_default=sa.text("CURRENT_TIMESTAMP"),
+            ),
+            sa.Column(
+                "updated_at",
+                sa.DateTime(),
+                nullable=False,
+                server_default=sa.text("CURRENT_TIMESTAMP"),
+            ),
             sa.PrimaryKeyConstraint("id"),
         )
-        op.create_index("uq_external_issuers_issuer_id", "external_issuers", ["issuer_id"], unique=True)
+        op.create_index(
+            "uq_external_issuers_issuer_id", "external_issuers", ["issuer_id"], unique=True
+        )
         op.create_index("idx_external_issuers_enabled", "external_issuers", ["enabled"])
 
     # Create external_identity_mappings table
@@ -50,8 +62,18 @@ def upgrade() -> None:
             sa.Column("external_login", sa.Text(), nullable=False),
             sa.Column("tenant_id", sa.Integer(), nullable=False),
             sa.Column("user_id", sa.Integer(), nullable=False),
-            sa.Column("created_at", sa.DateTime(), nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),
-            sa.Column("updated_at", sa.DateTime(), nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),
+            sa.Column(
+                "created_at",
+                sa.DateTime(),
+                nullable=False,
+                server_default=sa.text("CURRENT_TIMESTAMP"),
+            ),
+            sa.Column(
+                "updated_at",
+                sa.DateTime(),
+                nullable=False,
+                server_default=sa.text("CURRENT_TIMESTAMP"),
+            ),
             sa.PrimaryKeyConstraint("id"),
         )
         op.create_index(
@@ -60,8 +82,14 @@ def upgrade() -> None:
             ["issuer_id", "external_org", "external_user", "external_login"],
             unique=True,
         )
-        op.create_index("idx_external_identity_mappings_issuer", "external_identity_mappings", ["issuer_id"])
-        op.create_index("idx_external_identity_mappings_tenant_user", "external_identity_mappings", ["tenant_id", "user_id"])
+        op.create_index(
+            "idx_external_identity_mappings_issuer", "external_identity_mappings", ["issuer_id"]
+        )
+        op.create_index(
+            "idx_external_identity_mappings_tenant_user",
+            "external_identity_mappings",
+            ["tenant_id", "user_id"],
+        )
 
 
 def downgrade() -> None:
@@ -70,8 +98,12 @@ def downgrade() -> None:
     existing_tables = set(inspector.get_table_names())
 
     if "external_identity_mappings" in existing_tables:
-        op.drop_index("idx_external_identity_mappings_tenant_user", table_name="external_identity_mappings")
-        op.drop_index("idx_external_identity_mappings_issuer", table_name="external_identity_mappings")
+        op.drop_index(
+            "idx_external_identity_mappings_tenant_user", table_name="external_identity_mappings"
+        )
+        op.drop_index(
+            "idx_external_identity_mappings_issuer", table_name="external_identity_mappings"
+        )
         op.drop_index("uq_external_identity_mappings", table_name="external_identity_mappings")
         op.drop_table("external_identity_mappings")
 

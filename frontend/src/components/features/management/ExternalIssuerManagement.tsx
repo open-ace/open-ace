@@ -129,7 +129,7 @@ const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isE
             />
           </div>
         )}
-        
+
         <div className="mb-3">
           <label className="form-label">
             {t('audience', language)} <span className="text-danger">*</span>

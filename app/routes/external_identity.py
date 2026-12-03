@@ -16,7 +16,6 @@ from app.modules.workspace.external_identity import (
     IDENTIFIER,
     DelegationDenied,
     ReplayStore,
-    load_policy,
     load_policy_with_fallback,
     verify_signed_request,
 )

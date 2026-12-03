@@ -28,7 +28,7 @@ class ExternalIssuerRepository:
         """List all issuers."""
         db = self._get_db()
         placeholder = db.get_param_placeholder()
-        sql = f"SELECT * FROM external_issuers"
+        sql = "SELECT * FROM external_issuers"
         if enabled_only:
             sql += f" WHERE enabled = {placeholder}"
         sql += " ORDER BY issuer_id"
@@ -184,7 +184,9 @@ class ExternalIdentityMappingRepository:
     def list_all(self) -> list[ExternalIdentityMapping]:
         """List all mappings."""
         db = self._get_db()
-        results = db.query("SELECT * FROM external_identity_mappings ORDER BY issuer_id, external_org, external_user")
+        results = db.query(
+            "SELECT * FROM external_identity_mappings ORDER BY issuer_id, external_org, external_user"
+        )
         return [ExternalIdentityMapping.from_dict(r) for r in results]
 
     def get_by_identity(
@@ -228,7 +230,16 @@ class ExternalIdentityMappingRepository:
                 (issuer_id, external_org, external_user, external_login, tenant_id, user_id, created_at, updated_at)
             VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
         """
-        params = (issuer_id, external_org, external_user, external_login, tenant_id, user_id, now, now)
+        params = (
+            issuer_id,
+            external_org,
+            external_user,
+            external_login,
+            tenant_id,
+            user_id,
+            now,
+            now,
+        )
 
         db.execute(sql, params)
         return self.get_by_identity(issuer_id, external_org, external_user, external_login)  # type: ignore
@@ -264,7 +275,9 @@ class ExternalIdentityMappingRepository:
         db.execute(sql, params)
 
         # Fetch and return
-        results = db.query(f"SELECT * FROM external_identity_mappings WHERE id = {placeholder}", (id,))
+        results = db.query(
+            f"SELECT * FROM external_identity_mappings WHERE id = {placeholder}", (id,)
+        )
         return ExternalIdentityMapping.from_dict(results[0]) if results else None
 
     def delete(self, id: int) -> bool:

@@ -6,8 +6,6 @@ Issue #3500: Provide external issuer policy management UI/API.
 from datetime import datetime
 from typing import Any
 
-from app.repositories.database import Database
-
 
 class ExternalIssuer:
     """Represents an external identity issuer configuration."""
