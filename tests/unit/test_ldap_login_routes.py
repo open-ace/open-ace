@@ -97,9 +97,12 @@ class TestTryLdapLoginSemantics:
         mgr.get_provider.return_value = provider
         mgr.get_user_by_sso_identity.return_value = 42
 
-        with _patch_manager(mgr), patch(
-            "app.repositories.user_repo.UserRepository.get_user_by_id",
-            return_value={"id": 42, "is_active": False, "tenant_id": 1},
+        with (
+            _patch_manager(mgr),
+            patch(
+                "app.repositories.user_repo.UserRepository.get_user_by_id",
+                return_value={"id": 42, "is_active": False, "tenant_id": 1},
+            ),
         ):
             user, token, error = auth_module._try_ldap_login("alice", "pw")
         assert user is None
@@ -118,16 +121,16 @@ class TestTryLdapLoginSemantics:
         mgr.get_user_by_sso_identity.return_value = None
 
         # _allow_email_linking returns False -> no email match
-        with _patch_manager(mgr), patch(
-            "app.routes.sso._allow_email_linking", return_value=False
-        ), patch(
-            "app.routes.sso._create_user_from_sso", return_value=99
-        ) as create, patch(
-            "app.repositories.user_repo.UserRepository.get_user_by_id",
-            return_value={"id": 99, "is_active": True, "tenant_id": 1},
-        ), patch(
-            "app.repositories.user_repo.UserRepository.get_user_by_email"
-        ) as by_email:
+        with (
+            _patch_manager(mgr),
+            patch("app.routes.sso._allow_email_linking", return_value=False),
+            patch("app.routes.sso._create_user_from_sso", return_value=99) as create,
+            patch(
+                "app.repositories.user_repo.UserRepository.get_user_by_id",
+                return_value={"id": 99, "is_active": True, "tenant_id": 1},
+            ),
+            patch("app.repositories.user_repo.UserRepository.get_user_by_email") as by_email,
+        ):
             user, token, error = auth_module._try_ldap_login("alice", "pw")
 
         by_email.assert_not_called()
@@ -144,11 +147,13 @@ class TestTryLdapLoginSemantics:
         mgr.get_provider.return_value = provider
         mgr.get_user_by_sso_identity.return_value = None
 
-        with _patch_manager(mgr), patch(
-            "app.routes.sso._allow_email_linking", return_value=True
-        ), patch(
-            "app.repositories.user_repo.UserRepository.get_user_by_email",
-            return_value={"id": 7, "tenant_id": 2, "is_active": True},
+        with (
+            _patch_manager(mgr),
+            patch("app.routes.sso._allow_email_linking", return_value=True),
+            patch(
+                "app.repositories.user_repo.UserRepository.get_user_by_email",
+                return_value={"id": 7, "tenant_id": 2, "is_active": True},
+            ),
         ):
             user, token, error = auth_module._try_ldap_login("alice", "pw")
         assert error and error["code"] == 403
@@ -167,10 +172,12 @@ class TestTryLdapLoginSemantics:
         mgr.get_provider.return_value = provider
         mgr.get_user_by_sso_identity.return_value = None
 
-        with _patch_manager(mgr), patch(
-            "app.routes.sso._allow_email_linking", return_value=False
-        ), patch(
-            "app.routes.sso._create_user_from_sso", side_effect=_AutoProvisionDenied("denied")
+        with (
+            _patch_manager(mgr),
+            patch("app.routes.sso._allow_email_linking", return_value=False),
+            patch(
+                "app.routes.sso._create_user_from_sso", side_effect=_AutoProvisionDenied("denied")
+            ),
         ):
             user, token, error = auth_module._try_ldap_login("alice", "pw")
         assert error and error["code"] == 403
@@ -191,11 +198,13 @@ class TestTryLdapLoginSemantics:
         ]
         mgr.rekey_identity.return_value = False  # taken by another user
 
-        with _patch_manager(mgr), patch(
-            "app.routes.sso._is_local_user_refusable", return_value=True
-        ), patch(
-            "app.repositories.user_repo.UserRepository.get_user_by_id",
-            return_value={"id": 7, "is_active": True, "tenant_id": 1},
+        with (
+            _patch_manager(mgr),
+            patch("app.routes.sso._is_local_user_refusable", return_value=True),
+            patch(
+                "app.repositories.user_repo.UserRepository.get_user_by_id",
+                return_value={"id": 7, "is_active": True, "tenant_id": 1},
+            ),
         ):
             user, token, error = auth_module._try_ldap_login("alice", "pw")
         assert error and error["code"] == 403
@@ -228,10 +237,11 @@ class TestTransportValidationBothPaths:
     def test_validate_transport_is_static_helper(self):
         from app.modules.sso.ldap import LDAPProvider
 
-        assert LDAPProvider.validate_transport(
-            {"server_url": "ldap://x", "start_tls": True}
-        ) is None
-        assert LDAPProvider.validate_transport(
-            {"server_url": "ldaps://x", "start_tls": True}
-        ) is not None
+        assert (
+            LDAPProvider.validate_transport({"server_url": "ldap://x", "start_tls": True}) is None
+        )
+        assert (
+            LDAPProvider.validate_transport({"server_url": "ldaps://x", "start_tls": True})
+            is not None
+        )
         assert LDAPProvider.validate_transport({"server_url": "ldap://x"}) is not None

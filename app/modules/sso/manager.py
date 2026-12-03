@@ -769,9 +769,7 @@ class SSOManager:
 
         return row["user_id"] if row else None
 
-    def get_identity_row(
-        self, provider_name: str, provider_user_id: str
-    ) -> dict[str, Any] | None:
+    def get_identity_row(self, provider_name: str, provider_user_id: str) -> dict[str, Any] | None:
         """Return the full sso_identities row for an identity, if present."""
         row = self.db.fetch_one(
             """
@@ -818,8 +816,7 @@ class SSOManager:
         try:
             with self.db.connection() as conn:
                 cursor = conn.cursor()
-                sql = self.db._adapt_sql(
-                    """
+                sql = self.db._adapt_sql("""
                     UPDATE sso_identities
                     SET provider_user_id = ?,
                         provider_data = COALESCE(?, provider_data),
@@ -832,8 +829,7 @@ class SSOManager:
                           WHERE x.provider_name = ?
                             AND x.provider_user_id = ?
                       )
-                    """
-                )
+                    """)
                 cursor.execute(
                     sql,
                     (

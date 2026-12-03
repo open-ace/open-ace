@@ -445,7 +445,9 @@ class LdapOrgSyncService:
         LDAP providers can sync concurrently. It stays a single bigint for
         compatibility with the lock-state/release-lock admin helpers.
         """
-        lock_key = self.lock_key_for_provider(provider_name) if provider_name else self._DB_SYNC_LOCK_KEY
+        lock_key = (
+            self.lock_key_for_provider(provider_name) if provider_name else self._DB_SYNC_LOCK_KEY
+        )
         with self._sync_lock:
             conn = None
             if self.db.is_postgresql:
@@ -458,9 +460,7 @@ class LdapOrgSyncService:
                     )
                     ok = cur.fetchone()["pg_try_advisory_lock"]
                     if not ok:
-                        raise SyncAlreadyRunningError(
-                            "Another LDAP org sync is already running"
-                        )
+                        raise SyncAlreadyRunningError("Another LDAP org sync is already running")
                     try:
                         yield
                     finally:
@@ -557,7 +557,6 @@ class LdapOrgSyncService:
         Returns the groups, users and a ``snapshot_complete`` flag. When the
         flag is False the caller must abort before touching any data.
         """
-        import ldap3
 
         groups: dict[str, LdapGroup] = {}
         users: dict[str, LdapUser] = {}
@@ -922,9 +921,7 @@ class LdapOrgSyncService:
             stable_uid = int(stable_row["user_id"])
             legacy_uid = int(legacy_row["user_id"])
             if stable_uid != legacy_uid:
-                return skip_conflict(
-                    "stable id and legacy DN resolve to different local users"
-                )
+                return skip_conflict("stable id and legacy DN resolve to different local users")
             existing_user_id = stable_uid
             if legacy_dn != stable_id:
                 # Already migrated: remove the stale DN row so future reconcile
@@ -960,9 +957,7 @@ class LdapOrgSyncService:
         # The caller keeps this user's identities in the "seen" set, so it will
         # not be deactivated as "missing" either.
         if existing_user and existing_user.get("deleted_at"):
-            result.warnings.append(
-                f"Skipped LDAP user {user.dn}: local account is soft-deleted"
-            )
+            result.warnings.append(f"Skipped LDAP user {user.dn}: local account is soft-deleted")
             return None, False, False, False
 
         if existing_user and existing_user.get("tenant_id") not in (None, tenant_id):

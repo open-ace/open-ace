@@ -198,9 +198,7 @@ def api_login():
     return jsonify({"error": token_or_error}), 401
 
 
-def _try_ldap_login(
-    username: str, password: str
-) -> tuple[dict | None, str | None, dict | None]:
+def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | None, dict | None]:
     """Try to authenticate against configured LDAP providers.
 
     Returns a three-tuple ``(user_data, session_token, error)``:
@@ -250,7 +248,12 @@ def _try_ldap_login(
             if not result.success:
                 # A reachable provider that rejects the credentials is a real
                 # failed login. Remember it so the endpoint can count it.
-                if result.error in ("invalid_credentials", "user_not_found", "ldap_error", "authentication_failed"):
+                if result.error in (
+                    "invalid_credentials",
+                    "user_not_found",
+                    "ldap_error",
+                    "authentication_failed",
+                ):
                     matched_provider = True
                 logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
                 continue
@@ -299,7 +302,9 @@ def _try_ldap_login(
                         sso_user.email, include_deleted=False
                     )
                     if existing_user:
-                        if provider_tenant_id is not None and existing_user.get("tenant_id") not in (
+                        if provider_tenant_id is not None and existing_user.get(
+                            "tenant_id"
+                        ) not in (
                             None,
                             int(provider_tenant_id),
                         ):
@@ -374,7 +379,10 @@ def _try_ldap_login(
             if member_of and provider.group_mapping_enabled:
                 _apply_ldap_group_mapping(user_id, member_of, provider, user_data.get("role"))
                 _apply_ldap_group_team_mapping(
-                    user_id, member_of, provider, int(provider_tenant_id) if provider_tenant_id else None
+                    user_id,
+                    member_of,
+                    provider,
+                    int(provider_tenant_id) if provider_tenant_id else None,
                 )
 
             # Create session

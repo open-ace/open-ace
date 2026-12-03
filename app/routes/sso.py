@@ -2476,9 +2476,7 @@ class _AutoProvisionDenied(Exception):
 _UNSET = object()
 
 
-def _create_user_from_sso(
-    sso_user, provider_name: str, tenant_id=_UNSET
-) -> int | None:
+def _create_user_from_sso(sso_user, provider_name: str, tenant_id=_UNSET) -> int | None:
     """
     Create a local user from SSO user info.
 
@@ -2529,7 +2527,9 @@ def _create_user_from_sso(
 
         # Priority 2: Try request tenant context from authenticated session
         if tenant_id is None:
-            request_tenant_id = getattr(g, "tenant_id", None) or getattr(g, "user", {}).get("tenant_id")
+            request_tenant_id = getattr(g, "tenant_id", None) or getattr(g, "user", {}).get(
+                "tenant_id"
+            )
             if request_tenant_id:
                 tenant_id = int(request_tenant_id)
 

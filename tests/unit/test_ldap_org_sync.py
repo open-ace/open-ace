@@ -75,9 +75,7 @@ class TestPagedSearch:
 
         errors: list[_FetchError] = []
         got = list(
-            svc._paged_ldap_search(
-                conn, "dc=example,dc=com", "(objectClass=user)", ["cn"], errors
-            )
+            svc._paged_ldap_search(conn, "dc=example,dc=com", "(objectClass=user)", ["cn"], errors)
         )
 
         assert got == entries_page_1 + entries_page_2
@@ -93,9 +91,7 @@ class TestPagedSearch:
         conn.result = {"result": 1, "description": "size limit exceeded"}
         conn.entries = []
         errors: list[_FetchError] = []
-        got = list(
-            svc._paged_ldap_search(conn, "dc=x", "(objectClass=user)", ["cn"], errors)
-        )
+        got = list(svc._paged_ldap_search(conn, "dc=x", "(objectClass=user)", ["cn"], errors))
         assert got == []
         assert len(errors) == 1
         assert errors[0].is_critical
@@ -145,9 +141,7 @@ class TestSnapshotGate:
         warnings: list[str] = []
         errors: list[FE] = []
         # First call = groups (empty), second call = users (the bad entry)
-        with patch.object(
-            svc, "_paged_ldap_search", side_effect=[iter([]), iter([entry])]
-        ):
+        with patch.object(svc, "_paged_ldap_search", side_effect=[iter([]), iter([entry])]):
             groups, users, complete = svc._fetch_directory_snapshot(
                 provider, warnings=warnings, errors=errors
             )
@@ -235,7 +229,10 @@ class TestStableIdentityRekey:
             {"user_id": 42, "provider_user_id": user.dn},  # legacy row
         ]
         svc.user_repo.get_user_by_id.return_value = {
-            "id": 42, "tenant_id": 1, "is_active": True, "email": "u@example.com"
+            "id": 42,
+            "tenant_id": 1,
+            "is_active": True,
+            "email": "u@example.com",
         }
         svc.user_repo.get_user_by_email.return_value = None
 
@@ -273,7 +270,10 @@ class TestStableIdentityRekey:
         ]
         svc.sso_manager.rekey_identity.return_value = True
         svc.user_repo.get_user_by_id.return_value = {
-            "id": 42, "tenant_id": 1, "is_active": True, "email": "u@example.com"
+            "id": 42,
+            "tenant_id": 1,
+            "is_active": True,
+            "email": "u@example.com",
         }
         svc.user_repo.get_user_by_email.return_value = None
 
@@ -311,7 +311,10 @@ class TestStableIdentityRekey:
             {"user_id": 42, "provider_user_id": user.dn},
         ]
         svc.user_repo.get_user_by_id.return_value = {
-            "id": 42, "tenant_id": 1, "is_active": False, "deleted_at": "2026-01-01T00:00:00"
+            "id": 42,
+            "tenant_id": 1,
+            "is_active": False,
+            "deleted_at": "2026-01-01T00:00:00",
         }
         svc.user_repo.get_user_by_email.return_value = None
 

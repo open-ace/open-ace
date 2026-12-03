@@ -528,12 +528,17 @@ class TestLDAPStableIdentity:
         assert resolved == str(guid)
 
         # {GUID} text -> normalised lowercase GUID
-        entry2 = MockLDAPEntry("cn=u,dc=example,dc=com", {"objectGUID": "{" + str(guid).upper() + "}"})
+        entry2 = MockLDAPEntry(
+            "cn=u,dc=example,dc=com", {"objectGUID": "{" + str(guid).upper() + "}"}
+        )
         assert provider.resolve_provider_user_id(entry2, entry2.entry_dn, "objectGUID") == str(guid)
 
         # missing attribute -> DN fallback
         entry3 = MockLDAPEntry("cn=u,dc=example,dc=com", {})
-        assert provider.resolve_provider_user_id(entry3, entry3.entry_dn, "objectGUID") == entry3.entry_dn
+        assert (
+            provider.resolve_provider_user_id(entry3, entry3.entry_dn, "objectGUID")
+            == entry3.entry_dn
+        )
 
 
 class TestLDAPTransportSecurity:
