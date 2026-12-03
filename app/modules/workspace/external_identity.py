@@ -164,18 +164,23 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
     Legacy plaintext values remain readable for deployments created by early
     builds of this feature.
     """
+    from app.repositories.external_issuer_repo import (
+        ExternalIdentityMappingRepository,
+        ExternalIssuerRepository,
+    )
+
+    issuer_repo = ExternalIssuerRepository()
+    mapping_repo = ExternalIdentityMappingRepository()
+    table_has_rows = False
+
     try:
-        from app.repositories.external_issuer_repo import (
-            ExternalIdentityMappingRepository,
-            ExternalIssuerRepository,
-        )
-
-        issuer_repo = ExternalIssuerRepository()
-        mapping_repo = ExternalIdentityMappingRepository()
-
-        db_issuers = issuer_repo.list_all(enabled_only=True)
-        if not db_issuers:
-            return None
+        # Check the whole table, not just enabled rows: "rows exist but all
+        # disabled/invalid" must NOT fall back to the stale file policy.
+        all_db_issuers = issuer_repo.list_all()
+        table_has_rows = bool(all_db_issuers)
+        if not all_db_issuers:
+            return None  # No database configuration at all: file fallback is OK.
+        db_issuers = [i for i in all_db_issuers if i.enabled]
 
         issuers: dict[str, bytes] = {}
         audiences: dict[str, str] = {}
@@ -263,9 +268,13 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
 
         return issuers, mappings, audiences, exchanges
     except Exception:
-        # Database errors should not crash the policy loading. Log loudly:
-        # a silent fallback here could re-enable a revoked file policy.
+        # If the DB table already had issuers, a failure while decoding them
+        # (e.g. invalid encryption-key config) must fail closed — falling back
+        # to the file policy could re-enable a revoked issuer. Only fall back
+        # when we never saw any DB configuration.
         logger.exception("Failed to load external issuer policy from database")
+        if table_has_rows:
+            return {}, {}, {}, {}
         return None
 
 

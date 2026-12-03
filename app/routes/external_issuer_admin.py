@@ -188,7 +188,11 @@ def create_issuer():
     if not isinstance(enabled, bool):
         return jsonify({"error": "enabled must be a boolean"}), 400
 
-    if not isinstance(max_ttl_seconds, int) or not 1 <= max_ttl_seconds <= 3600:
+    if (
+        not isinstance(max_ttl_seconds, int)
+        or isinstance(max_ttl_seconds, bool)
+        or not 1 <= max_ttl_seconds <= 3600
+    ):
         return jsonify({"error": "max_ttl_seconds must be between 1 and 3600"}), 400
 
     if allowed_providers is not None:
@@ -291,7 +295,11 @@ def update_issuer(issuer_pk: int):
         return jsonify({"error": "enabled must be a boolean"}), 400
 
     if max_ttl_seconds is not None:
-        if not isinstance(max_ttl_seconds, int) or not 1 <= max_ttl_seconds <= 3600:
+        if (
+            not isinstance(max_ttl_seconds, int)
+            or isinstance(max_ttl_seconds, bool)
+            or not 1 <= max_ttl_seconds <= 3600
+        ):
             return jsonify({"error": "max_ttl_seconds must be between 1 and 3600"}), 400
 
     if allowed_providers is not None:

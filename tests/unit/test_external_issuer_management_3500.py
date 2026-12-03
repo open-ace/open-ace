@@ -287,3 +287,80 @@ class TestAuditAndAuthorization:
 
         assert log_action.call_args.kwargs["action"] == AuditAction.EXTERNAL_ISSUER_CREATE
         assert log_action.call_args.kwargs["user_id"] == 1
+
+
+class TestDisabledIssuersFailClosed:
+    def test_all_disabled_issuers_do_not_fall_back_to_file(self, app, tmp_path):
+        """Disabling every DB issuer revokes trust; file policy must not revive it."""
+        from app.modules.workspace import external_identity as identity
+        from app.repositories.external_issuer_repo import ExternalIssuerRepository
+
+        secret_file = tmp_path / "secret"
+        secret_file.write_text(SECRET)
+        secret_file.chmod(0o600)
+        policy_file = tmp_path / "policy.json"
+        policy_file.write_text(
+            json.dumps(
+                {
+                    "issuers": [
+                        {
+                            "id": "file-issuer",
+                            "secret_file": str(secret_file),
+                            "audience": "openace",
+                        }
+                    ],
+                    "mappings": [],
+                }
+            )
+        )
+        policy_file.chmod(0o600)
+
+        with (
+            app.app_context(),
+            patch.object(identity, "private_file", return_value=policy_file.read_bytes()),
+        ):
+            repo = ExternalIssuerRepository()
+            issuer = repo.create("db-issuer", "openace", SECRET)
+            repo.update(issuer.id, enabled=False)
+
+            issuers, mappings, audiences, exchanges = identity.load_policy_with_fallback(
+                str(policy_file)
+            )
+            assert issuers == {}
+            assert mappings == {}
+            assert audiences == {}
+            assert exchanges == {}
+
+
+class TestKeyRotationCompatibility:
+    def test_multi_key_config_decrypts_old_ciphertext(self, app, monkeypatch):
+        """Issuer secrets encrypted before a key rotation remain decryptable."""
+        import json as json_module
+
+        from app.utils import encryption_key_registry as registry_module
+        from app.utils.external_issuer_crypto import decrypt_issuer_secret, encrypt_issuer_secret
+
+        key_a = "a" * 64
+        key_b = "b" * 64
+        # Single-key era encryption.
+        monkeypatch.setenv("OPENACE_ENCRYPTION_KEY", key_a)
+        monkeypatch.delenv("OPENACE_ENCRYPTION_KEYS", raising=False)
+        registry_module.reset_registry()
+        stored = encrypt_issuer_secret(SECRET)
+
+        # Rotate to a multi-key configuration: old key deprecated, new primary.
+        monkeypatch.setenv(
+            "OPENACE_ENCRYPTION_KEYS",
+            json_module.dumps(
+                {
+                    "keys": [
+                        {"id": 1, "value": key_a, "status": "deprecated"},
+                        {"id": 2, "value": key_b, "status": "active"},
+                    ],
+                    "primary_key_id": 2,
+                }
+            ),
+        )
+        registry_module.reset_registry()
+        assert decrypt_issuer_secret(stored) == SECRET
+        registry_module.reset_registry()
