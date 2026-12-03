@@ -918,6 +918,28 @@ def _validate_workspace_isolation() -> None:
         logger.critical("Invalid workspace isolation configuration in %s: %s", config_path, exc)
         raise RuntimeError(f"Invalid workspace isolation configuration: {exc}") from None
 
+    # Issue #3516: warn (never crash) when os_user identity mappings are
+    # invalid. The database may not be ready during startup; a mapping issue
+    # is surfaced by the workspace gate at request time, not here.
+    try:
+        from app.services.workspace_isolation_config import install_method
+
+        if str(install_method()).strip().lower() == "package":
+            isolation = validate_config_file(config_path, _platform.system().lower())
+            if isolation is not None and isolation.level == "os_user":
+                from app.services.os_user_mapping_preflight import collect_db_findings
+
+                findings = collect_db_findings()
+                for finding in findings:
+                    logger.warning(
+                        "os_user mapping finding [%s] for '%s': %s",
+                        finding.code,
+                        finding.username,
+                        finding.message,
+                    )
+    except Exception as exc:  # pragma: no cover - best-effort warning only
+        logger.warning("os_user mapping preflight skipped: %s", exc)
+
 
 def register_error_handlers(app):
     """Register error handlers for the application."""
