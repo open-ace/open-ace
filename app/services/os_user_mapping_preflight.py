@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import os
 import pwd
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from typing import Iterable
 
 RESERVED_UID_FLOOR = 1000
 RESERVED_ACCOUNTS = {"root"}
@@ -131,5 +131,7 @@ def collect_db_findings() -> list[MappingFinding]:
         rows = [(str(r[0]), str(r[1]) if r[1] is not None else None) for r in cur.fetchall()]
     finally:
         conn.close()
-    service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT") or os.environ.get("OPENACE_SYSTEM_ACCOUNT")
+    service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT") or os.environ.get(
+        "OPENACE_SYSTEM_ACCOUNT"
+    )
     return collect_findings(rows, service_account=service_account)
