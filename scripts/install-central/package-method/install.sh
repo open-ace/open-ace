@@ -7052,7 +7052,12 @@ if [ "$provision" = "1" ] && [ -n "$admin_account" ]; then
     mkdir -p "$HOME/.open-ace"
     waited=0
     until mkdir "$lock_dir" 2>/dev/null; do
-        waited=$((waited + 1)); [ "$waited" -ge 50 ] && break; sleep 0.2
+        waited=$((waited + 1))
+        if [ "$waited" -ge 50 ]; then
+            echo 'Error: timed out acquiring admin account provisioning lock on remote host' >&2
+            exit 1
+        fi
+        sleep 0.2
     done
     uid="$(id -u "$admin_account" 2>/dev/null || true)"
     if [ -z "$uid" ]; then
