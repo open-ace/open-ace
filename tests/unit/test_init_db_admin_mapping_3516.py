@@ -16,6 +16,7 @@ SCRIPTS = ROOT / "scripts"
 @pytest.fixture
 def init_db(monkeypatch):
     """Load scripts/init_db.py with a fake shared.db module."""
+
     class FakeDB:
         existing: dict = {}
 
