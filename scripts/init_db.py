@@ -53,10 +53,20 @@ def _mapping_needs_replacement(current_account: str | None) -> bool:
     """
     if not current_account:
         return True
+    try:
+        import pwd
+
+        has_pwd = True
+    except ImportError:
+        has_pwd = False
     uid = _current_uid(current_account)
     if uid is None:
-        # On hosts without pwd (Windows), rely on the installer-provided
-        # service account declaration instead of guessing from UID.
+        if has_pwd:
+            # On Linux a mapping to a deleted/never-created account is invalid
+            # and must be replaced (Issue #3516, "UID<1000 or missing").
+            return True
+        # Hosts without pwd (Windows): fall back to the installer-provided
+        # service account declaration rather than guessing from the UID.
         service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT")
         return bool(service_account and current_account == service_account)
     return uid < 1000
