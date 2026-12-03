@@ -1,1 +1,217 @@
-IiIiVGVzdHMgZm9yIGV4dGVybmFsIGlzc3VlciBwb2xpY3kgbWFuYWdlbWVudCAoSXNzdWUgIzM1MDApLgoKQ292ZXJzIHRoZSBzZWN1cml0eS1zZW5zaXRpdmUgcGllY2VzIGludHJvZHVjZWQgYnkgdGhlIGFkbWluIFVJL0FQSToKZW5jcnlwdGVkIGF0LXJlc3Qgc2VjcmV0cywgcmVwb3NpdG9yeSBDUlVEIG9uIHRoZSBpc29sYXRlZCBTUUxpdGUgREIsCnBsYXRmb3JtLWFkbWluLW9ubHkgYXV0aG9yaXphdGlvbiwgYW5kIGRhdGFiYXNlLWZpcnN0IHBvbGljeSBsb2FkaW5nLgoiIiIKCmltcG9ydCBqc29uCmltcG9ydCBvcwpmcm9tIHVuaXR0ZXN0Lm1vY2sgaW1wb3J0IHBhdGNoCgppbXBvcnQgcHl0ZXN0CgpweXRlc3RtYXJrID0gW3B5dGVzdC5tYXJrLnVuaXQsIHB5dGVzdC5tYXJrLmlzc3VlKDM1MDApXQoKU0VDUkVUID0gInMiICogNDgKCgpAcHl0ZXN0LmZpeHR1cmUKZGVmIGNyeXB0bygpOgogICAgZnJvbSBhcHAudXRpbHMuZXh0ZXJuYWxfaXNzdWVyX2NyeXB0byBpbXBvcnQgKAogICAgICAgIGRlY3J5cHRfaXNzdWVyX3NlY3JldCwKICAgICAgICBlbmNyeXB0X2lzc3Vlcl9zZWNyZXQsCiAgICApCgogICAgd2l0aCBwYXRjaCgiYXBwLnV0aWxzLmV4dGVybmFsX2lzc3Vlcl9jcnlwdG8uX2VuY3J5cHRvciIsIE5vbmUpOgogICAgICAgIHlpZWxkIGVuY3J5cHRfaXNzdWVyX3NlY3JldCwgZGVjcnlwdF9pc3N1ZXJfc2VjcmV0CgoKY2xhc3MgVGVzdFNlY3JldEVuY3J5cHRpb246CiAgICBkZWYgdGVzdF9yb3VuZF90cmlwKHNlbGYsIGNyeXB0byk6CiAgICAgICAgZW5jcnlwdCwgZGVjcnlwdCA9IGNyeXB0bwogICAgICAgIHN0b3JlZCA9IGVuY3J5cHQoU0VDUkVUKQogICAgICAgIGFzc2VydCBzdG9yZWQuc3RhcnRzd2l0aCgiZW5jOnYxOiIpCiAgICAgICAgYXNzZXJ0IFNFQ1JFVCBub3QgaW4gc3RvcmVkCiAgICAgICAgYXNzZXJ0IGRlY3J5cHQoc3RvcmVkKSA9PSBTRUNSRVQKCiAgICBkZWYgdGVzdF9sZWdhY3lfcGxhaW50ZXh0X3N0aWxsX3JlYWRhYmxlKHNlbGYsIGNyeXB0byk6CiAgICAgICAgXywgZGVjcnlwdCA9IGNyeXB0bwogICAgICAgIGFzc2VydCBkZWNyeXB0KFNFQ1JFVCkgPT0gU0VDUkVUCgogICAgZGVmIHRlc3RfY29ycnVwdGVkX2NpcGhlcnRleHRfZmFpbHNfY2xvc2VkKHNlbGYsIGNyeXB0byk6CiAgICAgICAgXywgZGVjcnlwdCA9IGNyeXB0bwogICAgICAgIGFzc2VydCBkZWNyeXB0KCJlbmM6djE6bm90LWEtdmFsaWQtZmVybmV0LXRva2VuIikgPT0gIiIKCiAgICBkZWYgdGVzdF9jcmVhdGVfZW5jcnlwdHNfc2VjcmV0KHNlbGYsIGNyeXB0bywgYXBwKToKICAgICAgICBlbmNyeXB0LCBkZWNyeXB0ID0gY3J5cHRvCiAgICAgICAgZnJvbSBhcHAucmVwb3NpdG9yaWVzLmV4dGVybmFsX2lzc3Vlcl9yZXBvIGltcG9ydCBFeHRlcm5hbElzc3VlclJlcG9zaXRvcnkKCiAgICAgICAgd2l0aCBhcHAuYXBwX2NvbnRleHQoKToKICAgICAgICAgICAgaXNzdWVyID0gRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5KCkuY3JlYXRlKAogICAgICAgICAgICAgICAgaXNzdWVyX2lkPSJpc3N1ZXItYSIsCiAgICAgICAgICAgICAgICBhdWRpZW5jZT0ib3BlbmFjZSIsCiAgICAgICAgICAgICAgICBzZWNyZXRfaGFzaD1lbmNyeXB0KFNFQ1JFVCksCiAgICAgICAgICAgICkKICAgICAgICAgICAgYXNzZXJ0IGlzc3Vlci5zZWNyZXRfaGFzaC5zdGFydHN3aXRoKCJlbmM6djE6IikKICAgICAgICAgICAgYXNzZXJ0IFNFQ1JFVCBub3QgaW4gaXNzdWVyLnNlY3JldF9oYXNoCiAgICAgICAgICAgIGFzc2VydCBkZWNyeXB0KGlzc3Vlci5zZWNyZXRfaGFzaCkgPT0gU0VDUkVUCgoKY2xhc3MgVGVzdFJlcG9zaXRvcnk6CiAgICBkZWYgdGVzdF9jcnVkX2FuZF9yb3djb3VudChzZWxmLCBhcHApOgogICAgICAgIGZyb20gYXBwLnJlcG9zaXRvcmllcy5leHRlcm5hbF9pc3N1ZXJfcmVwbyBpbXBvcnQgRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5CgogICAgICAgIHdpdGggYXBwLmFwcF9jb250ZXh0KCk6CiAgICAgICAgICAgIHJlcG8gPSBFeHRlcm5hbElzc3VlclJlcG9zaXRvcnkoKQogICAgICAgICAgICBjcmVhdGVkID0gcmVwby5jcmVhdGUoImlzc3Vlci1iIiwgIm9wZW5hY2UiLCAiayIgKiA0MCwgYWxsb3dlZF9tb2RlbHM9WyJncHQtNCJdKQogICAgICAgICAgICBhc3NlcnQgY3JlYXRlZC5pZCA+IDAKICAgICAgICAgICAgYXNzZXJ0IHJlcG8uZ2V0X2J5X2lzc3Vlcl9pZCgiaXNzdWVyLWIiKS5pZCA9PSBjcmVhdGVkLmlkCiAgICAgICAgICAgIGFzc2VydCByZXBvLmdldF9ieV9pZChjcmVhdGVkLmlkKS5pc3N1ZXJfaWQgPT0gImlzc3Vlci1iIgoKICAgICAgICAgICAgdXBkYXRlZCA9IHJlcG8udXBkYXRlX2FsbG93ZWRfbW9kZWxzKGNyZWF0ZWQuaWQsIFsiZ3B0LTQiLCAiY2xhdWRlLTMiXSkKICAgICAgICAgICAgYXNzZXJ0IGpzb24ubG9hZHModXBkYXRlZC5hbGxvd2VkX21vZGVscykgPT0gWyJncHQtNCIsICJjbGF1ZGUtMyJdCgogICAgICAgICAgICBlbmFibGVkID0gcmVwby5saXN0X2FsbChlbmFibGVkX29ubHk9VHJ1ZSkKICAgICAgICAgICAgYXNzZXJ0IGFueShpLmlkID09IGNyZWF0ZWQuaWQgZm9yIGkgaW4gZW5hYmxlZCkKCiAgICAgICAgICAgIGFzc2VydCByZXBvLmRlbGV0ZShjcmVhdGVkLmlkKSBpcyBUcnVlCiAgICAgICAgICAgIGFzc2VydCByZXBvLmRlbGV0ZShjcmVhdGVkLmlkKSBpcyBGYWxzZQogICAgICAgICAgICBhc3NlcnQgcmVwby5nZXRfYnlfaWQoY3JlYXRlZC5pZCkgaXMgTm9uZQoKICAgIGRlZiB0ZXN0X21hcHBpbmdfY3J1ZF9hbmRfcG9zaXRpdmVfaWRzKHNlbGYsIGFwcCk6CiAgICAgICAgZnJvbSBhcHAucmVwb3NpdG9yaWVzLmV4dGVybmFsX2lzc3Vlcl9yZXBvIGltcG9ydCAoCiAgICAgICAgICAgIEV4dGVybmFsSWRlbnRpdHlNYXBwaW5nUmVwb3NpdG9yeSwKICAgICAgICAgICAgRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5LAogICAgICAgICkKCiAgICAgICAgd2l0aCBhcHAuYXBwX2NvbnRleHQoKToKICAgICAgICAgICAgaXNzdWVyID0gRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5KCkuY3JlYXRlKCJpc3N1ZXItYyIsICJvcGVuYWNlIiwgImsiICogNDApCiAgICAgICAgICAgIHJlcG8gPSBFeHRlcm5hbElkZW50aXR5TWFwcGluZ1JlcG9zaXRvcnkoKQogICAgICAgICAgICBtYXBwaW5nID0gcmVwby5jcmVhdGUoCiAgICAgICAgICAgICAgICBpc3N1ZXJfaWQ9aXNzdWVyLmlzc3Vlcl9pZCwKICAgICAgICAgICAgICAgIGV4dGVybmFsX29yZz0ib3JnLTEiLAogICAgICAgICAgICAgICAgZXh0ZXJuYWxfdXNlcj0idXNlci0xIiwKICAgICAgICAgICAgICAgIGV4dGVybmFsX2xvZ2luPSJhbGljZSIsCiAgICAgICAgICAgICAgICB0ZW5hbnRfaWQ9MywKICAgICAgICAgICAgICAgIHVzZXJfaWQ9OSwKICAgICAgICAgICAgKQogICAgICAgICAgICBhc3NlcnQgcmVwby5nZXRfYnlfaWQobWFwcGluZy5pZCkudXNlcl9pZCA9PSA5CiAgICAgICAgICAgIGFzc2VydCBsZW4ocmVwby5saXN0X2J5X2lzc3VlcigiaXNzdWVyLWMiKSkgPT0gMQogICAgICAgICAgICBhc3NlcnQgcmVwby5nZXRfYnlfaWRlbnRpdHkoImlzc3Vlci1jIiwgIm9yZy0xIiwgInVzZXItMSIsICJhbGljZSIpLmlkID09IG1hcHBpbmcuaWQKICAgICAgICAgICAgYXNzZXJ0IHJlcG8uZGVsZXRlX2J5X2lzc3VlcigiaXNzdWVyLWMiKSA9PSAxCgoKQHB5dGVzdC5maXh0dXJlCmRlZiBhZG1pbl9jbGllbnRfd2l0aF91c2VyKGFkbWluX2NsaWVudCk6CiAgICAiIiJhZG1pbl9jbGllbnQgd2hvc2UgZy51c2VyIGlzIGFuIG9iamVjdCwgYXMgaW4gcHJvZHVjdGlvbiBhdXRoLiIiIgogICAgdXNlciA9IHsiaWQiOiAxLCAidXNlcm5hbWUiOiAiYWRtaW4iLCAicm9sZSI6ICJwbGF0Zm9ybV9hZG1pbiIsICJ0ZW5hbnRfaWQiOiBOb25lfQogICAgd2l0aCBwYXRjaCgiYXBwLmF1dGguZGVjb3JhdG9ycy5fbG9hZF91c2VyX2Zyb21fdG9rZW4iLCByZXR1cm5fdmFsdWU9dXNlcik6CiAgICAgICAgeWllbGQgYWRtaW5fY2xpZW50CgoKY2xhc3MgVGVzdEFkbWluQVBJOgogICAgZGVmIHRlc3RfY3JlYXRlX3JlcXVpcmVzX3BsYXRmb3JtX2FkbWluKHNlbGYsIGNsaWVudCk6CiAgICAgICAgcmVzcG9uc2UgPSBjbGllbnQucG9zdCgKICAgICAgICAgICAgIi9hcGkvYWRtaW4vZXh0ZXJuYWwtaXNzdWVycyIsCiAgICAgICAgICAgIGpzb249ewogICAgICAgICAgICAgICAgImlzc3Vlcl9pZCI6ICJpc3N1ZXItZCIsCiAgICAgICAgICAgICAgICAiYXVkaWVuY2UiOiAib3BlbmFjZSIsCiAgICAgICAgICAgICAgICAic2VjcmV0IjogU0VDUkVULAogICAgICAgICAgICB9LAogICAgICAgICkKICAgICAgICBhc3NlcnQgcmVzcG9uc2Uuc3RhdHVzX2NvZGUgaW4gKDQwMSwgNDAzKQoKICAgIGRlZiB0ZXN0X2NyZWF0ZV9lbmNyeXB0c19hbmRfbmV2ZXJfcmV0dXJuc19zZWNyZXQoc2VsZiwgYWRtaW5fY2xpZW50X3dpdGhfdXNlcik6CiAgICAgICAgcmVzcG9uc2UgPSBhZG1pbl9jbGllbnRfd2l0aF91c2VyLnBvc3QoCiAgICAgICAgICAgICIvYXBpL2FkbWluL2V4dGVybmFsLWlzc3VlcnMiLAogICAgICAgICAgICBqc29uPXsKICAgICAgICAgICAgICAgICJpc3N1ZXJfaWQiOiAiaXNzdWVyLWUiLAogICAgICAgICAgICAgICAgImF1ZGllbmNlIjogIm9wZW5hY2UiLAogICAgICAgICAgICAgICAgInNlY3JldCI6IFNFQ1JFVCwKICAgICAgICAgICAgICAgICJhbGxvd2VkX21vZGVscyI6IFsiZ3B0LTQiXSwKICAgICAgICAgICAgfSwKICAgICAgICApCiAgICAgICAgYXNzZXJ0IHJlc3BvbnNlLnN0YXR1c19jb2RlID09IDIwMSwgcmVzcG9uc2UuZ2V0X2RhdGEoYXNfdGV4dD1UcnVlKQogICAgICAgIGJvZHkgPSByZXNwb25zZS5nZXRfanNvbigpCiAgICAgICAgYXNzZXJ0IGJvZHlbInN1Y2Nlc3MiXSBpcyBUcnVlCiAgICAgICAgYXNzZXJ0IFNFQ1JFVCBub3QgaW4ganNvbi5kdW1wcyhib2R5KQoKICAgICAgICBmcm9tIGFwcC5yZXBvc2l0b3JpZXMuZXh0ZXJuYWxfaXNzdWVyX3JlcG8gaW1wb3J0IEV4dGVybmFsSXNzdWVyUmVwb3NpdG9yeQoKICAgICAgICB3aXRoIGFkbWluX2NsaWVudF93aXRoX3VzZXIuYXBwbGljYXRpb24uYXBwX2NvbnRleHQoKToKICAgICAgICAgICAgc3RvcmVkID0gRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5KCkuZ2V0X2J5X2lzc3Vlcl9pZCgiaXNzdWVyLWUiKQogICAgICAgICAgICBhc3NlcnQgc3RvcmVkLnNlY3JldF9oYXNoLnN0YXJ0c3dpdGgoImVuYzp2MToiKQogICAgICAgICAgICBhc3NlcnQgU0VDUkVUIG5vdCBpbiBzdG9yZWQuc2VjcmV0X2hhc2gKCiAgICBkZWYgdGVzdF9tYXBwaW5nX3JlamVjdHNfbm9ucG9zaXRpdmVfaWRzKHNlbGYsIGFkbWluX2NsaWVudF93aXRoX3VzZXIpOgogICAgICAgIHJlc3BvbnNlID0gYWRtaW5fY2xpZW50X3dpdGhfdXNlci5wb3N0KAogICAgICAgICAgICAiL2FwaS9hZG1pbi9leHRlcm5hbC1pZGVudGl0eS1tYXBwaW5ncyIsCiAgICAgICAgICAgIGpzb249ewogICAgICAgICAgICAgICAgImlzc3Vlcl9pZCI6ICJpc3N1ZXItZiIsCiAgICAgICAgICAgICAgICAiZXh0ZXJuYWxfb3JnIjogIm9yZyIsCiAgICAgICAgICAgICAgICAiZXh0ZXJuYWxfdXNlciI6ICJ1c2VyIiwKICAgICAgICAgICAgICAgICJleHRlcm5hbF9sb2dpbiI6ICJsb2dpbiIsCiAgICAgICAgICAgICAgICAidGVuYW50X2lkIjogMCwKICAgICAgICAgICAgICAgICJ1c2VyX2lkIjogMCwKICAgICAgICAgICAgfSwKICAgICAgICApCiAgICAgICAgYXNzZXJ0IHJlc3BvbnNlLnN0YXR1c19jb2RlID09IDQwMAoKICAgIGRlZiB0ZXN0X21vZGVsc19jYW5fYmVfY2xlYXJlZChzZWxmLCBhZG1pbl9jbGllbnRfd2l0aF91c2VyKToKICAgICAgICBjcmVhdGVkID0gYWRtaW5fY2xpZW50X3dpdGhfdXNlci5wb3N0KAogICAgICAgICAgICAiL2FwaS9hZG1pbi9leHRlcm5hbC1pc3N1ZXJzIiwKICAgICAgICAgICAganNvbj17CiAgICAgICAgICAgICAgICAiaXNzdWVyX2lkIjogImlzc3Vlci1nIiwKICAgICAgICAgICAgICAgICJhdWRpZW5jZSI6ICJvcGVuYWNlIiwKICAgICAgICAgICAgICAgICJzZWNyZXQiOiBTRUNSRVQsCiAgICAgICAgICAgICAgICAiYWxsb3dlZF9tb2RlbHMiOiBbImdwdC00Il0sCiAgICAgICAgICAgIH0sCiAgICAgICAgKQogICAgICAgIGFzc2VydCBjcmVhdGVkLnN0YXR1c19jb2RlID09IDIwMQogICAgICAgIHBrID0gY3JlYXRlZC5nZXRfanNvbigpWyJpc3N1ZXIiXVsiaWQiXQogICAgICAgIHJlc3BvbnNlID0gYWRtaW5fY2xpZW50X3dpdGhfdXNlci5wdXQoCiAgICAgICAgICAgIGYiL2FwaS9hZG1pbi9leHRlcm5hbC1pc3N1ZXJzL3twa30vbW9kZWxzIiwganNvbj17ImFsbG93ZWRfbW9kZWxzIjogW119CiAgICAgICAgKQogICAgICAgIGFzc2VydCByZXNwb25zZS5zdGF0dXNfY29kZSA9PSAyMDAsIHJlc3BvbnNlLmdldF9kYXRhKGFzX3RleHQ9VHJ1ZSkKICAgICAgICBhc3NlcnQgcmVzcG9uc2UuZ2V0X2pzb24oKVsiaXNzdWVyIl1bImFsbG93ZWRfbW9kZWxzIl0gPT0gW10KCgpjbGFzcyBUZXN0UG9saWN5TG9hZGluZzoKICAgIGRlZiB0ZXN0X2RiX2ZpcnN0X3RoZW5fZmlsZV9mYWxsYmFjayhzZWxmLCBhcHAsIHRtcF9wYXRoKToKICAgICAgICBmcm9tIGFwcC5tb2R1bGVzLndvcmtzcGFjZSBpbXBvcnQgZXh0ZXJuYWxfaWRlbnRpdHkgYXMgaWRlbnRpdHkKICAgICAgICBmcm9tIGFwcC5yZXBvc2l0b3JpZXMuZXh0ZXJuYWxfaXNzdWVyX3JlcG8gaW1wb3J0IEV4dGVybmFsSXNzdWVyUmVwb3NpdG9yeQoKICAgICAgICBzZWNyZXRfZmlsZSA9IHRtcF9wYXRoIC8gInNlY3JldCIKICAgICAgICBzZWNyZXRfZmlsZS53cml0ZV90ZXh0KFNFQ1JFVCkKICAgICAgICBzZWNyZXRfZmlsZS5jaG1vZCgwbzYwMCkKICAgICAgICBwb2xpY3lfZmlsZSA9IHRtcF9wYXRoIC8gInBvbGljeS5qc29uIgogICAgICAgIHBvbGljeV9maWxlLndyaXRlX3RleHQoCiAgICAgICAgICAgIGpzb24uZHVtcHMoCiAgICAgICAgICAgICAgICB7CiAgICAgICAgICAgICAgICAgICAgImlzc3VlcnMiOiBbCiAgICAgICAgICAgICAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICJpZCI6ICJmaWxlLWlzc3VlciIsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAic2VjcmV0X2ZpbGUiOiBzdHIoc2VjcmV0X2ZpbGUpLAogICAgICAgICAgICAgICAgICAgICAgICAgICAgImF1ZGllbmNlIjogIm9wZW5hY2UiLAogICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgXSwKICAgICAgICAgICAgICAgICAgICAibWFwcGluZ3MiOiBbXSwKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgKQogICAgICAgICkKICAgICAgICBwb2xpY3lfZmlsZS5jaG1vZCgwbzYwMCkKCiAgICAgICAgd2l0aCAoCiAgICAgICAgICAgIGFwcC5hcHBfY29udGV4dCgpLAogICAgICAgICAgICBwYXRjaC5vYmplY3QoaWRlbnRpdHksICJwcml2YXRlX2ZpbGUiLCByZXR1cm5fdmFsdWU9cG9saWN5X2ZpbGUucmVhZF9ieXRlcygpKSwKICAgICAgICApOgogICAgICAgICAgICAjIE5vIERCIHJvd3M6IGZhbGxzIGJhY2sgdG8gZmlsZSBwb2xpY3kuCiAgICAgICAgICAgIGlzc3VlcnMsIF8sIF8sIF8gPSBpZGVudGl0eS5sb2FkX3BvbGljeV93aXRoX2ZhbGxiYWNrKHN0cihwb2xpY3lfZmlsZSkpCiAgICAgICAgICAgIGFzc2VydCAiZmlsZS1pc3N1ZXIiIGluIGlzc3VlcnMKCiAgICAgICAgICAgICMgREIgcm93IHRha2VzIHByaW9yaXR5IG9uY2UgcHJlc2VudC4KICAgICAgICAgICAgRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5KCkuY3JlYXRlKCJkYi1pc3N1ZXIiLCAib3BlbmFjZSIsICJrIiAqIDQwKQogICAgICAgICAgICBpc3N1ZXJzLCBfLCBfLCBfID0gaWRlbnRpdHkubG9hZF9wb2xpY3lfd2l0aF9mYWxsYmFjayhzdHIocG9saWN5X2ZpbGUpKQogICAgICAgICAgICBhc3NlcnQgImRiLWlzc3VlciIgaW4gaXNzdWVycwogICAgICAgICAgICBhc3NlcnQgImZpbGUtaXNzdWVyIiBub3QgaW4gaXNzdWVycwo=
+"""Tests for external issuer policy management (Issue #3500).
+
+Covers the security-sensitive pieces introduced by the admin UI/API:
+encrypted at-rest secrets, repository CRUD on the isolated SQLite DB,
+platform-admin-only authorization, and database-first policy loading.
+"""
+
+import json
+import os
+from unittest.mock import patch
+
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.issue(3500)]
+
+SECRET = "s" * 48
+
+
+@pytest.fixture
+def crypto():
+    from app.utils.external_issuer_crypto import (
+        decrypt_issuer_secret,
+        encrypt_issuer_secret,
+    )
+
+    with patch("app.utils.external_issuer_crypto._encryptor", None):
+        yield encrypt_issuer_secret, decrypt_issuer_secret
+
+
+class TestSecretEncryption:
+    def test_round_trip(self, crypto):
+        encrypt, decrypt = crypto
+        stored = encrypt(SECRET)
+        assert stored.startswith("enc:v1:")
+        assert SECRET not in stored
+        assert decrypt(stored) == SECRET
+
+    def test_legacy_plaintext_still_readable(self, crypto):
+        _, decrypt = crypto
+        assert decrypt(SECRET) == SECRET
+
+    def test_corrupted_ciphertext_fails_closed(self, crypto):
+        _, decrypt = crypto
+        assert decrypt("enc:v1:not-a-valid-fernet-token") == ""
+
+    def test_create_encrypts_secret(self, crypto, app):
+        encrypt, decrypt = crypto
+        from app.repositories.external_issuer_repo import ExternalIssuerRepository
+
+        with app.app_context():
+            issuer = ExternalIssuerRepository().create(
+                issuer_id="issuer-a",
+                audience="openace",
+                secret_hash=encrypt(SECRET),
+            )
+            assert issuer.secret_hash.startswith("enc:v1:")
+            assert SECRET not in issuer.secret_hash
+            assert decrypt(issuer.secret_hash) == SECRET
+
+
+class TestRepository:
+    def test_crud_and_rowcount(self, app):
+        from app.repositories.external_issuer_repo import ExternalIssuerRepository
+
+        with app.app_context():
+            repo = ExternalIssuerRepository()
+            created = repo.create("issuer-b", "openace", "k" * 40, allowed_models=["gpt-4"])
+            assert created.id > 0
+            assert repo.get_by_issuer_id("issuer-b").id == created.id
+            assert repo.get_by_id(created.id).issuer_id == "issuer-b"
+
+            updated = repo.update_allowed_models(created.id, ["gpt-4", "claude-3"])
+            assert json.loads(updated.allowed_models) == ["gpt-4", "claude-3"]
+
+            enabled = repo.list_all(enabled_only=True)
+            assert any(i.id == created.id for i in enabled)
+
+            assert repo.delete(created.id) is True
+            assert repo.delete(created.id) is False
+            assert repo.get_by_id(created.id) is None
+
+    def test_mapping_crud_and_positive_ids(self, app):
+        from app.repositories.external_issuer_repo import (
+            ExternalIdentityMappingRepository,
+            ExternalIssuerRepository,
+        )
+
+        with app.app_context():
+            issuer = ExternalIssuerRepository().create("issuer-c", "openace", "k" * 40)
+            repo = ExternalIdentityMappingRepository()
+            mapping = repo.create(
+                issuer_id=issuer.issuer_id,
+                external_org="org-1",
+                external_user="user-1",
+                external_login="alice",
+                tenant_id=3,
+                user_id=9,
+            )
+            assert repo.get_by_id(mapping.id).user_id == 9
+            assert len(repo.list_by_issuer("issuer-c")) == 1
+            assert repo.get_by_identity("issuer-c", "org-1", "user-1", "alice").id == mapping.id
+            assert repo.delete_by_issuer("issuer-c") == 1
+
+
+@pytest.fixture
+def admin_client_with_user(admin_client):
+    """admin_client whose g.user is an object, as in production auth."""
+    user = {"id": 1, "username": "admin", "role": "platform_admin", "tenant_id": None}
+    with patch("app.auth.decorators._load_user_from_token", return_value=user):
+        yield admin_client
+
+
+class TestAdminAPI:
+    def test_create_requires_platform_admin(self, client):
+        response = client.post(
+            "/api/admin/external-issuers",
+            json={
+                "issuer_id": "issuer-d",
+                "audience": "openace",
+                "secret": SECRET,
+            },
+        )
+        assert response.status_code in (401, 403)
+
+    def test_create_encrypts_and_never_returns_secret(self, admin_client_with_user):
+        response = admin_client_with_user.post(
+            "/api/admin/external-issuers",
+            json={
+                "issuer_id": "issuer-e",
+                "audience": "openace",
+                "secret": SECRET,
+                "allowed_models": ["gpt-4"],
+            },
+        )
+        assert response.status_code == 201, response.get_data(as_text=True)
+        body = response.get_json()
+        assert body["success"] is True
+        assert SECRET not in json.dumps(body)
+
+        from app.repositories.external_issuer_repo import ExternalIssuerRepository
+
+        with admin_client_with_user.application.app_context():
+            stored = ExternalIssuerRepository().get_by_issuer_id("issuer-e")
+            assert stored.secret_hash.startswith("enc:v1:")
+            assert SECRET not in stored.secret_hash
+
+    def test_mapping_rejects_nonpositive_ids(self, admin_client_with_user):
+        response = admin_client_with_user.post(
+            "/api/admin/external-identity-mappings",
+            json={
+                "issuer_id": "issuer-f",
+                "external_org": "org",
+                "external_user": "user",
+                "external_login": "login",
+                "tenant_id": 0,
+                "user_id": 0,
+            },
+        )
+        assert response.status_code == 400
+
+    def test_models_can_be_cleared(self, admin_client_with_user):
+        created = admin_client_with_user.post(
+            "/api/admin/external-issuers",
+            json={
+                "issuer_id": "issuer-g",
+                "audience": "openace",
+                "secret": SECRET,
+                "allowed_models": ["gpt-4"],
+            },
+        )
+        assert created.status_code == 201
+        pk = created.get_json()["issuer"]["id"]
+        response = admin_client_with_user.put(
+            f"/api/admin/external-issuers/{pk}/models", json={"allowed_models": []}
+        )
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert response.get_json()["issuer"]["allowed_models"] == []
+
+
+class TestPolicyLoading:
+    def test_db_first_then_file_fallback(self, app, tmp_path):
+        from app.modules.workspace import external_identity as identity
+        from app.repositories.external_issuer_repo import ExternalIssuerRepository
+
+        secret_file = tmp_path / "secret"
+        secret_file.write_text(SECRET)
+        secret_file.chmod(0o600)
+        policy_file = tmp_path / "policy.json"
+        policy_file.write_text(
+            json.dumps(
+                {
+                    "issuers": [
+                        {
+                            "id": "file-issuer",
+                            "secret_file": str(secret_file),
+                            "audience": "openace",
+                        }
+                    ],
+                    "mappings": [],
+                }
+            )
+        )
+        policy_file.chmod(0o600)
+
+        with (
+            app.app_context(),
+            patch.object(identity, "private_file", return_value=policy_file.read_bytes()),
+        ):
+            # No DB rows: falls back to file policy.
+            issuers, _, _, _ = identity.load_policy_with_fallback(str(policy_file))
+            assert "file-issuer" in issuers
+
+            # DB row takes priority once present.
+            ExternalIssuerRepository().create("db-issuer", "openace", "k" * 40)
+            issuers, _, _, _ = identity.load_policy_with_fallback(str(policy_file))
+            assert "db-issuer" in issuers
+            assert "file-issuer" not in issuers

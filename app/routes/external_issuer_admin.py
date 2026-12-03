@@ -1,1 +1,611 @@
-IiIiRXh0ZXJuYWwgaXNzdWVyIG1hbmFnZW1lbnQgQVBJIHJvdXRlcy4KCklzc3VlICMzNTAwOiBQcm92aWRlIGV4dGVybmFsIGlzc3VlciBwb2xpY3kgbWFuYWdlbWVudCBVSS9BUEkuCgpUaGVzZSBlbmRwb2ludHMgYWxsb3cgYWRtaW5pc3RyYXRvcnMgdG8gbWFuYWdlIGV4dGVybmFsIGlkZW50aXR5IGlzc3VlcnMKYW5kIHRoZWlyIGFsbG93ZWRfbW9kZWxzIGNvbmZpZ3VyYXRpb24gdGhyb3VnaCBhIHdlYiBpbnRlcmZhY2UuCiIiIgoKaW1wb3J0IGpzb24KaW1wb3J0IGxvZ2dpbmcKCmZyb20gZmxhc2sgaW1wb3J0IEJsdWVwcmludCwgZywganNvbmlmeSwgcmVxdWVzdAoKZnJvbSBhcHAuYXV0aC5kZWNvcmF0b3JzIGltcG9ydCBwbGF0Zm9ybV9hZG1pbl9yZXF1aXJlZApmcm9tIGFwcC5tb2R1bGVzLmdvdmVybmFuY2UuYXVkaXRfbG9nZ2VyIGltcG9ydCBBdWRpdEFjdGlvbiwgQXVkaXRMb2dnZXIKZnJvbSBhcHAudXRpbHMuZXh0ZXJuYWxfaXNzdWVyX2NyeXB0byBpbXBvcnQgZW5jcnlwdF9pc3N1ZXJfc2VjcmV0CmZyb20gYXBwLnJlcG9zaXRvcmllcy5leHRlcm5hbF9pc3N1ZXJfcmVwbyBpbXBvcnQgKAogICAgRXh0ZXJuYWxJZGVudGl0eU1hcHBpbmdSZXBvc2l0b3J5LAogICAgRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5LAopCgpsb2dnZXIgPSBsb2dnaW5nLmdldExvZ2dlcihfX25hbWVfXykKCmV4dGVybmFsX2lzc3Vlcl9hZG1pbl9icCA9IEJsdWVwcmludCgiZXh0ZXJuYWxfaXNzdWVyX2FkbWluIiwgX19uYW1lX18pCgojIFZhbGlkIGlkZW50aWZpZXIgcGF0dGVybiAoc2FtZSBhcyBleHRlcm5hbF9pZGVudGl0eS5weSkKSURFTlRJRklFUl9QQVRURVJOID0gciJbQS1aYS16MC05XVtBLVphLXowLTlfLV17MCw3OX0iCgoKZGVmIF92YWxpZGF0ZV9pZGVudGlmaWVyKHZhbHVlOiBzdHIpIC0+IGJvb2w6CiAgICAiIiJWYWxpZGF0ZSBpZGVudGlmaWVyIGZvcm1hdC4iIiIKICAgIGltcG9ydCByZQoKICAgIHJldHVybiBib29sKHJlLmZ1bGxtYXRjaChJREVOVElGSUVSX1BBVFRFUk4sIHZhbHVlKSkKCgpkZWYgX3ZhbGlkYXRlX21vZGVscyhtb2RlbHM6IGxpc3QpIC0+IHR1cGxlW2Jvb2wsIHN0ciB8IE5vbmVdOgogICAgIiIiVmFsaWRhdGUgYWxsb3dlZF9tb2RlbHMgbGlzdC4iIiIKICAgIGlmIG5vdCBpc2luc3RhbmNlKG1vZGVscywgbGlzdCk6CiAgICAgICAgcmV0dXJuIEZhbHNlLCAiYWxsb3dlZF9tb2RlbHMgbXVzdCBiZSBhIGxpc3QiCiAgICAjIEFuIGVtcHR5IGxpc3QgaXMgdmFsaWQgYW5kIG1lYW5zICJubyBtb2RlbHMgYWxsb3dlZCIgKGZhaWwgY2xvc2VkKS4KICAgIGZvciBtIGluIG1vZGVsczoKICAgICAgICBpZiBub3QgaXNpbnN0YW5jZShtLCBzdHIpOgogICAgICAgICAgICByZXR1cm4gRmFsc2UsICJlYWNoIG1vZGVsIG11c3QgYmUgYSBzdHJpbmciCiAgICAgICAgaWYgbm90IDEgPD0gbGVuKG0pIDw9IDE5MToKICAgICAgICAgICAgcmV0dXJuIEZhbHNlLCAiZWFjaCBtb2RlbCBuYW1lIG11c3QgYmUgMS0xOTEgY2hhcmFjdGVycyIKICAgIHJldHVybiBUcnVlLCBOb25lCgoKZGVmIF92YWxpZGF0ZV9wcm92aWRlcnMocHJvdmlkZXJzOiBsaXN0KSAtPiB0dXBsZVtib29sLCBzdHIgfCBOb25lXToKICAgICIiIlZhbGlkYXRlIGFsbG93ZWRfcHJvdmlkZXJzIGxpc3QuIiIiCiAgICBpZiBub3QgaXNpbnN0YW5jZShwcm92aWRlcnMsIGxpc3QpOgogICAgICAgIHJldHVybiBGYWxzZSwgImFsbG93ZWRfcHJvdmlkZXJzIG11c3QgYmUgYSBsaXN0IgogICAgaWYgbm90IHByb3ZpZGVyczoKICAgICAgICByZXR1cm4gRmFsc2UsICJhbGxvd2VkX3Byb3ZpZGVycyBjYW5ub3QgYmUgZW1wdHkiCiAgICBmb3IgcCBpbiBwcm92aWRlcnM6CiAgICAgICAgaWYgbm90IGlzaW5zdGFuY2UocCwgc3RyKToKICAgICAgICAgICAgcmV0dXJuIEZhbHNlLCAiZWFjaCBwcm92aWRlciBtdXN0IGJlIGEgc3RyaW5nIgogICAgICAgIGlmIG5vdCBfdmFsaWRhdGVfaWRlbnRpZmllcihwKToKICAgICAgICAgICAgcmV0dXJuIEZhbHNlLCBmImludmFsaWQgcHJvdmlkZXIgaWRlbnRpZmllcjoge3B9IgogICAgcmV0dXJuIFRydWUsIE5vbmUKCgojIOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkAojIElzc3VlciBDUlVECiMg4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQCgoKQGV4dGVybmFsX2lzc3Vlcl9hZG1pbl9icC5yb3V0ZSgiL2FkbWluL2V4dGVybmFsLWlzc3VlcnMiLCBtZXRob2RzPVsiR0VUIl0pCkBwbGF0Zm9ybV9hZG1pbl9yZXF1aXJlZApkZWYgbGlzdF9pc3N1ZXJzKCk6CiAgICAiIiJMaXN0IGFsbCBleHRlcm5hbCBpZGVudGl0eSBpc3N1ZXJzLgoKICAgIFJlcXVpcmVzIGFkbWluIHJvbGUuIFJldHVybnMgaXNzdWVyIGxpc3Qgd2l0aCBzdW1tYXJ5IGluZm8uCiAgICAiIiIKICAgIHJlcG8gPSBFeHRlcm5hbElzc3VlclJlcG9zaXRvcnkoKQogICAgaXNzdWVycyA9IHJlcG8ubGlzdF9hbGwoKQoKICAgIHJldHVybiBqc29uaWZ5KAogICAgICAgIHsKICAgICAgICAgICAgInN1Y2Nlc3MiOiBUcnVlLAogICAgICAgICAgICAiaXNzdWVycyI6IFsKICAgICAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgICAgICAiaWQiOiBpLmlkLAogICAgICAgICAgICAgICAgICAgICJpc3N1ZXJfaWQiOiBpLmlzc3Vlcl9pZCwKICAgICAgICAgICAgICAgICAgICAiYXVkaWVuY2UiOiBpLmF1ZGllbmNlLAogICAgICAgICAgICAgICAgICAgICJhbGxvd2VkX3Byb3ZpZGVycyI6ICgKICAgICAgICAgICAgICAgICAgICAgICAganNvbi5sb2FkcyhpLmFsbG93ZWRfcHJvdmlkZXJzKSBpZiBpLmFsbG93ZWRfcHJvdmlkZXJzIGVsc2UgW10KICAgICAgICAgICAgICAgICAgICApLAogICAgICAgICAgICAgICAgICAgICJhbGxvd2VkX21vZGVscyI6IGpzb24ubG9hZHMoaS5hbGxvd2VkX21vZGVscykgaWYgaS5hbGxvd2VkX21vZGVscyBlbHNlIFtdLAogICAgICAgICAgICAgICAgICAgICJtYXhfdHRsX3NlY29uZHMiOiBpLm1heF90dGxfc2Vjb25kcywKICAgICAgICAgICAgICAgICAgICAiZW5hYmxlZCI6IGkuZW5hYmxlZCwKICAgICAgICAgICAgICAgICAgICAiY3JlYXRlZF9hdCI6IGkuY3JlYXRlZF9hdC5pc29mb3JtYXQoKSBpZiBpLmNyZWF0ZWRfYXQgZWxzZSBOb25lLAogICAgICAgICAgICAgICAgICAgICJ1cGRhdGVkX2F0IjogaS51cGRhdGVkX2F0Lmlzb2Zvcm1hdCgpIGlmIGkudXBkYXRlZF9hdCBlbHNlIE5vbmUsCiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBmb3IgaSBpbiBpc3N1ZXJzCiAgICAgICAgICAgIF0sCiAgICAgICAgfQogICAgKQoKCkBleHRlcm5hbF9pc3N1ZXJfYWRtaW5fYnAucm91dGUoIi9hZG1pbi9leHRlcm5hbC1pc3N1ZXJzLzxpbnQ6aXNzdWVyX3BrPiIsIG1ldGhvZHM9WyJHRVQiXSkKQHBsYXRmb3JtX2FkbWluX3JlcXVpcmVkCmRlZiBnZXRfaXNzdWVyKGlzc3Vlcl9wazogaW50KToKICAgICIiIkdldCBhIHNpbmdsZSBleHRlcm5hbCBpZGVudGl0eSBpc3N1ZXIgYnkgcHJpbWFyeSBrZXkuIiIiCiAgICByZXBvID0gRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5KCkKICAgIGlzc3VlciA9IHJlcG8uZ2V0X2J5X2lkKGlzc3Vlcl9waykKCiAgICBpZiBub3QgaXNzdWVyOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiAiSXNzdWVyIG5vdCBmb3VuZCJ9KSwgNDA0CgogICAgIyBMb2FkIG1hcHBpbmdzIGZvciB0aGlzIGlzc3VlcgogICAgbWFwcGluZ19yZXBvID0gRXh0ZXJuYWxJZGVudGl0eU1hcHBpbmdSZXBvc2l0b3J5KCkKICAgIG1hcHBpbmdzID0gbWFwcGluZ19yZXBvLmxpc3RfYnlfaXNzdWVyKGlzc3Vlci5pc3N1ZXJfaWQpCgogICAgcmV0dXJuIGpzb25pZnkoCiAgICAgICAgewogICAgICAgICAgICAic3VjY2VzcyI6IFRydWUsCiAgICAgICAgICAgICJpc3N1ZXIiOiB7CiAgICAgICAgICAgICAgICAiaWQiOiBpc3N1ZXIuaWQsCiAgICAgICAgICAgICAgICAiaXNzdWVyX2lkIjogaXNzdWVyLmlzc3Vlcl9pZCwKICAgICAgICAgICAgICAgICJhdWRpZW5jZSI6IGlzc3Vlci5hdWRpZW5jZSwKICAgICAgICAgICAgICAgICJhbGxvd2VkX3Byb3ZpZGVycyI6ICgKICAgICAgICAgICAgICAgICAgICBqc29uLmxvYWRzKGlzc3Vlci5hbGxvd2VkX3Byb3ZpZGVycykgaWYgaXNzdWVyLmFsbG93ZWRfcHJvdmlkZXJzIGVsc2UgW10KICAgICAgICAgICAgICAgICksCiAgICAgICAgICAgICAgICAiYWxsb3dlZF9tb2RlbHMiOiAoCiAgICAgICAgICAgICAgICAgICAganNvbi5sb2Fkcyhpc3N1ZXIuYWxsb3dlZF9tb2RlbHMpIGlmIGlzc3Vlci5hbGxvd2VkX21vZGVscyBlbHNlIFtdCiAgICAgICAgICAgICAgICApLAogICAgICAgICAgICAgICAgIm1heF90dGxfc2Vjb25kcyI6IGlzc3Vlci5tYXhfdHRsX3NlY29uZHMsCiAgICAgICAgICAgICAgICAiZW5hYmxlZCI6IGlzc3Vlci5lbmFibGVkLAogICAgICAgICAgICAgICAgImNyZWF0ZWRfYXQiOiBpc3N1ZXIuY3JlYXRlZF9hdC5pc29mb3JtYXQoKSBpZiBpc3N1ZXIuY3JlYXRlZF9hdCBlbHNlIE5vbmUsCiAgICAgICAgICAgICAgICAidXBkYXRlZF9hdCI6IGlzc3Vlci51cGRhdGVkX2F0Lmlzb2Zvcm1hdCgpIGlmIGlzc3Vlci51cGRhdGVkX2F0IGVsc2UgTm9uZSwKICAgICAgICAgICAgICAgICJtYXBwaW5ncyI6IFsKICAgICAgICAgICAgICAgICAgICB7CiAgICAgICAgICAgICAgICAgICAgICAgICJpZCI6IG0uaWQsCiAgICAgICAgICAgICAgICAgICAgICAgICJleHRlcm5hbF9vcmciOiBtLmV4dGVybmFsX29yZywKICAgICAgICAgICAgICAgICAgICAgICAgImV4dGVybmFsX3VzZXIiOiBtLmV4dGVybmFsX3VzZXIsCiAgICAgICAgICAgICAgICAgICAgICAgICJleHRlcm5hbF9sb2dpbiI6IG0uZXh0ZXJuYWxfbG9naW4sCiAgICAgICAgICAgICAgICAgICAgICAgICJ0ZW5hbnRfaWQiOiBtLnRlbmFudF9pZCwKICAgICAgICAgICAgICAgICAgICAgICAgInVzZXJfaWQiOiBtLnVzZXJfaWQsCiAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgICAgIGZvciBtIGluIG1hcHBpbmdzCiAgICAgICAgICAgICAgICBdLAogICAgICAgICAgICB9LAogICAgICAgIH0KICAgICkKCgpAZXh0ZXJuYWxfaXNzdWVyX2FkbWluX2JwLnJvdXRlKCIvYWRtaW4vZXh0ZXJuYWwtaXNzdWVycyIsIG1ldGhvZHM9WyJQT1NUIl0pCkBwbGF0Zm9ybV9hZG1pbl9yZXF1aXJlZApkZWYgY3JlYXRlX2lzc3VlcigpOgogICAgIiIiQ3JlYXRlIGEgbmV3IGV4dGVybmFsIGlkZW50aXR5IGlzc3Vlci4KCiAgICBSZXF1ZXN0IGJvZHk6CiAgICAtIGlzc3Vlcl9pZDogVW5pcXVlIGlkZW50aWZpZXIgKHJlcXVpcmVkKQogICAgLSBhdWRpZW5jZTogRGVwbG95bWVudCBhdWRpZW5jZSAocmVxdWlyZWQpCiAgICAtIHNlY3JldDogSE1BQyBzZWNyZXQga2V5IChyZXF1aXJlZCwgbWluIDMyIGNoYXJzKQogICAgLSBhbGxvd2VkX3Byb3ZpZGVyczogTGlzdCBvZiBwcm92aWRlciBpZGVudGlmaWVycyAob3B0aW9uYWwpCiAgICAtIGFsbG93ZWRfbW9kZWxzOiBMaXN0IG9mIG1vZGVsIG5hbWVzIChvcHRpb25hbCkKICAgIC0gbWF4X3R0bF9zZWNvbmRzOiBUb2tlbiBUVEwgY2VpbGluZyAob3B0aW9uYWwsIGRlZmF1bHQgOTAwKQogICAgLSBlbmFibGVkOiBFbmFibGUgc3RhdHVzIChvcHRpb25hbCwgZGVmYXVsdCB0cnVlKQogICAgIiIiCiAgICBkYXRhID0gcmVxdWVzdC5nZXRfanNvbigpIG9yIHt9CgogICAgaXNzdWVyX2lkID0gZGF0YS5nZXQoImlzc3Vlcl9pZCIpCiAgICBhdWRpZW5jZSA9IGRhdGEuZ2V0KCJhdWRpZW5jZSIpCiAgICBzZWNyZXQgPSBkYXRhLmdldCgic2VjcmV0IikKICAgIGFsbG93ZWRfcHJvdmlkZXJzID0gZGF0YS5nZXQoImFsbG93ZWRfcHJvdmlkZXJzIikKICAgIGFsbG93ZWRfbW9kZWxzID0gZGF0YS5nZXQoImFsbG93ZWRfbW9kZWxzIikKICAgIG1heF90dGxfc2Vjb25kcyA9IGRhdGEuZ2V0KCJtYXhfdHRsX3NlY29uZHMiLCA5MDApCiAgICBlbmFibGVkID0gZGF0YS5nZXQoImVuYWJsZWQiLCBUcnVlKQoKICAgICMgVmFsaWRhdGlvbgogICAgaWYgbm90IGlzc3Vlcl9pZCBvciBub3QgYXVkaWVuY2Ugb3Igbm90IHNlY3JldDoKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogImlzc3Vlcl9pZCwgYXVkaWVuY2UsIGFuZCBzZWNyZXQgYXJlIHJlcXVpcmVkIn0pLCA0MDAKCiAgICBpZiBub3QgX3ZhbGlkYXRlX2lkZW50aWZpZXIoaXNzdWVyX2lkKToKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogIkludmFsaWQgaXNzdWVyX2lkIGZvcm1hdCJ9KSwgNDAwCgogICAgaWYgbm90IF92YWxpZGF0ZV9pZGVudGlmaWVyKGF1ZGllbmNlKToKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogIkludmFsaWQgYXVkaWVuY2UgZm9ybWF0In0pLCA0MDAKCiAgICBpZiBsZW4oc2VjcmV0KSA8IDMyOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiAiU2VjcmV0IG11c3QgYmUgYXQgbGVhc3QgMzIgY2hhcmFjdGVycyJ9KSwgNDAwCgogICAgaWYgbm90IGlzaW5zdGFuY2UobWF4X3R0bF9zZWNvbmRzLCBpbnQpIG9yIG5vdCAxIDw9IG1heF90dGxfc2Vjb25kcyA8PSAzNjAwOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiAibWF4X3R0bF9zZWNvbmRzIG11c3QgYmUgYmV0d2VlbiAxIGFuZCAzNjAwIn0pLCA0MDAKCiAgICBpZiBhbGxvd2VkX3Byb3ZpZGVycyBpcyBub3QgTm9uZToKICAgICAgICB2YWxpZCwgZXJyID0gX3ZhbGlkYXRlX3Byb3ZpZGVycyhhbGxvd2VkX3Byb3ZpZGVycykKICAgICAgICBpZiBub3QgdmFsaWQ6CiAgICAgICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiBlcnJ9KSwgNDAwCgogICAgaWYgYWxsb3dlZF9tb2RlbHMgaXMgbm90IE5vbmU6CiAgICAgICAgdmFsaWQsIGVyciA9IF92YWxpZGF0ZV9tb2RlbHMoYWxsb3dlZF9tb2RlbHMpCiAgICAgICAgaWYgbm90IHZhbGlkOgogICAgICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogZXJyfSksIDQwMAoKICAgICMgQ2hlY2sgZm9yIGR1cGxpY2F0ZQogICAgcmVwbyA9IEV4dGVybmFsSXNzdWVyUmVwb3NpdG9yeSgpCiAgICBleGlzdGluZyA9IHJlcG8uZ2V0X2J5X2lzc3Vlcl9pZChpc3N1ZXJfaWQpCiAgICBpZiBleGlzdGluZzoKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogZiJJc3N1ZXIgJ3tpc3N1ZXJfaWR9JyBhbHJlYWR5IGV4aXN0cyJ9KSwgNDAwCgogICAgIyBDcmVhdGUgaXNzdWVyCiAgICBpc3N1ZXIgPSByZXBvLmNyZWF0ZSgKICAgICAgICBpc3N1ZXJfaWQ9aXNzdWVyX2lkLAogICAgICAgIGF1ZGllbmNlPWF1ZGllbmNlLAogICAgICAgIHNlY3JldF9oYXNoPWVuY3J5cHRfaXNzdWVyX3NlY3JldChzZWNyZXQpLAogICAgICAgIGFsbG93ZWRfcHJvdmlkZXJzPWFsbG93ZWRfcHJvdmlkZXJzLAogICAgICAgIGFsbG93ZWRfbW9kZWxzPWFsbG93ZWRfbW9kZWxzLAogICAgICAgIG1heF90dGxfc2Vjb25kcz1tYXhfdHRsX3NlY29uZHMsCiAgICAgICAgZW5hYmxlZD1lbmFibGVkLAogICAgKQoKICAgICMgQXVkaXQgbG9nCiAgICBBdWRpdExvZ2dlcigpLmxvZ19hY3Rpb24oCiAgICAgICAgYWN0aW9uPUF1ZGl0QWN0aW9uLkVYVEVSTkFMX0lTU1VFUl9DUkVBVEUsCiAgICAgICAgdXNlcl9pZD1nLnVzZXJfaWQsCiAgICAgICAgcmVzb3VyY2VfdHlwZT0iZXh0ZXJuYWxfaXNzdWVyIiwKICAgICAgICByZXNvdXJjZV9pZD1pc3N1ZXIuaWQsCiAgICAgICAgcmVzb3VyY2VfbmFtZT1pc3N1ZXJfaWQsCiAgICAgICAgc2V2ZXJpdHk9Im1lZGl1bSIsCiAgICAgICAgZGV0YWlscz17CiAgICAgICAgICAgICJpc3N1ZXJfaWQiOiBpc3N1ZXJfaWQsCiAgICAgICAgICAgICJhdWRpZW5jZSI6IGF1ZGllbmNlLAogICAgICAgICAgICAibWF4X3R0bF9zZWNvbmRzIjogbWF4X3R0bF9zZWNvbmRzLAogICAgICAgIH0sCiAgICApCgogICAgcmV0dXJuICgKICAgICAgICBqc29uaWZ5KAogICAgICAgICAgICB7CiAgICAgICAgICAgICAgICAic3VjY2VzcyI6IFRydWUsCiAgICAgICAgICAgICAgICAiaXNzdWVyIjogewogICAgICAgICAgICAgICAgICAgICJpZCI6IGlzc3Vlci5pZCwKICAgICAgICAgICAgICAgICAgICAiaXNzdWVyX2lkIjogaXNzdWVyLmlzc3Vlcl9pZCwKICAgICAgICAgICAgICAgICAgICAiYXVkaWVuY2UiOiBpc3N1ZXIuYXVkaWVuY2UsCiAgICAgICAgICAgICAgICAgICAgImFsbG93ZWRfcHJvdmlkZXJzIjogYWxsb3dlZF9wcm92aWRlcnMgb3IgW10sCiAgICAgICAgICAgICAgICAgICAgImFsbG93ZWRfbW9kZWxzIjogYWxsb3dlZF9tb2RlbHMgb3IgW10sCiAgICAgICAgICAgICAgICAgICAgIm1heF90dGxfc2Vjb25kcyI6IGlzc3Vlci5tYXhfdHRsX3NlY29uZHMsCiAgICAgICAgICAgICAgICAgICAgImVuYWJsZWQiOiBpc3N1ZXIuZW5hYmxlZCwKICAgICAgICAgICAgICAgIH0sCiAgICAgICAgICAgIH0KICAgICAgICApLAogICAgICAgIDIwMSwKICAgICkKCgpAZXh0ZXJuYWxfaXNzdWVyX2FkbWluX2JwLnJvdXRlKCIvYWRtaW4vZXh0ZXJuYWwtaXNzdWVycy88aW50Omlzc3Vlcl9waz4iLCBtZXRob2RzPVsiUFVUIl0pCkBwbGF0Zm9ybV9hZG1pbl9yZXF1aXJlZApkZWYgdXBkYXRlX2lzc3Vlcihpc3N1ZXJfcGs6IGludCk6CiAgICAiIiJVcGRhdGUgYW4gZXh0ZXJuYWwgaWRlbnRpdHkgaXNzdWVyLgoKICAgIFJlcXVlc3QgYm9keSBtYXkgY29udGFpbiBhbnkgb2Y6CiAgICAtIGF1ZGllbmNlOiBOZXcgYXVkaWVuY2UKICAgIC0gc2VjcmV0OiBOZXcgc2VjcmV0IChtaW4gMzIgY2hhcnMpCiAgICAtIGFsbG93ZWRfcHJvdmlkZXJzOiBOZXcgcHJvdmlkZXIgbGlzdAogICAgLSBhbGxvd2VkX21vZGVsczogTmV3IG1vZGVsIGxpc3QKICAgIC0gbWF4X3R0bF9zZWNvbmRzOiBOZXcgVFRMIGNlaWxpbmcKICAgIC0gZW5hYmxlZDogTmV3IGVuYWJsZWQgc3RhdHVzCiAgICAiIiIKICAgIHJlcG8gPSBFeHRlcm5hbElzc3VlclJlcG9zaXRvcnkoKQogICAgaXNzdWVyID0gcmVwby5nZXRfYnlfaWQoaXNzdWVyX3BrKQoKICAgIGlmIG5vdCBpc3N1ZXI6CiAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6ICJJc3N1ZXIgbm90IGZvdW5kIn0pLCA0MDQKCiAgICBkYXRhID0gcmVxdWVzdC5nZXRfanNvbigpIG9yIHt9CgogICAgYXVkaWVuY2UgPSBkYXRhLmdldCgiYXVkaWVuY2UiKQogICAgc2VjcmV0ID0gZGF0YS5nZXQoInNlY3JldCIpCiAgICBhbGxvd2VkX3Byb3ZpZGVycyA9IGRhdGEuZ2V0KCJhbGxvd2VkX3Byb3ZpZGVycyIpCiAgICBhbGxvd2VkX21vZGVscyA9IGRhdGEuZ2V0KCJhbGxvd2VkX21vZGVscyIpCiAgICBtYXhfdHRsX3NlY29uZHMgPSBkYXRhLmdldCgibWF4X3R0bF9zZWNvbmRzIikKICAgIGVuYWJsZWQgPSBkYXRhLmdldCgiZW5hYmxlZCIpCgogICAgIyBWYWxpZGF0aW9uCiAgICBpZiBhdWRpZW5jZSBpcyBub3QgTm9uZSBhbmQgbm90IF92YWxpZGF0ZV9pZGVudGlmaWVyKGF1ZGllbmNlKToKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogIkludmFsaWQgYXVkaWVuY2UgZm9ybWF0In0pLCA0MDAKCiAgICBpZiBzZWNyZXQgaXMgbm90IE5vbmUgYW5kIGxlbihzZWNyZXQpIDwgMzI6CiAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6ICJTZWNyZXQgbXVzdCBiZSBhdCBsZWFzdCAzMiBjaGFyYWN0ZXJzIn0pLCA0MDAKCiAgICBpZiBtYXhfdHRsX3NlY29uZHMgaXMgbm90IE5vbmU6CiAgICAgICAgaWYgbm90IGlzaW5zdGFuY2UobWF4X3R0bF9zZWNvbmRzLCBpbnQpIG9yIG5vdCAxIDw9IG1heF90dGxfc2Vjb25kcyA8PSAzNjAwOgogICAgICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogIm1heF90dGxfc2Vjb25kcyBtdXN0IGJlIGJldHdlZW4gMSBhbmQgMzYwMCJ9KSwgNDAwCgogICAgaWYgYWxsb3dlZF9wcm92aWRlcnMgaXMgbm90IE5vbmU6CiAgICAgICAgdmFsaWQsIGVyciA9IF92YWxpZGF0ZV9wcm92aWRlcnMoYWxsb3dlZF9wcm92aWRlcnMpCiAgICAgICAgaWYgbm90IHZhbGlkOgogICAgICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogZXJyfSksIDQwMAoKICAgIGlmIGFsbG93ZWRfbW9kZWxzIGlzIG5vdCBOb25lOgogICAgICAgIHZhbGlkLCBlcnIgPSBfdmFsaWRhdGVfbW9kZWxzKGFsbG93ZWRfbW9kZWxzKQogICAgICAgIGlmIG5vdCB2YWxpZDoKICAgICAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6IGVycn0pLCA0MDAKCiAgICAjIFVwZGF0ZQogICAgdXBkYXRlZCA9IHJlcG8udXBkYXRlKAogICAgICAgIGlkPWlzc3Vlcl9waywKICAgICAgICBhdWRpZW5jZT1hdWRpZW5jZSwKICAgICAgICBzZWNyZXRfaGFzaD1lbmNyeXB0X2lzc3Vlcl9zZWNyZXQoc2VjcmV0KSBpZiBzZWNyZXQgaXMgbm90IE5vbmUgZWxzZSBOb25lLAogICAgICAgIGFsbG93ZWRfcHJvdmlkZXJzPWFsbG93ZWRfcHJvdmlkZXJzLAogICAgICAgIGFsbG93ZWRfbW9kZWxzPWFsbG93ZWRfbW9kZWxzLAogICAgICAgIG1heF90dGxfc2Vjb25kcz1tYXhfdHRsX3NlY29uZHMsCiAgICAgICAgZW5hYmxlZD1lbmFibGVkLAogICAgKQogICAgaWYgdXBkYXRlZCBpcyBOb25lOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiAiSXNzdWVyIG5vdCBmb3VuZCJ9KSwgNDA0CgogICAgIyBBdWRpdCBsb2cKICAgIEF1ZGl0TG9nZ2VyKCkubG9nX2FjdGlvbigKICAgICAgICBhY3Rpb249QXVkaXRBY3Rpb24uRVhURVJOQUxfSVNTVUVSX1VQREFURSwKICAgICAgICB1c2VyX2lkPWcudXNlcl9pZCwKICAgICAgICByZXNvdXJjZV90eXBlPSJleHRlcm5hbF9pc3N1ZXIiLAogICAgICAgIHJlc291cmNlX2lkPWlzc3Vlcl9waywKICAgICAgICByZXNvdXJjZV9uYW1lPWlzc3Vlci5pc3N1ZXJfaWQsCiAgICAgICAgc2V2ZXJpdHk9Im1lZGl1bSIsCiAgICAgICAgZGV0YWlscz17CiAgICAgICAgICAgICJjaGFuZ2VzIjogbGlzdChkYXRhLmtleXMoKSksCiAgICAgICAgfSwKICAgICkKCiAgICByZXR1cm4ganNvbmlmeSgKICAgICAgICB7CiAgICAgICAgICAgICJzdWNjZXNzIjogVHJ1ZSwKICAgICAgICAgICAgImlzc3VlciI6IHsKICAgICAgICAgICAgICAgICJpZCI6IHVwZGF0ZWQuaWQsCiAgICAgICAgICAgICAgICAiaXNzdWVyX2lkIjogdXBkYXRlZC5pc3N1ZXJfaWQsCiAgICAgICAgICAgICAgICAiYXVkaWVuY2UiOiB1cGRhdGVkLmF1ZGllbmNlLAogICAgICAgICAgICAgICAgImFsbG93ZWRfcHJvdmlkZXJzIjogKAogICAgICAgICAgICAgICAgICAgIGpzb24ubG9hZHModXBkYXRlZC5hbGxvd2VkX3Byb3ZpZGVycykgaWYgdXBkYXRlZC5hbGxvd2VkX3Byb3ZpZGVycyBlbHNlIFtdCiAgICAgICAgICAgICAgICApLAogICAgICAgICAgICAgICAgImFsbG93ZWRfbW9kZWxzIjogKAogICAgICAgICAgICAgICAgICAgIGpzb24ubG9hZHModXBkYXRlZC5hbGxvd2VkX21vZGVscykgaWYgdXBkYXRlZC5hbGxvd2VkX21vZGVscyBlbHNlIFtdCiAgICAgICAgICAgICAgICApLAogICAgICAgICAgICAgICAgIm1heF90dGxfc2Vjb25kcyI6IHVwZGF0ZWQubWF4X3R0bF9zZWNvbmRzLAogICAgICAgICAgICAgICAgImVuYWJsZWQiOiB1cGRhdGVkLmVuYWJsZWQsCiAgICAgICAgICAgIH0sCiAgICAgICAgfQogICAgKQoKCkBleHRlcm5hbF9pc3N1ZXJfYWRtaW5fYnAucm91dGUoIi9hZG1pbi9leHRlcm5hbC1pc3N1ZXJzLzxpbnQ6aXNzdWVyX3BrPiIsIG1ldGhvZHM9WyJERUxFVEUiXSkKQHBsYXRmb3JtX2FkbWluX3JlcXVpcmVkCmRlZiBkZWxldGVfaXNzdWVyKGlzc3Vlcl9wazogaW50KToKICAgICIiIkRlbGV0ZSBhbiBleHRlcm5hbCBpZGVudGl0eSBpc3N1ZXIgYW5kIGFsbCBpdHMgbWFwcGluZ3MuIiIiCiAgICByZXBvID0gRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5KCkKICAgIGlzc3VlciA9IHJlcG8uZ2V0X2J5X2lkKGlzc3Vlcl9waykKCiAgICBpZiBub3QgaXNzdWVyOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiAiSXNzdWVyIG5vdCBmb3VuZCJ9KSwgNDA0CgogICAgaXNzdWVyX2lkID0gaXNzdWVyLmlzc3Vlcl9pZAoKICAgICMgRGVsZXRlIG1hcHBpbmdzIGZpcnN0CiAgICBtYXBwaW5nX3JlcG8gPSBFeHRlcm5hbElkZW50aXR5TWFwcGluZ1JlcG9zaXRvcnkoKQogICAgbWFwcGluZ19yZXBvLmRlbGV0ZV9ieV9pc3N1ZXIoaXNzdWVyX2lkKQoKICAgICMgRGVsZXRlIGlzc3VlcgogICAgcmVwby5kZWxldGUoaXNzdWVyX3BrKQoKICAgICMgQXVkaXQgbG9nCiAgICBBdWRpdExvZ2dlcigpLmxvZ19hY3Rpb24oCiAgICAgICAgYWN0aW9uPUF1ZGl0QWN0aW9uLkVYVEVSTkFMX0lTU1VFUl9ERUxFVEUsCiAgICAgICAgdXNlcl9pZD1nLnVzZXJfaWQsCiAgICAgICAgcmVzb3VyY2VfdHlwZT0iZXh0ZXJuYWxfaXNzdWVyIiwKICAgICAgICByZXNvdXJjZV9pZD1pc3N1ZXJfcGssCiAgICAgICAgcmVzb3VyY2VfbmFtZT1pc3N1ZXJfaWQsCiAgICAgICAgc2V2ZXJpdHk9ImhpZ2giLAogICAgICAgIGRldGFpbHM9ewogICAgICAgICAgICAiaXNzdWVyX2lkIjogaXNzdWVyX2lkLAogICAgICAgIH0sCiAgICApCgogICAgcmV0dXJuIGpzb25pZnkoeyJzdWNjZXNzIjogVHJ1ZX0pCgoKIyDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZDilZAKIyBBbGxvd2VkIE1vZGVscyBNYW5hZ2VtZW50CiMg4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQCgoKQGV4dGVybmFsX2lzc3Vlcl9hZG1pbl9icC5yb3V0ZSgiL2FkbWluL2V4dGVybmFsLWlzc3VlcnMvPGludDppc3N1ZXJfcGs+L21vZGVscyIsIG1ldGhvZHM9WyJQVVQiXSkKQHBsYXRmb3JtX2FkbWluX3JlcXVpcmVkCmRlZiB1cGRhdGVfYWxsb3dlZF9tb2RlbHMoaXNzdWVyX3BrOiBpbnQpOgogICAgIiIiVXBkYXRlIGFsbG93ZWRfbW9kZWxzIGZvciBhbiBpc3N1ZXIuCgogICAgVGhpcyBpcyB0aGUgcHJpbWFyeSBlbmRwb2ludCBmb3IgbWFuYWdpbmcgbW9kZWwgYWNjZXNzLgogICAgQ2hhbmdlcyB0YWtlIGVmZmVjdCBpbW1lZGlhdGVseSBvbiB0aGUgbmV4dCB0b2tlbiBleGNoYW5nZS4KCiAgICBSZXF1ZXN0IGJvZHk6CiAgICAtIGFsbG93ZWRfbW9kZWxzOiBMaXN0IG9mIG1vZGVsIG5hbWVzIChyZXF1aXJlZCkKICAgICIiIgogICAgcmVwbyA9IEV4dGVybmFsSXNzdWVyUmVwb3NpdG9yeSgpCiAgICBpc3N1ZXIgPSByZXBvLmdldF9ieV9pZChpc3N1ZXJfcGspCgogICAgaWYgbm90IGlzc3VlcjoKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogIklzc3VlciBub3QgZm91bmQifSksIDQwNAoKICAgIGRhdGEgPSByZXF1ZXN0LmdldF9qc29uKCkgb3Ige30KICAgIGFsbG93ZWRfbW9kZWxzID0gZGF0YS5nZXQoImFsbG93ZWRfbW9kZWxzIikKCiAgICBpZiBhbGxvd2VkX21vZGVscyBpcyBOb25lOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiAiYWxsb3dlZF9tb2RlbHMgaXMgcmVxdWlyZWQifSksIDQwMAoKICAgIHZhbGlkLCBlcnIgPSBfdmFsaWRhdGVfbW9kZWxzKGFsbG93ZWRfbW9kZWxzKQogICAgaWYgbm90IHZhbGlkOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiBlcnJ9KSwgNDAwCgogICAgdXBkYXRlZCA9IHJlcG8udXBkYXRlX2FsbG93ZWRfbW9kZWxzKGlzc3Vlcl9waywgYWxsb3dlZF9tb2RlbHMpCiAgICBpZiB1cGRhdGVkIGlzIE5vbmU6CiAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6ICJJc3N1ZXIgbm90IGZvdW5kIn0pLCA0MDQKCiAgICAjIEF1ZGl0IGxvZwogICAgQXVkaXRMb2dnZXIoKS5sb2dfYWN0aW9uKAogICAgICAgIGFjdGlvbj1BdWRpdEFjdGlvbi5FWFRFUk5BTF9JU1NVRVJfTU9ERUxTX1VQREFURSwKICAgICAgICB1c2VyX2lkPWcudXNlcl9pZCwKICAgICAgICByZXNvdXJjZV90eXBlPSJleHRlcm5hbF9pc3N1ZXIiLAogICAgICAgIHJlc291cmNlX2lkPWlzc3Vlcl9waywKICAgICAgICByZXNvdXJjZV9uYW1lPWlzc3Vlci5pc3N1ZXJfaWQsCiAgICAgICAgc2V2ZXJpdHk9Im1lZGl1bSIsCiAgICAgICAgZGV0YWlscz17CiAgICAgICAgICAgICJhbGxvd2VkX21vZGVscyI6IGFsbG93ZWRfbW9kZWxzLAogICAgICAgIH0sCiAgICApCgogICAgcmV0dXJuIGpzb25pZnkoCiAgICAgICAgewogICAgICAgICAgICAic3VjY2VzcyI6IFRydWUsCiAgICAgICAgICAgICJpc3N1ZXIiOiB7CiAgICAgICAgICAgICAgICAiaWQiOiB1cGRhdGVkLmlkLAogICAgICAgICAgICAgICAgImlzc3Vlcl9pZCI6IHVwZGF0ZWQuaXNzdWVyX2lkLAogICAgICAgICAgICAgICAgImFsbG93ZWRfbW9kZWxzIjogYWxsb3dlZF9tb2RlbHMsCiAgICAgICAgICAgIH0sCiAgICAgICAgfQogICAgKQoKCiMg4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQ4pWQCiMgSWRlbnRpdHkgTWFwcGluZ3MgQ1JVRAojIOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkOKVkAoKCkBleHRlcm5hbF9pc3N1ZXJfYWRtaW5fYnAucm91dGUoIi9hZG1pbi9leHRlcm5hbC1pZGVudGl0eS1tYXBwaW5ncyIsIG1ldGhvZHM9WyJHRVQiXSkKQHBsYXRmb3JtX2FkbWluX3JlcXVpcmVkCmRlZiBsaXN0X21hcHBpbmdzKCk6CiAgICAiIiJMaXN0IGFsbCBpZGVudGl0eSBtYXBwaW5ncy4iIiIKICAgIGlzc3Vlcl9pZCA9IHJlcXVlc3QuYXJncy5nZXQoImlzc3Vlcl9pZCIpCgogICAgcmVwbyA9IEV4dGVybmFsSWRlbnRpdHlNYXBwaW5nUmVwb3NpdG9yeSgpCgogICAgaWYgaXNzdWVyX2lkOgogICAgICAgIG1hcHBpbmdzID0gcmVwby5saXN0X2J5X2lzc3Vlcihpc3N1ZXJfaWQpCiAgICBlbHNlOgogICAgICAgIG1hcHBpbmdzID0gcmVwby5saXN0X2FsbCgpCgogICAgcmV0dXJuIGpzb25pZnkoCiAgICAgICAgewogICAgICAgICAgICAic3VjY2VzcyI6IFRydWUsCiAgICAgICAgICAgICJtYXBwaW5ncyI6IFsKICAgICAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgICAgICAiaWQiOiBtLmlkLAogICAgICAgICAgICAgICAgICAgICJpc3N1ZXJfaWQiOiBtLmlzc3Vlcl9pZCwKICAgICAgICAgICAgICAgICAgICAiZXh0ZXJuYWxfb3JnIjogbS5leHRlcm5hbF9vcmcsCiAgICAgICAgICAgICAgICAgICAgImV4dGVybmFsX3VzZXIiOiBtLmV4dGVybmFsX3VzZXIsCiAgICAgICAgICAgICAgICAgICAgImV4dGVybmFsX2xvZ2luIjogbS5leHRlcm5hbF9sb2dpbiwKICAgICAgICAgICAgICAgICAgICAidGVuYW50X2lkIjogbS50ZW5hbnRfaWQsCiAgICAgICAgICAgICAgICAgICAgInVzZXJfaWQiOiBtLnVzZXJfaWQsCiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBmb3IgbSBpbiBtYXBwaW5ncwogICAgICAgICAgICBdLAogICAgICAgIH0KICAgICkKCgpAZXh0ZXJuYWxfaXNzdWVyX2FkbWluX2JwLnJvdXRlKCIvYWRtaW4vZXh0ZXJuYWwtaWRlbnRpdHktbWFwcGluZ3MiLCBtZXRob2RzPVsiUE9TVCJdKQpAcGxhdGZvcm1fYWRtaW5fcmVxdWlyZWQKZGVmIGNyZWF0ZV9tYXBwaW5nKCk6CiAgICAiIiJDcmVhdGUgYSBuZXcgaWRlbnRpdHkgbWFwcGluZy4KCiAgICBSZXF1ZXN0IGJvZHk6CiAgICAtIGlzc3Vlcl9pZDogSXNzdWVyIGlkZW50aWZpZXIgKHJlcXVpcmVkKQogICAgLSBleHRlcm5hbF9vcmc6IEV4dGVybmFsIG9yZ2FuaXphdGlvbiAocmVxdWlyZWQpCiAgICAtIGV4dGVybmFsX3VzZXI6IEV4dGVybmFsIHVzZXIgKHJlcXVpcmVkKQogICAgLSBleHRlcm5hbF9sb2dpbjogRXh0ZXJuYWwgbG9naW4gKHJlcXVpcmVkKQogICAgLSB0ZW5hbnRfaWQ6IExvY2FsIHRlbmFudCBJRCAocmVxdWlyZWQpCiAgICAtIHVzZXJfaWQ6IExvY2FsIHVzZXIgSUQgKHJlcXVpcmVkKQogICAgIiIiCiAgICBkYXRhID0gcmVxdWVzdC5nZXRfanNvbigpIG9yIHt9CgogICAgIyBWYWxpZGF0aW9uCiAgICBzdHJpbmdfZmllbGRzID0gWyJpc3N1ZXJfaWQiLCAiZXh0ZXJuYWxfb3JnIiwgImV4dGVybmFsX3VzZXIiLCAiZXh0ZXJuYWxfbG9naW4iXQogICAgaW50X2ZpZWxkcyA9IFsidGVuYW50X2lkIiwgInVzZXJfaWQiXQogICAgcmVxdWlyZWQgPSBzdHJpbmdfZmllbGRzICsgaW50X2ZpZWxkcwogICAgbWlzc2luZyA9IFtmIGZvciBmIGluIHJlcXVpcmVkIGlmIGRhdGEuZ2V0KGYpIGlzIE5vbmUgb3IgZGF0YS5nZXQoZikgPT0gIiJdCiAgICBpZiBtaXNzaW5nOgogICAgICAgIHJldHVybiBqc29uaWZ5KHsiZXJyb3IiOiBmIk1pc3NpbmcgcmVxdWlyZWQgZmllbGRzOiB7JywgJy5qb2luKG1pc3NpbmcpfSJ9KSwgNDAwCiAgICBpZiBub3QgYWxsKGlzaW5zdGFuY2UoZGF0YVtmXSwgc3RyKSBmb3IgZiBpbiBzdHJpbmdfZmllbGRzKToKICAgICAgICByZXR1cm4gKAogICAgICAgICAgICBqc29uaWZ5KAogICAgICAgICAgICAgICAgeyJlcnJvciI6ICJpc3N1ZXJfaWQvZXh0ZXJuYWxfb3JnL2V4dGVybmFsX3VzZXIvZXh0ZXJuYWxfbG9naW4gbXVzdCBiZSBzdHJpbmdzIn0KICAgICAgICAgICAgKSwKICAgICAgICAgICAgNDAwLAogICAgICAgICkKICAgICMgTWlycm9yIGZpbGUtcG9saWN5IHZhbGlkYXRpb24gKGV4dGVybmFsX2lkZW50aXR5LnB5KTogbm8gY29udHJvbCBjaGFycywKICAgICMgYm91bmRlZCBsZW5ndGgsIGFuZCBwb3NpdGl2ZSBsb2NhbCBpZGVudGl0eSBJRHMuCiAgICBpZiBhbnkoCiAgICAgICAgbm90IDEgPD0gbGVuKGRhdGFbZl0pIDw9IDE5MSBvciBhbnkob3JkKGMpIDwgMzIgZm9yIGMgaW4gZGF0YVtmXSkgZm9yIGYgaW4gc3RyaW5nX2ZpZWxkcwogICAgKToKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogIkludmFsaWQgZXh0ZXJuYWwgaWRlbnRpdHk6IGxlbmd0aCAxLTE5MSwgbm8gY29udHJvbCBjaGFycyJ9KSwgNDAwCiAgICBpZiBub3QgYWxsKGlzaW5zdGFuY2UoZGF0YVtmXSwgaW50KSBhbmQgbm90IGlzaW5zdGFuY2UoZGF0YVtmXSwgYm9vbCkgZm9yIGYgaW4gaW50X2ZpZWxkcyk6CiAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6ICJ0ZW5hbnRfaWQvdXNlcl9pZCBtdXN0IGJlIGludGVnZXJzIn0pLCA0MDAKICAgIGlmIGFueShkYXRhW2ZdIDw9IDAgZm9yIGYgaW4gaW50X2ZpZWxkcyk6CiAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6ICJ0ZW5hbnRfaWQvdXNlcl9pZCBtdXN0IGJlIHBvc2l0aXZlIn0pLCA0MDAKCiAgICBpc3N1ZXJfaWQgPSBzdHIoZGF0YVsiaXNzdWVyX2lkIl0pCiAgICBleHRlcm5hbF9vcmcgPSBzdHIoZGF0YVsiZXh0ZXJuYWxfb3JnIl0pCiAgICBleHRlcm5hbF91c2VyID0gc3RyKGRhdGFbImV4dGVybmFsX3VzZXIiXSkKICAgIGV4dGVybmFsX2xvZ2luID0gc3RyKGRhdGFbImV4dGVybmFsX2xvZ2luIl0pCiAgICB0ZW5hbnRfaWQgPSBpbnQoZGF0YVsidGVuYW50X2lkIl0pCiAgICB1c2VyX2lkID0gaW50KGRhdGFbInVzZXJfaWQiXSkKCiAgICAjIENoZWNrIGlzc3VlciBleGlzdHMKICAgIGlzc3Vlcl9yZXBvID0gRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5KCkKICAgIGlmIG5vdCBpc3N1ZXJfcmVwby5nZXRfYnlfaXNzdWVyX2lkKGlzc3Vlcl9pZCk6CiAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6IGYiSXNzdWVyICd7aXNzdWVyX2lkfScgbm90IGZvdW5kIn0pLCA0MDAKCiAgICAjIENoZWNrIGZvciBkdXBsaWNhdGUgbWFwcGluZwogICAgbWFwcGluZ19yZXBvID0gRXh0ZXJuYWxJZGVudGl0eU1hcHBpbmdSZXBvc2l0b3J5KCkKICAgIGV4aXN0aW5nID0gbWFwcGluZ19yZXBvLmdldF9ieV9pZGVudGl0eShpc3N1ZXJfaWQsIGV4dGVybmFsX29yZywgZXh0ZXJuYWxfdXNlciwgZXh0ZXJuYWxfbG9naW4pCiAgICBpZiBleGlzdGluZzoKICAgICAgICByZXR1cm4ganNvbmlmeSh7ImVycm9yIjogIk1hcHBpbmcgYWxyZWFkeSBleGlzdHMgZm9yIHRoaXMgZXh0ZXJuYWwgaWRlbnRpdHkifSksIDQwMAoKICAgICMgQ3JlYXRlIG1hcHBpbmcKICAgIG1hcHBpbmcgPSBtYXBwaW5nX3JlcG8uY3JlYXRlKAogICAgICAgIGlzc3Vlcl9pZD1pc3N1ZXJfaWQsCiAgICAgICAgZXh0ZXJuYWxfb3JnPWV4dGVybmFsX29yZywKICAgICAgICBleHRlcm5hbF91c2VyPWV4dGVybmFsX3VzZXIsCiAgICAgICAgZXh0ZXJuYWxfbG9naW49ZXh0ZXJuYWxfbG9naW4sCiAgICAgICAgdGVuYW50X2lkPXRlbmFudF9pZCwKICAgICAgICB1c2VyX2lkPXVzZXJfaWQsCiAgICApCgogICAgIyBBdWRpdCBsb2cKICAgIEF1ZGl0TG9nZ2VyKCkubG9nX2FjdGlvbigKICAgICAgICBhY3Rpb249QXVkaXRBY3Rpb24uRVhURVJOQUxfSURFTlRJVFlfTUFQUElOR19DUkVBVEUsCiAgICAgICAgdXNlcl9pZD1nLnVzZXJfaWQsCiAgICAgICAgcmVzb3VyY2VfdHlwZT0iZXh0ZXJuYWxfaWRlbnRpdHlfbWFwcGluZyIsCiAgICAgICAgcmVzb3VyY2VfaWQ9bWFwcGluZy5pZCwKICAgICAgICByZXNvdXJjZV9uYW1lPWYie2lzc3Vlcl9pZH06e2V4dGVybmFsX3VzZXJ9IiwKICAgICAgICBzZXZlcml0eT0ibWVkaXVtIiwKICAgICAgICBkZXRhaWxzPXsKICAgICAgICAgICAgImlzc3Vlcl9pZCI6IGlzc3Vlcl9pZCwKICAgICAgICAgICAgImV4dGVybmFsX3VzZXIiOiBleHRlcm5hbF91c2VyLAogICAgICAgICAgICAidGVuYW50X2lkIjogdGVuYW50X2lkLAogICAgICAgICAgICAidXNlcl9pZCI6IHVzZXJfaWQsCiAgICAgICAgfSwKICAgICkKCiAgICByZXR1cm4gKAogICAgICAgIGpzb25pZnkoCiAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgICJzdWNjZXNzIjogVHJ1ZSwKICAgICAgICAgICAgICAgICJtYXBwaW5nIjogewogICAgICAgICAgICAgICAgICAgICJpZCI6IG1hcHBpbmcuaWQsCiAgICAgICAgICAgICAgICAgICAgImlzc3Vlcl9pZCI6IG1hcHBpbmcuaXNzdWVyX2lkLAogICAgICAgICAgICAgICAgICAgICJleHRlcm5hbF9vcmciOiBtYXBwaW5nLmV4dGVybmFsX29yZywKICAgICAgICAgICAgICAgICAgICAiZXh0ZXJuYWxfdXNlciI6IG1hcHBpbmcuZXh0ZXJuYWxfdXNlciwKICAgICAgICAgICAgICAgICAgICAiZXh0ZXJuYWxfbG9naW4iOiBtYXBwaW5nLmV4dGVybmFsX2xvZ2luLAogICAgICAgICAgICAgICAgICAgICJ0ZW5hbnRfaWQiOiBtYXBwaW5nLnRlbmFudF9pZCwKICAgICAgICAgICAgICAgICAgICAidXNlcl9pZCI6IG1hcHBpbmcudXNlcl9pZCwKICAgICAgICAgICAgICAgIH0sCiAgICAgICAgICAgIH0KICAgICAgICApLAogICAgICAgIDIwMSwKICAgICkKCgpAZXh0ZXJuYWxfaXNzdWVyX2FkbWluX2JwLnJvdXRlKAogICAgIi9hZG1pbi9leHRlcm5hbC1pZGVudGl0eS1tYXBwaW5ncy88aW50Om1hcHBpbmdfaWQ+IiwgbWV0aG9kcz1bIkRFTEVURSJdCikKQHBsYXRmb3JtX2FkbWluX3JlcXVpcmVkCmRlZiBkZWxldGVfbWFwcGluZyhtYXBwaW5nX2lkOiBpbnQpOgogICAgIiIiRGVsZXRlIGFuIGlkZW50aXR5IG1hcHBpbmcuIiIiCiAgICByZXBvID0gRXh0ZXJuYWxJZGVudGl0eU1hcHBpbmdSZXBvc2l0b3J5KCkKCiAgICAjIEdldCBtYXBwaW5nIGZpcnN0IGZvciBhdWRpdAogICAgbWFwcGluZyA9IHJlcG8uZ2V0X2J5X2lkKG1hcHBpbmdfaWQpCgogICAgaWYgbm90IG1hcHBpbmc6CiAgICAgICAgcmV0dXJuIGpzb25pZnkoeyJlcnJvciI6ICJNYXBwaW5nIG5vdCBmb3VuZCJ9KSwgNDA0CgogICAgcmVwby5kZWxldGUobWFwcGluZ19pZCkKCiAgICAjIEF1ZGl0IGxvZwogICAgQXVkaXRMb2dnZXIoKS5sb2dfYWN0aW9uKAogICAgICAgIGFjdGlvbj1BdWRpdEFjdGlvbi5FWFRFUk5BTF9JREVOVElUWV9NQVBQSU5HX0RFTEVURSwKICAgICAgICB1c2VyX2lkPWcudXNlcl9pZCwKICAgICAgICByZXNvdXJjZV90eXBlPSJleHRlcm5hbF9pZGVudGl0eV9tYXBwaW5nIiwKICAgICAgICByZXNvdXJjZV9pZD1tYXBwaW5nX2lkLAogICAgICAgIHJlc291cmNlX25hbWU9ZiJ7bWFwcGluZy5pc3N1ZXJfaWR9OnttYXBwaW5nLmV4dGVybmFsX3VzZXJ9IiwKICAgICAgICBzZXZlcml0eT0ibWVkaXVtIiwKICAgICAgICBkZXRhaWxzPXsKICAgICAgICAgICAgImlzc3Vlcl9pZCI6IG1hcHBpbmcuaXNzdWVyX2lkLAogICAgICAgICAgICAiZXh0ZXJuYWxfdXNlciI6IG1hcHBpbmcuZXh0ZXJuYWxfdXNlciwKICAgICAgICB9LAogICAgKQoKICAgIHJldHVybiBqc29uaWZ5KHsic3VjY2VzcyI6IFRydWV9KQo=
+"""External issuer management API routes.
+
+Issue #3500: Provide external issuer policy management UI/API.
+
+These endpoints allow administrators to manage external identity issuers
+and their allowed_models configuration through a web interface.
+"""
+
+import json
+import logging
+
+from flask import Blueprint, g, jsonify, request
+
+from app.auth.decorators import platform_admin_required
+from app.modules.governance.audit_logger import AuditAction, AuditLogger
+from app.utils.external_issuer_crypto import encrypt_issuer_secret
+from app.repositories.external_issuer_repo import (
+    ExternalIdentityMappingRepository,
+    ExternalIssuerRepository,
+)
+
+logger = logging.getLogger(__name__)
+
+external_issuer_admin_bp = Blueprint("external_issuer_admin", __name__)
+
+# Valid identifier pattern (same as external_identity.py)
+IDENTIFIER_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
+
+
+def _validate_identifier(value: str) -> bool:
+    """Validate identifier format."""
+    import re
+
+    return bool(re.fullmatch(IDENTIFIER_PATTERN, value))
+
+
+def _validate_models(models: list) -> tuple[bool, str | None]:
+    """Validate allowed_models list."""
+    if not isinstance(models, list):
+        return False, "allowed_models must be a list"
+    # An empty list is valid and means "no models allowed" (fail closed).
+    for m in models:
+        if not isinstance(m, str):
+            return False, "each model must be a string"
+        if not 1 <= len(m) <= 191:
+            return False, "each model name must be 1-191 characters"
+    return True, None
+
+
+def _validate_providers(providers: list) -> tuple[bool, str | None]:
+    """Validate allowed_providers list."""
+    if not isinstance(providers, list):
+        return False, "allowed_providers must be a list"
+    if not providers:
+        return False, "allowed_providers cannot be empty"
+    for p in providers:
+        if not isinstance(p, str):
+            return False, "each provider must be a string"
+        if not _validate_identifier(p):
+            return False, f"invalid provider identifier: {p}"
+    return True, None
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Issuer CRUD
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+@external_issuer_admin_bp.route("/admin/external-issuers", methods=["GET"])
+@platform_admin_required
+def list_issuers():
+    """List all external identity issuers.
+
+    Requires admin role. Returns issuer list with summary info.
+    """
+    repo = ExternalIssuerRepository()
+    issuers = repo.list_all()
+
+    return jsonify(
+        {
+            "success": True,
+            "issuers": [
+                {
+                    "id": i.id,
+                    "issuer_id": i.issuer_id,
+                    "audience": i.audience,
+                    "allowed_providers": (
+                        json.loads(i.allowed_providers) if i.allowed_providers else []
+                    ),
+                    "allowed_models": json.loads(i.allowed_models) if i.allowed_models else [],
+                    "max_ttl_seconds": i.max_ttl_seconds,
+                    "enabled": i.enabled,
+                    "created_at": i.created_at.isoformat() if i.created_at else None,
+                    "updated_at": i.updated_at.isoformat() if i.updated_at else None,
+                }
+                for i in issuers
+            ],
+        }
+    )
+
+
+@external_issuer_admin_bp.route("/admin/external-issuers/<int:issuer_pk>", methods=["GET"])
+@platform_admin_required
+def get_issuer(issuer_pk: int):
+    """Get a single external identity issuer by primary key."""
+    repo = ExternalIssuerRepository()
+    issuer = repo.get_by_id(issuer_pk)
+
+    if not issuer:
+        return jsonify({"error": "Issuer not found"}), 404
+
+    # Load mappings for this issuer
+    mapping_repo = ExternalIdentityMappingRepository()
+    mappings = mapping_repo.list_by_issuer(issuer.issuer_id)
+
+    return jsonify(
+        {
+            "success": True,
+            "issuer": {
+                "id": issuer.id,
+                "issuer_id": issuer.issuer_id,
+                "audience": issuer.audience,
+                "allowed_providers": (
+                    json.loads(issuer.allowed_providers) if issuer.allowed_providers else []
+                ),
+                "allowed_models": (
+                    json.loads(issuer.allowed_models) if issuer.allowed_models else []
+                ),
+                "max_ttl_seconds": issuer.max_ttl_seconds,
+                "enabled": issuer.enabled,
+                "created_at": issuer.created_at.isoformat() if issuer.created_at else None,
+                "updated_at": issuer.updated_at.isoformat() if issuer.updated_at else None,
+                "mappings": [
+                    {
+                        "id": m.id,
+                        "external_org": m.external_org,
+                        "external_user": m.external_user,
+                        "external_login": m.external_login,
+                        "tenant_id": m.tenant_id,
+                        "user_id": m.user_id,
+                    }
+                    for m in mappings
+                ],
+            },
+        }
+    )
+
+
+@external_issuer_admin_bp.route("/admin/external-issuers", methods=["POST"])
+@platform_admin_required
+def create_issuer():
+    """Create a new external identity issuer.
+
+    Request body:
+    - issuer_id: Unique identifier (required)
+    - audience: Deployment audience (required)
+    - secret: HMAC secret key (required, min 32 chars)
+    - allowed_providers: List of provider identifiers (optional)
+    - allowed_models: List of model names (optional)
+    - max_ttl_seconds: Token TTL ceiling (optional, default 900)
+    - enabled: Enable status (optional, default true)
+    """
+    data = request.get_json() or {}
+
+    issuer_id = data.get("issuer_id")
+    audience = data.get("audience")
+    secret = data.get("secret")
+    allowed_providers = data.get("allowed_providers")
+    allowed_models = data.get("allowed_models")
+    max_ttl_seconds = data.get("max_ttl_seconds", 900)
+    enabled = data.get("enabled", True)
+
+    # Validation
+    if not issuer_id or not audience or not secret:
+        return jsonify({"error": "issuer_id, audience, and secret are required"}), 400
+
+    if not _validate_identifier(issuer_id):
+        return jsonify({"error": "Invalid issuer_id format"}), 400
+
+    if not _validate_identifier(audience):
+        return jsonify({"error": "Invalid audience format"}), 400
+
+    if len(secret) < 32:
+        return jsonify({"error": "Secret must be at least 32 characters"}), 400
+
+    if not isinstance(max_ttl_seconds, int) or not 1 <= max_ttl_seconds <= 3600:
+        return jsonify({"error": "max_ttl_seconds must be between 1 and 3600"}), 400
+
+    if allowed_providers is not None:
+        valid, err = _validate_providers(allowed_providers)
+        if not valid:
+            return jsonify({"error": err}), 400
+
+    if allowed_models is not None:
+        valid, err = _validate_models(allowed_models)
+        if not valid:
+            return jsonify({"error": err}), 400
+
+    # Check for duplicate
+    repo = ExternalIssuerRepository()
+    existing = repo.get_by_issuer_id(issuer_id)
+    if existing:
+        return jsonify({"error": f"Issuer '{issuer_id}' already exists"}), 400
+
+    # Create issuer
+    issuer = repo.create(
+        issuer_id=issuer_id,
+        audience=audience,
+        secret_hash=encrypt_issuer_secret(secret),
+        allowed_providers=allowed_providers,
+        allowed_models=allowed_models,
+        max_ttl_seconds=max_ttl_seconds,
+        enabled=enabled,
+    )
+
+    # Audit log
+    AuditLogger().log_action(
+        action=AuditAction.EXTERNAL_ISSUER_CREATE,
+        user_id=g.user_id,
+        resource_type="external_issuer",
+        resource_id=issuer.id,
+        resource_name=issuer_id,
+        severity="medium",
+        details={
+            "issuer_id": issuer_id,
+            "audience": audience,
+            "max_ttl_seconds": max_ttl_seconds,
+        },
+    )
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "issuer": {
+                    "id": issuer.id,
+                    "issuer_id": issuer.issuer_id,
+                    "audience": issuer.audience,
+                    "allowed_providers": allowed_providers or [],
+                    "allowed_models": allowed_models or [],
+                    "max_ttl_seconds": issuer.max_ttl_seconds,
+                    "enabled": issuer.enabled,
+                },
+            }
+        ),
+        201,
+    )
+
+
+@external_issuer_admin_bp.route("/admin/external-issuers/<int:issuer_pk>", methods=["PUT"])
+@platform_admin_required
+def update_issuer(issuer_pk: int):
+    """Update an external identity issuer.
+
+    Request body may contain any of:
+    - audience: New audience
+    - secret: New secret (min 32 chars)
+    - allowed_providers: New provider list
+    - allowed_models: New model list
+    - max_ttl_seconds: New TTL ceiling
+    - enabled: New enabled status
+    """
+    repo = ExternalIssuerRepository()
+    issuer = repo.get_by_id(issuer_pk)
+
+    if not issuer:
+        return jsonify({"error": "Issuer not found"}), 404
+
+    data = request.get_json() or {}
+
+    audience = data.get("audience")
+    secret = data.get("secret")
+    allowed_providers = data.get("allowed_providers")
+    allowed_models = data.get("allowed_models")
+    max_ttl_seconds = data.get("max_ttl_seconds")
+    enabled = data.get("enabled")
+
+    # Validation
+    if audience is not None and not _validate_identifier(audience):
+        return jsonify({"error": "Invalid audience format"}), 400
+
+    if secret is not None and len(secret) < 32:
+        return jsonify({"error": "Secret must be at least 32 characters"}), 400
+
+    if max_ttl_seconds is not None:
+        if not isinstance(max_ttl_seconds, int) or not 1 <= max_ttl_seconds <= 3600:
+            return jsonify({"error": "max_ttl_seconds must be between 1 and 3600"}), 400
+
+    if allowed_providers is not None:
+        valid, err = _validate_providers(allowed_providers)
+        if not valid:
+            return jsonify({"error": err}), 400
+
+    if allowed_models is not None:
+        valid, err = _validate_models(allowed_models)
+        if not valid:
+            return jsonify({"error": err}), 400
+
+    # Update
+    updated = repo.update(
+        id=issuer_pk,
+        audience=audience,
+        secret_hash=encrypt_issuer_secret(secret) if secret is not None else None,
+        allowed_providers=allowed_providers,
+        allowed_models=allowed_models,
+        max_ttl_seconds=max_ttl_seconds,
+        enabled=enabled,
+    )
+    if updated is None:
+        return jsonify({"error": "Issuer not found"}), 404
+
+    # Audit log
+    AuditLogger().log_action(
+        action=AuditAction.EXTERNAL_ISSUER_UPDATE,
+        user_id=g.user_id,
+        resource_type="external_issuer",
+        resource_id=issuer_pk,
+        resource_name=issuer.issuer_id,
+        severity="medium",
+        details={
+            "changes": list(data.keys()),
+        },
+    )
+
+    return jsonify(
+        {
+            "success": True,
+            "issuer": {
+                "id": updated.id,
+                "issuer_id": updated.issuer_id,
+                "audience": updated.audience,
+                "allowed_providers": (
+                    json.loads(updated.allowed_providers) if updated.allowed_providers else []
+                ),
+                "allowed_models": (
+                    json.loads(updated.allowed_models) if updated.allowed_models else []
+                ),
+                "max_ttl_seconds": updated.max_ttl_seconds,
+                "enabled": updated.enabled,
+            },
+        }
+    )
+
+
+@external_issuer_admin_bp.route("/admin/external-issuers/<int:issuer_pk>", methods=["DELETE"])
+@platform_admin_required
+def delete_issuer(issuer_pk: int):
+    """Delete an external identity issuer and all its mappings."""
+    repo = ExternalIssuerRepository()
+    issuer = repo.get_by_id(issuer_pk)
+
+    if not issuer:
+        return jsonify({"error": "Issuer not found"}), 404
+
+    issuer_id = issuer.issuer_id
+
+    # Delete mappings first
+    mapping_repo = ExternalIdentityMappingRepository()
+    mapping_repo.delete_by_issuer(issuer_id)
+
+    # Delete issuer
+    repo.delete(issuer_pk)
+
+    # Audit log
+    AuditLogger().log_action(
+        action=AuditAction.EXTERNAL_ISSUER_DELETE,
+        user_id=g.user_id,
+        resource_type="external_issuer",
+        resource_id=issuer_pk,
+        resource_name=issuer_id,
+        severity="high",
+        details={
+            "issuer_id": issuer_id,
+        },
+    )
+
+    return jsonify({"success": True})
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Allowed Models Management
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+@external_issuer_admin_bp.route("/admin/external-issuers/<int:issuer_pk>/models", methods=["PUT"])
+@platform_admin_required
+def update_allowed_models(issuer_pk: int):
+    """Update allowed_models for an issuer.
+
+    This is the primary endpoint for managing model access.
+    Changes take effect immediately on the next token exchange.
+
+    Request body:
+    - allowed_models: List of model names (required)
+    """
+    repo = ExternalIssuerRepository()
+    issuer = repo.get_by_id(issuer_pk)
+
+    if not issuer:
+        return jsonify({"error": "Issuer not found"}), 404
+
+    data = request.get_json() or {}
+    allowed_models = data.get("allowed_models")
+
+    if allowed_models is None:
+        return jsonify({"error": "allowed_models is required"}), 400
+
+    valid, err = _validate_models(allowed_models)
+    if not valid:
+        return jsonify({"error": err}), 400
+
+    updated = repo.update_allowed_models(issuer_pk, allowed_models)
+    if updated is None:
+        return jsonify({"error": "Issuer not found"}), 404
+
+    # Audit log
+    AuditLogger().log_action(
+        action=AuditAction.EXTERNAL_ISSUER_MODELS_UPDATE,
+        user_id=g.user_id,
+        resource_type="external_issuer",
+        resource_id=issuer_pk,
+        resource_name=issuer.issuer_id,
+        severity="medium",
+        details={
+            "allowed_models": allowed_models,
+        },
+    )
+
+    return jsonify(
+        {
+            "success": True,
+            "issuer": {
+                "id": updated.id,
+                "issuer_id": updated.issuer_id,
+                "allowed_models": allowed_models,
+            },
+        }
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Identity Mappings CRUD
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+@external_issuer_admin_bp.route("/admin/external-identity-mappings", methods=["GET"])
+@platform_admin_required
+def list_mappings():
+    """List all identity mappings."""
+    issuer_id = request.args.get("issuer_id")
+
+    repo = ExternalIdentityMappingRepository()
+
+    if issuer_id:
+        mappings = repo.list_by_issuer(issuer_id)
+    else:
+        mappings = repo.list_all()
+
+    return jsonify(
+        {
+            "success": True,
+            "mappings": [
+                {
+                    "id": m.id,
+                    "issuer_id": m.issuer_id,
+                    "external_org": m.external_org,
+                    "external_user": m.external_user,
+                    "external_login": m.external_login,
+                    "tenant_id": m.tenant_id,
+                    "user_id": m.user_id,
+                }
+                for m in mappings
+            ],
+        }
+    )
+
+
+@external_issuer_admin_bp.route("/admin/external-identity-mappings", methods=["POST"])
+@platform_admin_required
+def create_mapping():
+    """Create a new identity mapping.
+
+    Request body:
+    - issuer_id: Issuer identifier (required)
+    - external_org: External organization (required)
+    - external_user: External user (required)
+    - external_login: External login (required)
+    - tenant_id: Local tenant ID (required)
+    - user_id: Local user ID (required)
+    """
+    data = request.get_json() or {}
+
+    # Validation
+    string_fields = ["issuer_id", "external_org", "external_user", "external_login"]
+    int_fields = ["tenant_id", "user_id"]
+    required = string_fields + int_fields
+    missing = [f for f in required if data.get(f) is None or data.get(f) == ""]
+    if missing:
+        return jsonify({"error": f"Missing required fields: {', '.join(missing)}"}), 400
+    if not all(isinstance(data[f], str) for f in string_fields):
+        return (
+            jsonify(
+                {"error": "issuer_id/external_org/external_user/external_login must be strings"}
+            ),
+            400,
+        )
+    # Mirror file-policy validation (external_identity.py): no control chars,
+    # bounded length, and positive local identity IDs.
+    if any(
+        not 1 <= len(data[f]) <= 191 or any(ord(c) < 32 for c in data[f]) for f in string_fields
+    ):
+        return jsonify({"error": "Invalid external identity: length 1-191, no control chars"}), 400
+    if not all(isinstance(data[f], int) and not isinstance(data[f], bool) for f in int_fields):
+        return jsonify({"error": "tenant_id/user_id must be integers"}), 400
+    if any(data[f] <= 0 for f in int_fields):
+        return jsonify({"error": "tenant_id/user_id must be positive"}), 400
+
+    issuer_id = str(data["issuer_id"])
+    external_org = str(data["external_org"])
+    external_user = str(data["external_user"])
+    external_login = str(data["external_login"])
+    tenant_id = int(data["tenant_id"])
+    user_id = int(data["user_id"])
+
+    # Check issuer exists
+    issuer_repo = ExternalIssuerRepository()
+    if not issuer_repo.get_by_issuer_id(issuer_id):
+        return jsonify({"error": f"Issuer '{issuer_id}' not found"}), 400
+
+    # Check for duplicate mapping
+    mapping_repo = ExternalIdentityMappingRepository()
+    existing = mapping_repo.get_by_identity(issuer_id, external_org, external_user, external_login)
+    if existing:
+        return jsonify({"error": "Mapping already exists for this external identity"}), 400
+
+    # Create mapping
+    mapping = mapping_repo.create(
+        issuer_id=issuer_id,
+        external_org=external_org,
+        external_user=external_user,
+        external_login=external_login,
+        tenant_id=tenant_id,
+        user_id=user_id,
+    )
+
+    # Audit log
+    AuditLogger().log_action(
+        action=AuditAction.EXTERNAL_IDENTITY_MAPPING_CREATE,
+        user_id=g.user_id,
+        resource_type="external_identity_mapping",
+        resource_id=mapping.id,
+        resource_name=f"{issuer_id}:{external_user}",
+        severity="medium",
+        details={
+            "issuer_id": issuer_id,
+            "external_user": external_user,
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+        },
+    )
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "mapping": {
+                    "id": mapping.id,
+                    "issuer_id": mapping.issuer_id,
+                    "external_org": mapping.external_org,
+                    "external_user": mapping.external_user,
+                    "external_login": mapping.external_login,
+                    "tenant_id": mapping.tenant_id,
+                    "user_id": mapping.user_id,
+                },
+            }
+        ),
+        201,
+    )
+
+
+@external_issuer_admin_bp.route(
+    "/admin/external-identity-mappings/<int:mapping_id>", methods=["DELETE"]
+)
+@platform_admin_required
+def delete_mapping(mapping_id: int):
+    """Delete an identity mapping."""
+    repo = ExternalIdentityMappingRepository()
+
+    # Get mapping first for audit
+    mapping = repo.get_by_id(mapping_id)
+
+    if not mapping:
+        return jsonify({"error": "Mapping not found"}), 404
+
+    repo.delete(mapping_id)
+
+    # Audit log
+    AuditLogger().log_action(
+        action=AuditAction.EXTERNAL_IDENTITY_MAPPING_DELETE,
+        user_id=g.user_id,
+        resource_type="external_identity_mapping",
+        resource_id=mapping_id,
+        resource_name=f"{mapping.issuer_id}:{mapping.external_user}",
+        severity="medium",
+        details={
+            "issuer_id": mapping.issuer_id,
+            "external_user": mapping.external_user,
+        },
+    )
+
+    return jsonify({"success": True})

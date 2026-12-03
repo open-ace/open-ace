@@ -1,1 +1,492 @@
-LyoqCiAqIE1hbmFnZUxheW91dCBDb21wb25lbnQgLSBTaWRlYmFyIG5hdmlnYXRpb24gbGF5b3V0IGZvciBNYW5hZ2UgTW9kZQogKgogKiBMYXlvdXQgc3RydWN0dXJlOgogKiAtIExlZnQ6IE5hdmlnYXRpb24gc2lkZWJhciB3aXRoIGdyb3VwZWQgbWVudSBpdGVtcyAoY29sbGFwc2libGUgZ3JvdXBzKQogKiAtIFJpZ2h0OiBNYWluIGNvbnRlbnQgYXJlYQogKgogKiBOYXZpZ2F0aW9uIGdyb3VwczoKICogLSBPdmVydmlldzogRGFzaGJvYXJkCiAqIC0gQW5hbHlzaXM6IFRyZW5kLCBBbm9tYWx5LCBST0ksIENvbnZlcnNhdGlvbiBIaXN0b3J5LCBNZXNzYWdlcwogKiAtIEdvdmVybmFuY2U6IEF1ZGl0IENlbnRlciwgUXVvdGEgJiBBbGVydHMsIENvbXBsaWFuY2UsIFNlY3VyaXR5IENlbnRlcgogKiAtIFVzZXJzOiBNYW5hZ2VtZW50LCBUZW5hbnRzCiAqIC0gU2V0dGluZ3M6IFNTTwogKgogKiBGZWF0dXJlczoKICogLSBDb2xsYXBzaWJsZSBuYXZpZ2F0aW9uIGdyb3VwcwogKiAtIEFjdGl2ZSBncm91cCBhdXRvLWV4cGFuZHMKICogLSBDb2xsYXBzZSBzdGF0ZSBwZXJzaXN0ZWQgdG8gbG9jYWxTdG9yYWdlCiAqIC0gQWRtaW4tb25seSBpdGVtcyBhcmUgZGlzYWJsZWQgZm9yIG5vbi1hZG1pbiB1c2VycwogKi8KCmltcG9ydCBSZWFjdCwgeyB1c2VTdGF0ZSwgdXNlRWZmZWN0LCB1c2VDYWxsYmFjayB9IGZyb20gJ3JlYWN0JzsKaW1wb3J0IHsgT3V0bGV0LCB1c2VMb2NhdGlvbiwgTGluayB9IGZyb20gJ3JlYWN0LXJvdXRlci1kb20nOwppbXBvcnQgeyBjbiB9IGZyb20gJ0AvdXRpbHMnOwppbXBvcnQgewogIHVzZUxhbmd1YWdlLAogIHVzZVNpZGViYXJDb2xsYXBzZWQsCiAgdXNlUG9saWN5RW5hYmxlZCwKICB1c2VNb2RlbEdhdGV3YXlFbmFibGVkLAp9IGZyb20gJ0Avc3RvcmUnOwppbXBvcnQgeyB1c2VBcHBTdG9yZSB9IGZyb20gJ0Avc3RvcmUnOwppbXBvcnQgeyB1c2VBdXRoIH0gZnJvbSAnQC9ob29rcyc7CmltcG9ydCB7IHQgfSBmcm9tICdAL2kxOG4nOwppbXBvcnQgeyBNb2RlU3dpdGNoZXIgfSBmcm9tICdAL2NvbXBvbmVudHMvY29tbW9uJzsKaW1wb3J0IHsgSGVhZGVyIH0gZnJvbSAnLi9IZWFkZXInOwppbXBvcnQgeyBpc0FkbWluLCBjYW5NYW5hZ2VBbGxUZW5hbnRzIH0gZnJvbSAnQC91dGlscy9wZXJtaXNzaW9ucyc7CgovKioKICogTmF2aWdhdGlvbiBpdGVtIGNvbmZpZ3VyYXRpb24uCiAqCiAqIFBlcm1pc3Npb24gbWFya2VyczoKICogLSBhZG1pbk9ubHk6IEFjY2Vzc2libGUgYnkgYW55IGFkbWluIHJvbGUgKGFkbWluLCBwbGF0Zm9ybV9hZG1pbiwgdGVuYW50X2FkbWluKQogKiAtIHBsYXRmb3JtQWRtaW5Pbmx5OiBBY2Nlc3NpYmxlIG9ubHkgYnkgcGxhdGZvcm0tbGV2ZWwgYWRtaW5zIChhZG1pbiwgcGxhdGZvcm1fYWRtaW4pCiAqICAgVXNlZCBmb3IgZ2xvYmFsL+i3qOenn+aItyBmZWF0dXJlcyBsaWtlIHRlbmFudCBtYW5hZ2VtZW50CiAqLwppbnRlcmZhY2UgTmF2SXRlbSB7CiAgaWQ6IHN0cmluZzsKICBsYWJlbDogc3RyaW5nOwogIGljb246IHN0cmluZzsKICBwYXRoOiBzdHJpbmc7CiAgYWRtaW5Pbmx5PzogYm9vbGVhbjsKICBwbGF0Zm9ybUFkbWluT25seT86IGJvb2xlYW47CiAgZmVhdHVyZUZsYWc/OiAncG9saWN5JyB8ICdtb2RlbF9nYXRld2F5JyB8ICdydW5fdGltZWxpbmUnIHwgJ2F1dG9ub21vdXMnOwp9CgppbnRlcmZhY2UgTmF2U2VjdGlvbiB7CiAgaWQ6IHN0cmluZzsKICB0aXRsZTogc3RyaW5nOwogIGl0ZW1zOiBOYXZJdGVtW107Cn0KCi8vIE9wdGltaXplZCBuYXZpZ2F0aW9uIHN0cnVjdHVyZSB3aXRoIG1lcmdlZCBwYWdlcwovLyBJdGVtcyB3aXRoIGFkbWluT25seTogdHJ1ZSBhcmUgb25seSBhY2Nlc3NpYmxlIGJ5IGFkbWluIHVzZXJzCmNvbnN0IG5hdlNlY3Rpb25zOiBOYXZTZWN0aW9uW10gPSBbCiAgewogICAgaWQ6ICdvdmVydmlldycsCiAgICB0aXRsZTogJ292ZXJ2aWV3JywKICAgIGl0ZW1zOiBbCiAgICAgIHsgaWQ6ICdkYXNoYm9hcmQnLCBsYWJlbDogJ2Rhc2hib2FyZCcsIGljb246ICdiaS1zcGVlZG9tZXRlcjInLCBwYXRoOiAnL21hbmFnZS9kYXNoYm9hcmQnIH0sCiAgICBdLAogIH0sCiAgewogICAgaWQ6ICdhbmFseXNpcycsCiAgICB0aXRsZTogJ2FuYWx5c2lzJywKICAgIGl0ZW1zOiBbCiAgICAgIHsgaWQ6ICd0cmVuZCcsIGxhYmVsOiAndG9rZW5UcmVuZCcsIGljb246ICdiaS1ncmFwaC11cCcsIHBhdGg6ICcvbWFuYWdlL2FuYWx5c2lzL3RyZW5kJyB9LAogICAgICB7CiAgICAgICAgaWQ6ICdyZXF1ZXN0LWRhc2hib2FyZCcsCiAgICAgICAgbGFiZWw6ICdyZXF1ZXN0U3RhdGlzdGljcycsCiAgICAgICAgaWNvbjogJ2JpLWxpZ2h0bmluZycsCiAgICAgICAgcGF0aDogJy9tYW5hZ2UvYW5hbHlzaXMvcmVxdWVzdC1kYXNoYm9hcmQnLAogICAgICB9LAogICAgICB7CiAgICAgICAgaWQ6ICdhbm9tYWx5JywKICAgICAgICBsYWJlbDogJ2Fub21hbHlEZXRlY3Rpb24nLAogICAgICAgIGljb246ICdiaS1leGNsYW1hdGlvbi10cmlhbmdsZScsCiAgICAgICAgcGF0aDogJy9tYW5hZ2UvYW5hbHlzaXMvYW5vbWFseScsCiAgICAgIH0sCiAgICAgIHsgaWQ6ICdyb2knLCBsYWJlbDogJ3JvaUFuYWx5c2lzJywgaWNvbjogJ2JpLWN1cnJlbmN5LWRvbGxhcicsIHBhdGg6ICcvbWFuYWdlL2FuYWx5c2lzL3JvaScgfSwKICAgICAgewogICAgICAgIGlkOiAnZm9yZWNhc3QnLAogICAgICAgIGxhYmVsOiAndXNhZ2VGb3JlY2FzdCcsCiAgICAgICAgaWNvbjogJ2JpLWdyYXBoLXVwLWFycm93JywKICAgICAgICBwYXRoOiAnL21hbmFnZS9hbmFseXNpcy9mb3JlY2FzdCcsCiAgICAgICAgYWRtaW5Pbmx5OiB0cnVlLAogICAgICB9LAogICAgICB7CiAgICAgICAgaWQ6ICdlbnRlcnByaXNlLXJlcG9ydCcsCiAgICAgICAgbGFiZWw6ICdlbnRlcnByaXNlUmVwb3J0JywKICAgICAgICBpY29uOiAnYmktZmlsZS1lYXJtYXJrLWJhci1ncmFwaCcsCiAgICAgICAgcGF0aDogJy9tYW5hZ2UvYW5hbHlzaXMvZW50ZXJwcmlzZS1yZXBvcnQnLAogICAgICAgIGFkbWluT25seTogdHJ1ZSwKICAgICAgfSwKICAgICAgewogICAgICAgIGlkOiAnY29udmVyc2F0aW9uLWhpc3RvcnknLAogICAgICAgIGxhYmVsOiAnY29udmVyc2F0aW9uSGlzdG9yeScsCiAgICAgICAgaWNvbjogJ2JpLWNoYXQtc3F1YXJlLXRleHQnLAogICAgICAgIHBhdGg6ICcvbWFuYWdlL2FuYWx5c2lzL2NvbnZlcnNhdGlvbi1oaXN0b3J5JywKICAgICAgfSwKICAgICAgeyBpZDogJ21lc3NhZ2VzJywgbGFiZWw6ICdtZXNzYWdlcycsIGljb246ICdiaS1jaGF0LWRvdHMnLCBwYXRoOiAnL21hbmFnZS9tZXNzYWdlcycgfSwKICAgIF0sCiAgfSwKICB7CiAgICBpZDogJ2dvdmVybmFuY2UnLAogICAgdGl0bGU6ICdnb3Zlcm5hbmNlJywKICAgIGl0ZW1zOiBbCiAgICAgIHsgaWQ6ICdhdWRpdCcsIGxhYmVsOiAnYXVkaXRDZW50ZXInLCBpY29uOiAnYmktam91cm5hbC10ZXh0JywgcGF0aDogJy9tYW5hZ2UvYXVkaXQnIH0sCiAgICAgIHsKICAgICAgICBpZDogJ3F1b3RhJywKICAgICAgICBsYWJlbDogJ3F1b3RhQW5kQWxlcnRzJywKICAgICAgICBpY29uOiAnYmktc2xpZGVycycsCiAgICAgICAgcGF0aDogJy9tYW5hZ2UvcXVvdGEnLAogICAgICB9LAogICAgICB7CiAgICAgICAgaWQ6ICdjb21wbGlhbmNlJywKICAgICAgICBsYWJlbDogJ2NvbXBsaWFuY2VNYW5hZ2VtZW50JywKICAgICAgICBpY29uOiAnYmktZmlsZS1lYXJtYXJrLXRleHQnLAogICAgICAgIHBhdGg6ICcvbWFuYWdlL2NvbXBsaWFuY2UnLAogICAgICAgIGFkbWluT25seTogdHJ1ZSwKICAgICAgfSwKICAgICAgewogICAgICAgIGlkOiAnc2VjdXJpdHknLAogICAgICAgIGxhYmVsOiAnc2VjdXJpdHlDZW50ZXInLAogICAgICAgIGljb246ICdiaS1zaGllbGQnLAogICAgICAgIHBhdGg6ICcvbWFuYWdlL3NlY3VyaXR5JywKICAgICAgICBhZG1pbk9ubHk6IHRydWUsCiAgICAgIH0sCiAgICAgIHsKICAgICAgICBpZDogJ3BvbGljeS1ydWxlcycsCiAgICAgICAgbGFiZWw6ICdwb2xpY3lSdWxlcycsCiAgICAgICAgaWNvbjogJ2JpLXNoaWVsZC1jaGVjaycsCiAgICAgICAgcGF0aDogJy9tYW5hZ2UvcG9saWN5L3J1bGVzJywKICAgICAgICBhZG1pbk9ubHk6IHRydWUsCiAgICAgICAgZmVhdHVyZUZsYWc6ICdwb2xpY3knLAogICAgICB9LAogICAgXSwKICB9LAogIHsKICAgIGlkOiAndXNlcnMnLAogICAgdGl0bGU6ICd1c2VyJywKICAgIGl0ZW1zOiBbCiAgICAgIHsKICAgICAgICBpZDogJ3VzZXJzJywKICAgICAgICBsYWJlbDogJ3VzZXJNYW5hZ2VtZW50JywKICAgICAgICBpY29uOiAnYmktcGVvcGxlJywKICAgICAgICBwYXRoOiAnL21hbmFnZS91c2VycycsCiAgICAgICAgYWRtaW5Pbmx5OiB0cnVlLAogICAgICB9LAogICAgICB7CiAgICAgICAgaWQ6ICd0ZW5hbnRzJywKICAgICAgICBsYWJlbDogJ3RlbmFudE1hbmFnZW1lbnQnLAogICAgICAgIGljb246ICdiaS1idWlsZGluZycsCiAgICAgICAgcGF0aDogJy9tYW5hZ2UvdGVuYW50cycsCiAgICAgICAgcGxhdGZvcm1BZG1pbk9ubHk6IHRydWUsIC8vIEdsb2JhbCB0ZW5hbnQgbGlzdCAtIHBsYXRmb3JtIGFkbWluIG9ubHkKICAgICAgfSwKICAgIF0sCiAgfSwKICB7CiAgICBpZDogJ3Byb2plY3RzJywKICAgIHRpdGxlOiAncHJvamVjdHMnLAogICAgaXRlbXM6IFsKICAgICAgewogICAgICAgIGlkOiAncHJvamVjdHMnLAogICAgICAgIGxhYmVsOiAncHJvamVjdE1hbmFnZW1lbnQnLAogICAgICAgIGljb246ICdiaS1mb2xkZXInLAogICAgICAgIHBhdGg6ICcvbWFuYWdlL3Byb2plY3RzJywKICAgICAgfSwKICAgIF0sCiAgfSwKICB7CiAgICBpZDogJ3JlbW90ZScsCiAgICB0aXRsZTogJ3JlbW90ZVdvcmtzcGFjZXMnLAogICAgaXRlbXM6IFsKICAgICAgewogICAgICAgIGlkOiAnbWFjaGluZXMnLAogICAgICAgIGxhYmVsOiAncmVtb3RlTWFjaGluZXMnLAogICAgICAgIGljb246ICdiaS1wYy1kaXNwbGF5JywKICAgICAgICBwYXRoOiAnL21hbmFnZS9yZW1vdGUvbWFjaGluZXMnLAogICAgICAgIGFkbWluT25seTogdHJ1ZSwKICAgICAgfSwKICAgIF0sCiAgfSwKICB7CiAgICBpZDogJ3NldHRpbmdzJywKICAgIHRpdGxlOiAnc2V0dGluZ3MnLAogICAgaXRlbXM6IFsKICAgICAgewogICAgICAgIGlkOiAnYnJhbmRpbmcnLAogICAgICAgIGxhYmVsOiAnYnJhbmRpbmdTZXR0aW5ncycsCiAgICAgICAgaWNvbjogJ2JpLXBhbGV0dGUnLAogICAgICAgIHBhdGg6ICcvbWFuYWdlL3NldHRpbmdzL2JyYW5kaW5nJywKICAgICAgICBhZG1pbk9ubHk6IHRydWUsCiAgICAgIH0sCiAgICAgIHsKICAgICAgICBpZDogJ3NzbycsCiAgICAgICAgbGFiZWw6ICdzc29TZXR0aW5ncycsCiAgICAgICAgaWNvbjogJ2JpLWtleScsCiAgICAgICAgcGF0aDogJy9tYW5hZ2Uvc2V0dGluZ3Mvc3NvJywKICAgICAgICBhZG1pbk9ubHk6IHRydWUsCiAgICAgIH0sCiAgICAgIHsKICAgICAgICBpZDogJ2FwaS1rZXlzJywKICAgICAgICBsYWJlbDogJ2FwaUtleXMnLAogICAgICAgIGljb246ICdiaS1rZXktZmlsbCcsCiAgICAgICAgcGF0aDogJy9tYW5hZ2Uvc2V0dGluZ3MvYXBpLWtleXMnLAogICAgICAgIGFkbWluT25seTogdHJ1ZSwKICAgICAgfSwKICAgICAgewogICAgICAgIGlkOiAnZW5jcnlwdGlvbi1rZXlzJywKICAgICAgICBsYWJlbDogJ2VuY3J5cHRpb25LZXlzJywKICAgICAgICBpY29uOiAnYmktc2hpZWxkLWtleScsCiAgICAgICAgcGF0aDogJy9tYW5hZ2Uvc2V0dGluZ3MvZW5jcnlwdGlvbi1rZXlzJywKICAgICAgICBhZG1pbk9ubHk6IHRydWUsCiAgICAgIH0sCiAgICAgIHsKICAgICAgICBpZDogJ2V4dGVybmFsLWlzc3VlcnMnLAogICAgICAgIGxhYmVsOiAnZXh0ZXJuYWxJc3N1ZXJNYW5hZ2VtZW50JywKICAgICAgICBpY29uOiAnYmktcGVyc29uLWJhZGdlJywKICAgICAgICBwYXRoOiAnL21hbmFnZS9zZXR0aW5ncy9leHRlcm5hbC1pc3N1ZXJzJywKICAgICAgICBhZG1pbk9ubHk6IHRydWUsCiAgICAgIH0sCiAgICAgIHsKICAgICAgICBpZDogJ2FpLWFnZW50JywKICAgICAgICBsYWJlbDogJ2FpQWdlbnRTZXR0aW5ncycsCiAgICAgICAgaWNvbjogJ2JpLXJvYm90JywKICAgICAgICBwYXRoOiAnL21hbmFnZS9zZXR0aW5ncy9haS1hZ2VudCcsCiAgICAgICAgYWRtaW5Pbmx5OiB0cnVlLAogICAgICB9LAogICAgICB7CiAgICAgICAgaWQ6ICdub3RpZmljYXRpb24taW50ZWdyYXRpb24nLAogICAgICAgIGxhYmVsOiAnbm90aWZpY2F0aW9uSW50ZWdyYXRpb24nLAogICAgICAgIGljb246ICdiaS1iZWxsJywKICAgICAgICBwYXRoOiAnL21hbmFnZS9zZXR0aW5ncy9ub3RpZmljYXRpb24taW50ZWdyYXRpb24nLAogICAgICAgIGFkbWluT25seTogdHJ1ZSwKICAgICAgfSwKICAgICAgewogICAgICAgIGlkOiAnbW9kZWwtZ2F0ZXdheScsCiAgICAgICAgbGFiZWw6ICdtb2RlbEdhdGV3YXlDb25maWd1cmF0aW9uJywKICAgICAgICBpY29uOiAnYmktc2h1ZmZsZScsCiAgICAgICAgcGF0aDogJy9tYW5hZ2Uvc2V0dGluZ3MvbW9kZWwtZ2F0ZXdheScsCiAgICAgICAgYWRtaW5Pbmx5OiB0cnVlLAogICAgICAgIGZlYXR1cmVGbGFnOiAnbW9kZWxfZ2F0ZXdheScsCiAgICAgIH0sCiAgICBdLAogIH0sCl07CgovLyBMb2NhbCBzdG9yYWdlIGtleSBmb3IgY29sbGFwc2Ugc3RhdGUKY29uc3QgQ09MTEFQU0VfU1RBVEVfS0VZID0gJ21hbmFnZS1uYXYtY29sbGFwc2Utc3RhdGUnOwoKaW50ZXJmYWNlIE1hbmFnZUxheW91dFByb3BzIHsKICBjaGlsZHJlbj86IFJlYWN0LlJlYWN0Tm9kZTsKfQoKZXhwb3J0IGNvbnN0IE1hbmFnZUxheW91dDogUmVhY3QuRkM8TWFuYWdlTGF5b3V0UHJvcHM+ID0gKHsgY2hpbGRyZW4gfSkgPT4gewogIGNvbnN0IGxhbmd1YWdlID0gdXNlTGFuZ3VhZ2UoKTsKICBjb25zdCBsb2NhdGlvbiA9IHVzZUxvY2F0aW9uKCk7CiAgY29uc3QgY29sbGFwc2VkID0gdXNlU2lkZWJhckNvbGxhcHNlZCgpOwogIGNvbnN0IHsgdXNlciB9ID0gdXNlQXV0aCgpOwogIGNvbnN0IHBvbGljeUVuYWJsZWQgPSB1c2VQb2xpY3lFbmFibGVkKCk7CiAgY29uc3QgbW9kZWxHYXRld2F5RW5hYmxlZCA9IHVzZU1vZGVsR2F0ZXdheUVuYWJsZWQoKTsKCiAgLy8gSW5pdGlhbGl6ZSBjb2xsYXBzZSBzdGF0ZSBmcm9tIGxvY2FsU3RvcmFnZSBvciBkZWZhdWx0IHRvIG9ubHkgYWN0aXZlIHNlY3Rpb24gZXhwYW5kZWQKICBjb25zdCBnZXRJbml0aWFsQ29sbGFwc2VTdGF0ZSA9IHVzZUNhbGxiYWNrKCgpID0+IHsKICAgIHRyeSB7CiAgICAgIGNvbnN0IHNhdmVkID0gbG9jYWxTdG9yYWdlLmdldEl0ZW0oQ09MTEFQU0VfU1RBVEVfS0VZKTsKICAgICAgaWYgKHNhdmVkKSB7CiAgICAgICAgY29uc3QgcGFyc2VkID0gSlNPTi5wYXJzZShzYXZlZCk7CiAgICAgICAgLy8gVmFsaWRhdGUgYW5kIGNsZWFuIHVwIHRoZSBzYXZlZCBzdGF0ZQogICAgICAgIC8vIEVuc3VyZSBvbmx5IHZhbGlkIHNlY3Rpb24gSURzIGFyZSBwcmVzZW50CiAgICAgICAgY29uc3QgdmFsaWRTdGF0ZTogUmVjb3JkPHN0cmluZywgYm9vbGVhbj4gPSB7fTsKICAgICAgICBuYXZTZWN0aW9ucy5mb3JFYWNoKChzZWN0aW9uKSA9PiB7CiAgICAgICAgICBpZiAoc2VjdGlvbi5pZCBpbiBwYXJzZWQpIHsKICAgICAgICAgICAgdmFsaWRTdGF0ZVtzZWN0aW9uLmlkXSA9IHBhcnNlZFtzZWN0aW9uLmlkXTsKICAgICAgICAgIH0KICAgICAgICB9KTsKICAgICAgICByZXR1cm4gdmFsaWRTdGF0ZTsKICAgICAgfQogICAgfSBjYXRjaCAoZSkgewogICAgICBjb25zb2xlLmVycm9yKCdGYWlsZWQgdG8gbG9hZCBuYXYgY29sbGFwc2Ugc3RhdGU6JywgZSk7CiAgICB9CiAgICAvLyBEZWZhdWx0OiBhbGwgY29sbGFwc2VkICh3aWxsIGJlIGV4cGFuZGVkIGJ5IHVzZUVmZmVjdCBiYXNlZCBvbiBhY3RpdmVTZWN0aW9uKQogICAgcmV0dXJuIHt9OwogIH0sIFtdKTsKCiAgY29uc3QgW2NvbGxhcHNlZFNlY3Rpb25zLCBzZXRDb2xsYXBzZWRTZWN0aW9uc10gPQogICAgdXNlU3RhdGU8UmVjb3JkPHN0cmluZywgYm9vbGVhbj4+KGdldEluaXRpYWxDb2xsYXBzZVN0YXRlKTsKCiAgLy8gR2V0IGFjdGl2ZSBuYXYgaXRlbSBmcm9tIHBhdGggKHVzZSBsYXN0IHNlZ21lbnQgZm9yIG5lc3RlZCBwYXRocykKICBjb25zdCBnZXRBY3RpdmVOYXZJdGVtID0gdXNlQ2FsbGJhY2soKCkgPT4gewogICAgY29uc3QgcGF0aCA9IGxvY2F0aW9uLnBhdGhuYW1lOwogICAgY29uc3QgcGFydHMgPSBwYXRoLnNwbGl0KCcvJykuZmlsdGVyKEJvb2xlYW4pOwogICAgaWYgKHBhcnRzLmxlbmd0aCA+PSAyKSB7CiAgICAgIC8vIEZvciBuZXN0ZWQgcGF0aHMgbGlrZSAvbWFuYWdlL2FuYWx5c2lzL3RyZW5kLCB1c2UgdGhlIGxhc3Qgc2VnbWVudAogICAgICByZXR1cm4gcGFydHNbcGFydHMubGVuZ3RoIC0gMV07CiAgICB9CiAgICByZXR1cm4gJ2Rhc2hib2FyZCc7CiAgfSwgW2xvY2F0aW9uLnBhdGhuYW1lXSk7CgogIGNvbnN0IGFjdGl2ZU5hdkl0ZW0gPSBnZXRBY3RpdmVOYXZJdGVtKCk7CgogIC8vIEZpbmQgd2hpY2ggc2VjdGlvbiBjb250YWlucyB0aGUgYWN0aXZlIGl0ZW0KICBjb25zdCBnZXRBY3RpdmVTZWN0aW9uID0gdXNlQ2FsbGJhY2soKCkgPT4gewogICAgZm9yIChjb25zdCBzZWN0aW9uIG9mIG5hdlNlY3Rpb25zKSB7CiAgICAgIGlmIChzZWN0aW9uLml0ZW1zLnNvbWUoKGl0ZW0pID0+IGl0ZW0uaWQgPT09IGFjdGl2ZU5hdkl0ZW0pKSB7CiAgICAgICAgcmV0dXJuIHNlY3Rpb24uaWQ7CiAgICAgIH0KICAgIH0KICAgIHJldHVybiAnb3ZlcnZpZXcnOwogIH0sIFthY3RpdmVOYXZJdGVtXSk7CgogIGNvbnN0IGFjdGl2ZVNlY3Rpb24gPSBnZXRBY3RpdmVTZWN0aW9uKCk7CgogIC8vIEF1dG8tZXhwYW5kIGFjdGl2ZSBzZWN0aW9uIHdoZW4gaXQgY2hhbmdlcyAoYWNjb3JkaW9uIG1vZGU6IG9ubHkgb25lIHNlY3Rpb24gZXhwYW5kZWQpCiAgdXNlRWZmZWN0KCgpID0+IHsKICAgIHNldENvbGxhcHNlZFNlY3Rpb25zKChwcmV2KSA9PiB7CiAgICAgIC8vIENoZWNrIGlmIGN1cnJlbnQgc3RhdGUgYWxyZWFkeSBoYXMgb25seSB0aGUgYWN0aXZlIHNlY3Rpb24gZXhwYW5kZWQKICAgICAgY29uc3Qgb25seUFjdGl2ZUV4cGFuZGVkID0gbmF2U2VjdGlvbnMuZXZlcnkoKHNlY3Rpb24pID0+CiAgICAgICAgc2VjdGlvbi5pZCA9PT0gYWN0aXZlU2VjdGlvbiA/IHByZXZbc2VjdGlvbi5pZF0gPT09IGZhbHNlIDogcHJldltzZWN0aW9uLmlkXSAhPT0gZmFsc2UKICAgICAgKTsKCiAgICAgIGlmIChvbmx5QWN0aXZlRXhwYW5kZWQpIHsKICAgICAgICByZXR1cm4gcHJldjsgLy8gTm8gY2hhbmdlIG5lZWRlZAogICAgICB9CgogICAgICAvLyBGb3JjZSBvbmx5IGFjdGl2ZSBzZWN0aW9uIHRvIGJlIGV4cGFuZGVkLCBjb2xsYXBzZSBhbGwgb3RoZXJzCiAgICAgIGNvbnN0IG5ld1N0YXRlOiBSZWNvcmQ8c3RyaW5nLCBib29sZWFuPiA9IHt9OwogICAgICBuYXZTZWN0aW9ucy5mb3JFYWNoKChzZWN0aW9uKSA9PiB7CiAgICAgICAgbmV3U3RhdGVbc2VjdGlvbi5pZF0gPSBzZWN0aW9uLmlkICE9PSBhY3RpdmVTZWN0aW9uOwogICAgICB9KTsKICAgICAgbG9jYWxTdG9yYWdlLnNldEl0ZW0oQ09MTEFQU0VfU1RBVEVfS0VZLCBKU09OLnN0cmluZ2lmeShuZXdTdGF0ZSkpOwogICAgICByZXR1cm4gbmV3U3RhdGU7CiAgICB9KTsKICB9LCBbYWN0aXZlU2VjdGlvbl0pOwoKICAvLyBUb2dnbGUgc2VjdGlvbiBjb2xsYXBzZSAoYWNjb3JkaW9uIG1vZGU6IG9ubHkgb25lIHNlY3Rpb24gZXhwYW5kZWQgYXQgYSB0aW1lKQogIGNvbnN0IHRvZ2dsZVNlY3Rpb24gPSAoc2VjdGlvbklkOiBzdHJpbmcpID0+IHsKICAgIHNldENvbGxhcHNlZFNlY3Rpb25zKChwcmV2KSA9PiB7CiAgICAgIGNvbnN0IGlzQ3VycmVudGx5RXhwYW5kZWQgPSBwcmV2W3NlY3Rpb25JZF0gPT09IGZhbHNlOwogICAgICBpZiAoaXNDdXJyZW50bHlFeHBhbmRlZCkgewogICAgICAgIC8vIElmIGN1cnJlbnRseSBleHBhbmRlZCwgY29sbGFwc2UgaXQKICAgICAgICBjb25zdCBuZXdTdGF0ZSA9IHsgLi4ucHJldiwgW3NlY3Rpb25JZF06IHRydWUgfTsKICAgICAgICBsb2NhbFN0b3JhZ2Uuc2V0SXRlbShDT0xMQVBTRV9TVEFURV9LRVksIEpTT04uc3RyaW5naWZ5KG5ld1N0YXRlKSk7CiAgICAgICAgcmV0dXJuIG5ld1N0YXRlOwogICAgICB9IGVsc2UgewogICAgICAgIC8vIElmIGN1cnJlbnRseSBjb2xsYXBzZWQsIGV4cGFuZCBpdCBhbmQgY29sbGFwc2UgYWxsIG90aGVycwogICAgICAgIGNvbnN0IG5ld1N0YXRlOiBSZWNvcmQ8c3RyaW5nLCBib29sZWFuPiA9IHt9OwogICAgICAgIG5hdlNlY3Rpb25zLmZvckVhY2goKHNlY3Rpb24pID0+IHsKICAgICAgICAgIG5ld1N0YXRlW3NlY3Rpb24uaWRdID0gc2VjdGlvbi5pZCAhPT0gc2VjdGlvbklkOwogICAgICAgIH0pOwogICAgICAgIGxvY2FsU3RvcmFnZS5zZXRJdGVtKENPTExBUFNFX1NUQVRFX0tFWSwgSlNPTi5zdHJpbmdpZnkobmV3U3RhdGUpKTsKICAgICAgICByZXR1cm4gbmV3U3RhdGU7CiAgICAgIH0KICAgIH0pOwogIH07CgogIGNvbnN0IGhhbmRsZU5hdkNsaWNrID0gKGU6IFJlYWN0Lk1vdXNlRXZlbnQ8SFRNTEFuY2hvckVsZW1lbnQ+LCBkaXNhYmxlZD86IGJvb2xlYW4pID0+IHsKICAgIGlmIChkaXNhYmxlZCkgewogICAgICBlLnByZXZlbnREZWZhdWx0KCk7CiAgICAgIHJldHVybjsKICAgIH0KICAgIHVzZUFwcFN0b3JlLmdldFN0YXRlKCkuc2V0TW9iaWxlU2lkZWJhck9wZW4oZmFsc2UpOwogIH07CgogIGNvbnN0IHRvZ2dsZVNpZGViYXIgPSAoKSA9PiB7CiAgICB1c2VBcHBTdG9yZS5nZXRTdGF0ZSgpLnRvZ2dsZVNpZGViYXIoKTsKICB9OwoKICByZXR1cm4gKAogICAgPGRpdiBjbGFzc05hbWU9e2NuKCdtYW5hZ2UtbGF5b3V0JywgY29sbGFwc2VkICYmICdzaWRlYmFyLWNvbGxhcHNlZCcpfT4KICAgICAgey8qIFNpZGViYXIgKi99CiAgICAgIDxuYXYgY2xhc3NOYW1lPXtjbignbWFuYWdlLXNpZGViYXInLCBjb2xsYXBzZWQgJiYgJ2NvbGxhcHNlZCcpfT4KICAgICAgICB7LyogTG9nbyAqL30KICAgICAgICA8ZGl2IGNsYXNzTmFtZT0ic2lkZWJhci1oZWFkZXIiPgogICAgICAgICAgPGRpdiBjbGFzc05hbWU9ImxvZ28iPgogICAgICAgICAgICA8aW1nCiAgICAgICAgICAgICAgc3JjPSIvc3RhdGljL2ljb25zL2ljb24uc3ZnIgogICAgICAgICAgICAgIGFsdD0iT3BlbiBBQ0UiCiAgICAgICAgICAgICAgc3R5bGU9e3sgd2lkdGg6ICcyOHB4JywgaGVpZ2h0OiAnMjhweCcgfX0KICAgICAgICAgICAgLz4KICAgICAgICAgICAgeyFjb2xsYXBzZWQgJiYgPHNwYW4gY2xhc3NOYW1lPSJsb2dvLXRleHQiPk9wZW4gQUNFPC9zcGFuPn0KICAgICAgICAgIDwvZGl2PgogICAgICAgIDwvZGl2PgoKICAgICAgICB7LyogTW9kZSBTd2l0Y2hlciAqL30KICAgICAgICB7IWNvbGxhcHNlZCAmJiAoCiAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT0ic2lkZWJhci1tb2RlLXN3aXRjaGVyIj4KICAgICAgICAgICAgPE1vZGVTd2l0Y2hlciAvPgogICAgICAgICAgPC9kaXY+CiAgICAgICAgKX0KCiAgICAgICAgey8qIE5hdmlnYXRpb24gU2VjdGlvbnMgKi99CiAgICAgICAgPGRpdiBjbGFzc05hbWU9InNpZGViYXItbmF2Ij4KICAgICAgICAgIHtuYXZTZWN0aW9ucy5tYXAoKHNlY3Rpb24pID0+IHsKICAgICAgICAgICAgY29uc3QgaXNDb2xsYXBzZWQgPSBjb2xsYXBzZWRTZWN0aW9uc1tzZWN0aW9uLmlkXSAhPT0gZmFsc2U7CiAgICAgICAgICAgIGNvbnN0IGlzQWN0aXZlID0gc2VjdGlvbi5pZCA9PT0gYWN0aXZlU2VjdGlvbjsKCiAgICAgICAgICAgIHJldHVybiAoCiAgICAgICAgICAgICAgPGRpdiBrZXk9e3NlY3Rpb24uaWR9IGNsYXNzTmFtZT17Y24oJ25hdi1zZWN0aW9uJywgaXNBY3RpdmUgJiYgJ2FjdGl2ZScpfT4KICAgICAgICAgICAgICAgIHsvKiBTZWN0aW9uIEhlYWRlciAtIENsaWNrYWJsZSB0byB0b2dnbGUgKi99CiAgICAgICAgICAgICAgICB7IWNvbGxhcHNlZCAmJiAoCiAgICAgICAgICAgICAgICAgIDxidXR0b24KICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9Im5hdi1zZWN0aW9uLWhlYWRlciIKICAgICAgICAgICAgICAgICAgICBvbkNsaWNrPXsoKSA9PiB0b2dnbGVTZWN0aW9uKHNlY3Rpb24uaWQpfQogICAgICAgICAgICAgICAgICAgIGFyaWEtZXhwYW5kZWQ9eyFpc0NvbGxhcHNlZH0KICAgICAgICAgICAgICAgICAgPgogICAgICAgICAgICAgICAgICAgIDxzcGFuIGNsYXNzTmFtZT0ibmF2LXNlY3Rpb24tdGl0bGUiPnt0KHNlY3Rpb24udGl0bGUsIGxhbmd1YWdlKX08L3NwYW4+CiAgICAgICAgICAgICAgICAgICAgPGkKICAgICAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT17Y24oCiAgICAgICAgICAgICAgICAgICAgICAgICdiaScsCiAgICAgICAgICAgICAgICAgICAgICAgICdiaS1jaGV2cm9uLWRvd24nLAogICAgICAgICAgICAgICAgICAgICAgICAnbmF2LXNlY3Rpb24tY2hldnJvbicsCiAgICAgICAgICAgICAgICAgICAgICAgIGlzQ29sbGFwc2VkICYmICdjb2xsYXBzZWQnCiAgICAgICAgICAgICAgICAgICAgICApfQogICAgICAgICAgICAgICAgICAgIC8+CiAgICAgICAgICAgICAgICAgIDwvYnV0dG9uPgogICAgICAgICAgICAgICAgKX0KICAgICAgICAgICAgICAgIHsvKiBTZWN0aW9uIEl0ZW1zICovfQogICAgICAgICAgICAgICAgPHVsCiAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT17Y24oCiAgICAgICAgICAgICAgICAgICAgJ25hdi1zZWN0aW9uLWl0ZW1zJywKICAgICAgICAgICAgICAgICAgICBpc0NvbGxhcHNlZCAmJiAnY29sbGFwc2VkJywKICAgICAgICAgICAgICAgICAgICBjb2xsYXBzZWQgJiYgJ3NpZGViYXItY29sbGFwc2VkJwogICAgICAgICAgICAgICAgICApfQogICAgICAgICAgICAgICAgPgogICAgICAgICAgICAgICAgICB7c2VjdGlvbi5pdGVtcy5tYXAoKGl0ZW0pID0+IHsKICAgICAgICAgICAgICAgICAgICBjb25zdCBpc0FkbWluQ2hlY2sgPSBpdGVtLmFkbWluT25seSAmJiAhaXNBZG1pbih1c2VyKTsKICAgICAgICAgICAgICAgICAgICBjb25zdCBpc1BsYXRmb3JtQWRtaW5DaGVjayA9CiAgICAgICAgICAgICAgICAgICAgICBpdGVtLnBsYXRmb3JtQWRtaW5Pbmx5ICYmICFjYW5NYW5hZ2VBbGxUZW5hbnRzKHVzZXIpOwogICAgICAgICAgICAgICAgICAgIGNvbnN0IGlzRmVhdHVyZURpc2FibGVkID0KICAgICAgICAgICAgICAgICAgICAgIChpdGVtLmZlYXR1cmVGbGFnID09PSAncG9saWN5JyAmJiAhcG9saWN5RW5hYmxlZCkgfHwKICAgICAgICAgICAgICAgICAgICAgIChpdGVtLmZlYXR1cmVGbGFnID09PSAnbW9kZWxfZ2F0ZXdheScgJiYgIW1vZGVsR2F0ZXdheUVuYWJsZWQpOwogICAgICAgICAgICAgICAgICAgIC8vIGVzbGludC1kaXNhYmxlLW5leHQtbGluZSBAdHlwZXNjcmlwdC1lc2xpbnQvcHJlZmVyLW51bGxpc2gtY29hbGVzY2luZwogICAgICAgICAgICAgICAgICAgIGNvbnN0IGlzRGlzYWJsZWQgPSBpc0FkbWluQ2hlY2sgfHwgaXNQbGF0Zm9ybUFkbWluQ2hlY2sgfHwgaXNGZWF0dXJlRGlzYWJsZWQ7CiAgICAgICAgICAgICAgICAgICAgcmV0dXJuICgKICAgICAgICAgICAgICAgICAgICAgIDxsaSBrZXk9e2l0ZW0uaWR9PgogICAgICAgICAgICAgICAgICAgICAgICA8TGluawogICAgICAgICAgICAgICAgICAgICAgICAgIHRvPXtpdGVtLnBhdGh9CiAgICAgICAgICAgICAgICAgICAgICAgICAgY2xhc3NOYW1lPXtjbigKICAgICAgICAgICAgICAgICAgICAgICAgICAgICduYXYtaXRlbScsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICBhY3RpdmVOYXZJdGVtID09PSBpdGVtLmlkICYmICFpc0Rpc2FibGVkICYmICdhY3RpdmUnLAogICAgICAgICAgICAgICAgICAgICAgICAgICAgaXNEaXNhYmxlZCAmJiAnZGlzYWJsZWQnCiAgICAgICAgICAgICAgICAgICAgICAgICAgKX0KICAgICAgICAgICAgICAgICAgICAgICAgICBvbkNsaWNrPXsoZSkgPT4gaGFuZGxlTmF2Q2xpY2soZSwgaXNEaXNhYmxlZCl9CiAgICAgICAgICAgICAgICAgICAgICAgICAgdGl0bGU9ewogICAgICAgICAgICAgICAgICAgICAgICAgICAgY29sbGFwc2VkCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgID8gdChpdGVtLmxhYmVsLCBsYW5ndWFnZSkKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgOiBpc0Rpc2FibGVkCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPyB0KCdhZG1pbk9ubHknLCBsYW5ndWFnZSkKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA6IHVuZGVmaW5lZAogICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgPgogICAgICAgICAgICAgICAgICAgICAgICAgIDxpIGNsYXNzTmFtZT17Y24oJ2JpJywgaXRlbS5pY29uKX0gLz4KICAgICAgICAgICAgICAgICAgICAgICAgICB7IWNvbGxhcHNlZCAmJiA8c3Bhbj57dChpdGVtLmxhYmVsLCBsYW5ndWFnZSl9PC9zcGFuPn0KICAgICAgICAgICAgICAgICAgICAgICAgPC9MaW5rPgogICAgICAgICAgICAgICAgICAgICAgPC9saT4KICAgICAgICAgICAgICAgICAgICApOwogICAgICAgICAgICAgICAgICB9KX0KICAgICAgICAgICAgICAgIDwvdWw+CiAgICAgICAgICAgICAgPC9kaXY+CiAgICAgICAgICAgICk7CiAgICAgICAgICB9KX0KICAgICAgICA8L2Rpdj4KCiAgICAgICAgey8qIENvbGxhcHNlIFRvZ2dsZSAqL30KICAgICAgICA8YnV0dG9uCiAgICAgICAgICBjbGFzc05hbWU9InNpZGViYXItdG9nZ2xlIgogICAgICAgICAgb25DbGljaz17dG9nZ2xlU2lkZWJhcn0KICAgICAgICAgIGFyaWEtbGFiZWw9e2NvbGxhcHNlZCA/ICdFeHBhbmQgc2lkZWJhcicgOiAnQ29sbGFwc2Ugc2lkZWJhcid9CiAgICAgICAgPgogICAgICAgICAgPGkgY2xhc3NOYW1lPXtjbignYmknLCBjb2xsYXBzZWQgPyAnYmktY2hldnJvbi1yaWdodCcgOiAnYmktY2hldnJvbi1sZWZ0Jyl9IC8+CiAgICAgICAgPC9idXR0b24+CiAgICAgIDwvbmF2PgoKICAgICAgey8qIE1haW4gQ29udGVudCAqL30KICAgICAgPGRpdiBjbGFzc05hbWU9Im1hbmFnZS1tYWluIj4KICAgICAgICA8SGVhZGVyIC8+CiAgICAgICAgPG1haW4gY2xhc3NOYW1lPSJtYW5hZ2UtY29udGVudCI+e2NoaWxkcmVuID8/IDxPdXRsZXQgLz59PC9tYWluPgogICAgICA8L2Rpdj4KICAgIDwvZGl2PgogICk7Cn07Cg==
+/**
+ * ManageLayout Component - Sidebar navigation layout for Manage Mode
+ *
+ * Layout structure:
+ * - Left: Navigation sidebar with grouped menu items (collapsible groups)
+ * - Right: Main content area
+ *
+ * Navigation groups:
+ * - Overview: Dashboard
+ * - Analysis: Trend, Anomaly, ROI, Conversation History, Messages
+ * - Governance: Audit Center, Quota & Alerts, Compliance, Security Center
+ * - Users: Management, Tenants
+ * - Settings: SSO
+ *
+ * Features:
+ * - Collapsible navigation groups
+ * - Active group auto-expands
+ * - Collapse state persisted to localStorage
+ * - Admin-only items are disabled for non-admin users
+ */
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { Outlet, useLocation, Link } from 'react-router-dom';
+import { cn } from '@/utils';
+import {
+  useLanguage,
+  useSidebarCollapsed,
+  usePolicyEnabled,
+  useModelGatewayEnabled,
+} from '@/store';
+import { useAppStore } from '@/store';
+import { useAuth } from '@/hooks';
+import { t } from '@/i18n';
+import { ModeSwitcher } from '@/components/common';
+import { Header } from './Header';
+import { isAdmin, canManageAllTenants } from '@/utils/permissions';
+
+/**
+ * Navigation item configuration.
+ *
+ * Permission markers:
+ * - adminOnly: Accessible by any admin role (admin, platform_admin, tenant_admin)
+ * - platformAdminOnly: Accessible only by platform-level admins (admin, platform_admin)
+ *   Used for global/跨租户 features like tenant management
+ */
+interface NavItem {
+  id: string;
+  label: string;
+  icon: string;
+  path: string;
+  adminOnly?: boolean;
+  platformAdminOnly?: boolean;
+  featureFlag?: 'policy' | 'model_gateway' | 'run_timeline' | 'autonomous';
+}
+
+interface NavSection {
+  id: string;
+  title: string;
+  items: NavItem[];
+}
+
+// Optimized navigation structure with merged pages
+// Items with adminOnly: true are only accessible by admin users
+const navSections: NavSection[] = [
+  {
+    id: 'overview',
+    title: 'overview',
+    items: [
+      { id: 'dashboard', label: 'dashboard', icon: 'bi-speedometer2', path: '/manage/dashboard' },
+    ],
+  },
+  {
+    id: 'analysis',
+    title: 'analysis',
+    items: [
+      { id: 'trend', label: 'tokenTrend', icon: 'bi-graph-up', path: '/manage/analysis/trend' },
+      {
+        id: 'request-dashboard',
+        label: 'requestStatistics',
+        icon: 'bi-lightning',
+        path: '/manage/analysis/request-dashboard',
+      },
+      {
+        id: 'anomaly',
+        label: 'anomalyDetection',
+        icon: 'bi-exclamation-triangle',
+        path: '/manage/analysis/anomaly',
+      },
+      { id: 'roi', label: 'roiAnalysis', icon: 'bi-currency-dollar', path: '/manage/analysis/roi' },
+      {
+        id: 'forecast',
+        label: 'usageForecast',
+        icon: 'bi-graph-up-arrow',
+        path: '/manage/analysis/forecast',
+        adminOnly: true,
+      },
+      {
+        id: 'enterprise-report',
+        label: 'enterpriseReport',
+        icon: 'bi-file-earmark-bar-graph',
+        path: '/manage/analysis/enterprise-report',
+        adminOnly: true,
+      },
+      {
+        id: 'conversation-history',
+        label: 'conversationHistory',
+        icon: 'bi-chat-square-text',
+        path: '/manage/analysis/conversation-history',
+      },
+      { id: 'messages', label: 'messages', icon: 'bi-chat-dots', path: '/manage/messages' },
+    ],
+  },
+  {
+    id: 'governance',
+    title: 'governance',
+    items: [
+      { id: 'audit', label: 'auditCenter', icon: 'bi-journal-text', path: '/manage/audit' },
+      {
+        id: 'quota',
+        label: 'quotaAndAlerts',
+        icon: 'bi-sliders',
+        path: '/manage/quota',
+      },
+      {
+        id: 'compliance',
+        label: 'complianceManagement',
+        icon: 'bi-file-earmark-text',
+        path: '/manage/compliance',
+        adminOnly: true,
+      },
+      {
+        id: 'security',
+        label: 'securityCenter',
+        icon: 'bi-shield',
+        path: '/manage/security',
+        adminOnly: true,
+      },
+      {
+        id: 'policy-rules',
+        label: 'policyRules',
+        icon: 'bi-shield-check',
+        path: '/manage/policy/rules',
+        adminOnly: true,
+        featureFlag: 'policy',
+      },
+    ],
+  },
+  {
+    id: 'users',
+    title: 'user',
+    items: [
+      {
+        id: 'users',
+        label: 'userManagement',
+        icon: 'bi-people',
+        path: '/manage/users',
+        adminOnly: true,
+      },
+      {
+        id: 'tenants',
+        label: 'tenantManagement',
+        icon: 'bi-building',
+        path: '/manage/tenants',
+        platformAdminOnly: true, // Global tenant list - platform admin only
+      },
+    ],
+  },
+  {
+    id: 'projects',
+    title: 'projects',
+    items: [
+      {
+        id: 'projects',
+        label: 'projectManagement',
+        icon: 'bi-folder',
+        path: '/manage/projects',
+      },
+    ],
+  },
+  {
+    id: 'remote',
+    title: 'remoteWorkspaces',
+    items: [
+      {
+        id: 'machines',
+        label: 'remoteMachines',
+        icon: 'bi-pc-display',
+        path: '/manage/remote/machines',
+        adminOnly: true,
+      },
+    ],
+  },
+  {
+    id: 'settings',
+    title: 'settings',
+    items: [
+      {
+        id: 'branding',
+        label: 'brandingSettings',
+        icon: 'bi-palette',
+        path: '/manage/settings/branding',
+        adminOnly: true,
+      },
+      {
+        id: 'sso',
+        label: 'ssoSettings',
+        icon: 'bi-key',
+        path: '/manage/settings/sso',
+        adminOnly: true,
+      },
+      {
+        id: 'api-keys',
+        label: 'apiKeys',
+        icon: 'bi-key-fill',
+        path: '/manage/settings/api-keys',
+        adminOnly: true,
+      },
+      {
+        id: 'encryption-keys',
+        label: 'encryptionKeys',
+        icon: 'bi-shield-key',
+        path: '/manage/settings/encryption-keys',
+        adminOnly: true,
+      },
+      {
+        id: 'external-issuers',
+        label: 'externalIssuerManagement',
+        icon: 'bi-person-badge',
+        path: '/manage/settings/external-issuers',
+        adminOnly: true,
+      },
+      {
+        id: 'ai-agent',
+        label: 'aiAgentSettings',
+        icon: 'bi-robot',
+        path: '/manage/settings/ai-agent',
+        adminOnly: true,
+      },
+      {
+        id: 'notification-integration',
+        label: 'notificationIntegration',
+        icon: 'bi-bell',
+        path: '/manage/settings/notification-integration',
+        adminOnly: true,
+      },
+      {
+        id: 'model-gateway',
+        label: 'modelGatewayConfiguration',
+        icon: 'bi-shuffle',
+        path: '/manage/settings/model-gateway',
+        adminOnly: true,
+        featureFlag: 'model_gateway',
+      },
+    ],
+  },
+];
+
+// Local storage key for collapse state
+const COLLAPSE_STATE_KEY = 'manage-nav-collapse-state';
+
+interface ManageLayoutProps {
+  children?: React.ReactNode;
+}
+
+export const ManageLayout: React.FC<ManageLayoutProps> = ({ children }) => {
+  const language = useLanguage();
+  const location = useLocation();
+  const collapsed = useSidebarCollapsed();
+  const { user } = useAuth();
+  const policyEnabled = usePolicyEnabled();
+  const modelGatewayEnabled = useModelGatewayEnabled();
+
+  // Initialize collapse state from localStorage or default to only active section expanded
+  const getInitialCollapseState = useCallback(() => {
+    try {
+      const saved = localStorage.getItem(COLLAPSE_STATE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        // Validate and clean up the saved state
+        // Ensure only valid section IDs are present
+        const validState: Record<string, boolean> = {};
+        navSections.forEach((section) => {
+          if (section.id in parsed) {
+            validState[section.id] = parsed[section.id];
+          }
+        });
+        return validState;
+      }
+    } catch (e) {
+      console.error('Failed to load nav collapse state:', e);
+    }
+    // Default: all collapsed (will be expanded by useEffect based on activeSection)
+    return {};
+  }, []);
+
+  const [collapsedSections, setCollapsedSections] =
+    useState<Record<string, boolean>>(getInitialCollapseState);
+
+  // Get active nav item from path (use last segment for nested paths)
+  const getActiveNavItem = useCallback(() => {
+    const path = location.pathname;
+    const parts = path.split('/').filter(Boolean);
+    if (parts.length >= 2) {
+      // For nested paths like /manage/analysis/trend, use the last segment
+      return parts[parts.length - 1];
+    }
+    return 'dashboard';
+  }, [location.pathname]);
+
+  const activeNavItem = getActiveNavItem();
+
+  // Find which section contains the active item
+  const getActiveSection = useCallback(() => {
+    for (const section of navSections) {
+      if (section.items.some((item) => item.id === activeNavItem)) {
+        return section.id;
+      }
+    }
+    return 'overview';
+  }, [activeNavItem]);
+
+  const activeSection = getActiveSection();
+
+  // Auto-expand active section when it changes (accordion mode: only one section expanded)
+  useEffect(() => {
+    setCollapsedSections((prev) => {
+      // Check if current state already has only the active section expanded
+      const onlyActiveExpanded = navSections.every((section) =>
+        section.id === activeSection ? prev[section.id] === false : prev[section.id] !== false
+      );
+
+      if (onlyActiveExpanded) {
+        return prev; // No change needed
+      }
+
+      // Force only active section to be expanded, collapse all others
+      const newState: Record<string, boolean> = {};
+      navSections.forEach((section) => {
+        newState[section.id] = section.id !== activeSection;
+      });
+      localStorage.setItem(COLLAPSE_STATE_KEY, JSON.stringify(newState));
+      return newState;
+    });
+  }, [activeSection]);
+
+  // Toggle section collapse (accordion mode: only one section expanded at a time)
+  const toggleSection = (sectionId: string) => {
+    setCollapsedSections((prev) => {
+      const isCurrentlyExpanded = prev[sectionId] === false;
+      if (isCurrentlyExpanded) {
+        // If currently expanded, collapse it
+        const newState = { ...prev, [sectionId]: true };
+        localStorage.setItem(COLLAPSE_STATE_KEY, JSON.stringify(newState));
+        return newState;
+      } else {
+        // If currently collapsed, expand it and collapse all others
+        const newState: Record<string, boolean> = {};
+        navSections.forEach((section) => {
+          newState[section.id] = section.id !== sectionId;
+        });
+        localStorage.setItem(COLLAPSE_STATE_KEY, JSON.stringify(newState));
+        return newState;
+      }
+    });
+  };
+
+  const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, disabled?: boolean) => {
+    if (disabled) {
+      e.preventDefault();
+      return;
+    }
+    useAppStore.getState().setMobileSidebarOpen(false);
+  };
+
+  const toggleSidebar = () => {
+    useAppStore.getState().toggleSidebar();
+  };
+
+  return (
+    <div className={cn('manage-layout', collapsed && 'sidebar-collapsed')}>
+      {/* Sidebar */}
+      <nav className={cn('manage-sidebar', collapsed && 'collapsed')}>
+        {/* Logo */}
+        <div className="sidebar-header">
+          <div className="logo">
+            <img
+              src="/static/icons/icon.svg"
+              alt="Open ACE"
+              style={{ width: '28px', height: '28px' }}
+            />
+            {!collapsed && <span className="logo-text">Open ACE</span>}
+          </div>
+        </div>
+
+        {/* Mode Switcher */}
+        {!collapsed && (
+          <div className="sidebar-mode-switcher">
+            <ModeSwitcher />
+          </div>
+        )}
+
+        {/* Navigation Sections */}
+        <div className="sidebar-nav">
+          {navSections.map((section) => {
+            const isCollapsed = collapsedSections[section.id] !== false;
+            const isActive = section.id === activeSection;
+
+            return (
+              <div key={section.id} className={cn('nav-section', isActive && 'active')}>
+                {/* Section Header - Clickable to toggle */}
+                {!collapsed && (
+                  <button
+                    className="nav-section-header"
+                    onClick={() => toggleSection(section.id)}
+                    aria-expanded={!isCollapsed}
+                  >
+                    <span className="nav-section-title">{t(section.title, language)}</span>
+                    <i
+                      className={cn(
+                        'bi',
+                        'bi-chevron-down',
+                        'nav-section-chevron',
+                        isCollapsed && 'collapsed'
+                      )}
+                    />
+                  </button>
+                )}
+                {/* Section Items */}
+                <ul
+                  className={cn(
+                    'nav-section-items',
+                    isCollapsed && 'collapsed',
+                    collapsed && 'sidebar-collapsed'
+                  )}
+                >
+                  {section.items.map((item) => {
+                    const isAdminCheck = item.adminOnly && !isAdmin(user);
+                    const isPlatformAdminCheck =
+                      item.platformAdminOnly && !canManageAllTenants(user);
+                    const isFeatureDisabled =
+                      (item.featureFlag === 'policy' && !policyEnabled) ||
+                      (item.featureFlag === 'model_gateway' && !modelGatewayEnabled);
+                    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+                    const isDisabled = isAdminCheck || isPlatformAdminCheck || isFeatureDisabled;
+                    return (
+                      <li key={item.id}>
+                        <Link
+                          to={item.path}
+                          className={cn(
+                            'nav-item',
+                            activeNavItem === item.id && !isDisabled && 'active',
+                            isDisabled && 'disabled'
+                          )}
+                          onClick={(e) => handleNavClick(e, isDisabled)}
+                          title={
+                            collapsed
+                              ? t(item.label, language)
+                              : isDisabled
+                                ? t('adminOnly', language)
+                                : undefined
+                          }
+                        >
+                          <i className={cn('bi', item.icon)} />
+                          {!collapsed && <span>{t(item.label, language)}</span>}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Collapse Toggle */}
+        <button
+          className="sidebar-toggle"
+          onClick={toggleSidebar}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          <i className={cn('bi', collapsed ? 'bi-chevron-right' : 'bi-chevron-left')} />
+        </button>
+      </nav>
+
+      {/* Main Content */}
+      <div className="manage-main">
+        <Header />
+        <main className="manage-content">{children ?? <Outlet />}</main>
+      </div>
+    </div>
+  );
+};

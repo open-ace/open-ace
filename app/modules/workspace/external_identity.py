@@ -1,1 +1,405 @@
-IiIiU2lnbmVkIGlkZW50aXR5IHZlcmlmaWNhdGlvbiBmb3IgZXh0ZXJuYWwgYXBwbGljYXRpb25zLgoKRXhwbGljaXQgbWFwcGluZ3MgbmV2ZXIgY3JlYXRlIHVzZXJzLCBtYXRjaCBlbWFpbHMsIG9yIGNvbmZlciBhZG1pbmlzdHJhdG9yIHJvbGVzLgpUaGUgY2FwYWJpbGl0eSBwcm9iZSByZXBvcnRzIHdoYXQgdGhlIGRlcGxveW1lbnQgYWxsb3dzOyB0aGUgdG9rZW4gZXhjaGFuZ2UKaXNzdWVzIGEgc2hvcnQtbGl2ZWQgc2NvcGVkIHByb3h5IHRva2VuIGZvciB0aGUgbWFwcGVkIHVzZXIuIFRoZSBzaWduYXR1cmUgaXMKc2NvcGVkIHRvIHRoZSBleGFjdCBtZXRob2QsIGF1ZGllbmNlIGFuZCBib2R5IGJ5dGVzLgoKSXNzdWUgIzM1MDA6IEFkZGVkIGRhdGFiYXNlLWJhY2tlZCBwb2xpY3kgbG9hZGluZyB3aXRoIGZpbGUgZmFsbGJhY2suCiIiIgoKaW1wb3J0IGhhc2hsaWIKaW1wb3J0IGhtYWMKaW1wb3J0IGpzb24KaW1wb3J0IG9zCmltcG9ydCByZQppbXBvcnQgc2VjcmV0cwppbXBvcnQgc3RhdApmcm9tIHR5cGluZyBpbXBvcnQgQW55CgpfVU5LTk9XTl9JU1NVRVJfU0VDUkVUID0gc2VjcmV0cy50b2tlbl9ieXRlcygzMikKIyBMMSBoYXJkZW5pbmc6IHZlcmlmeV9zaWduZWRfcmVxdWVzdCBtdXN0IHJ1biB0aGUga2V5ZWQgY29tcGFyaXNvbiBmb3IKIyBFVkVSWSBpc3N1ZXIgbmFtZSwga25vd24gb3Igbm90LCBzbyB0aGUgZmFpbHVyZSBwYXRoIG5ldmVyIHJldmVhbHMgd2hpY2gKIyBpc3N1ZXJzIGV4aXN0IHZpYSBhIHRpbWluZyBkaWZmZXJlbmNlLiBUaGF0IGRlY295IGNvbXB1dGF0aW9uIG5lZWRzIHNvbWUKIyBhdWRpZW5jZSB2YWx1ZSB0byBidWlsZCB0aGUgZnJhbWVkIHN0cmluZyB3aXRoIC0tIGl0IGlzIG5ldmVyIGNvbXBhcmVkCiMgYWdhaW5zdCBhbnl0aGluZywgc28gYW55IGZpeGVkIHBsYWNlaG9sZGVyIHdvcmtzLiBEbyBub3QgcmV1c2UgYSBtYW5kYXRvcnkKIyBwb2xpY3ktc2NoZW1hIHZhbHVlIGhlcmU6IGF1ZGllbmNlIGJlY2FtZSBhIHJlcXVpcmVkIHBlci1pc3N1ZXIgZmllbGQsIGFuZAojIGFuIGVhcmxpZXIgcmV2aXNpb24gZmVkIHRoYXQgcmVxdWlyZW1lbnQgaW50byBgYXVkaWVuY2VzW2lzc3Vlcl1gIChhIGRpcmVjdAojIGluZGV4KSBmb3IgdGhpcyBleGFjdCBjYWxsLCB3aGljaCByYWlzZXMgS2V5RXJyb3IgZm9yIHVua25vd24gaXNzdWVycyBhbmQKIyBza2lwcyB0aGUgZGVjb3kgY29tcHV0YXRpb24gLS0gYW5kIHRoZSBITUFDIGNvbXBhcmlzb24gLS0gZW50aXJlbHkuCl9VTktOT1dOX0lTU1VFUl9BVURJRU5DRSA9ICJvcGVuYWNlIgppbXBvcnQgdGltZQoKUEFUSCA9ICIvYXBpL2ludGVncmF0aW9ucy9leHRlcm5hbC9jYXBhYmlsaXRpZXMiClRPS0VOX1BBVEggPSAiL2FwaS9pbnRlZ3JhdGlvbnMvZXh0ZXJuYWwvdG9rZW4iCiMgVG9rZW4gVFRMIGJvdW5kczogYW4gZXhjaGFuZ2UgbWF5IHJlcXVlc3QgbGVzcywgbmV2ZXIgbW9yZS4KREVGQVVMVF9UVExfU0VDT05EUyA9IDkwMApNQVhfVFRMX1NFQ09ORFMgPSAzNjAwCklERU5USUZJRVIgPSByZS5jb21waWxlKHIiW0EtWmEtejAtOV1bQS1aYS16MC05Xy1dezAsNzl9XFoiKQoKCmNsYXNzIERlbGVnYXRpb25EZW5pZWQoRXhjZXB0aW9uKToKICAgICIiIlNpZ25lZC1yZXF1ZXN0IHZlcmlmaWNhdGlvbiBmYWlsZWQ7IGNhbGxlcnMgbXVzdCBub3QgcmV2ZWFsIHdoaWNoIGNoZWNrLiIiIgoKICAgIHBhc3MKCgpkZWYgcHJpdmF0ZV9maWxlKHBhdGgsIGxpbWl0KToKICAgIGlmIG5vdCBpc2luc3RhbmNlKHBhdGgsIHN0cikgb3Igbm90IG9zLnBhdGguaXNhYnMocGF0aCk6CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiQW4gYWJzb2x1dGUgcHJpdmF0ZSBwb2xpY3kgcGF0aCBpcyByZXF1aXJlZCIpCiAgICB3aXRoIG9wZW4ocGF0aCwgInJiIikgYXMgc291cmNlOgogICAgICAgIGluZm8gPSBvcy5mc3RhdChzb3VyY2UuZmlsZW5vKCkpCiAgICAgICAgaWYgbm90IHN0YXQuU19JU1JFRyhpbmZvLnN0X21vZGUpIG9yIGluZm8uc3RfbW9kZSAmIDBvMDc3OgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJQcml2YXRlIHJlZ3VsYXIgZmlsZSByZXF1aXJlZCIpCiAgICAgICAgcmF3ID0gc291cmNlLnJlYWQobGltaXQgKyAxKQogICAgaWYgbGVuKHJhdykgPiBsaW1pdDoKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJQb2xpY3kgZmlsZSB0b28gbGFyZ2UiKQogICAgcmV0dXJuIHJhdwoKCmRlZiBzdHJpY3RfanNvbihyYXcpOgogICAgZGVmIHVuaXF1ZShwYWlycyk6CiAgICAgICAgcmVzdWx0ID0ge30KICAgICAgICBmb3Iga2V5LCB2YWx1ZSBpbiBwYWlyczoKICAgICAgICAgICAgaWYga2V5IGluIHJlc3VsdDoKICAgICAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkR1cGxpY2F0ZSBKU09OIGZpZWxkIikKICAgICAgICAgICAgcmVzdWx0W2tleV0gPSB2YWx1ZQogICAgICAgIHJldHVybiByZXN1bHQKCiAgICByZXR1cm4ganNvbi5sb2FkcyhyYXcsIG9iamVjdF9wYWlyc19ob29rPXVuaXF1ZSkKCgpkZWYgbG9hZF9wb2xpY3kocGF0aCk6CiAgICBwb2xpY3kgPSBzdHJpY3RfanNvbihwcml2YXRlX2ZpbGUocGF0aCwgMjYyMTQ0KSkKICAgIGlmIG5vdCBpc2luc3RhbmNlKHBvbGljeSwgZGljdCkgb3Igc2V0KHBvbGljeSkgIT0geyJpc3N1ZXJzIiwgIm1hcHBpbmdzIn06CiAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiSW52YWxpZCBkZWxlZ2F0aW9uIHBvbGljeSIpCiAgICBpZiBub3QgaXNpbnN0YW5jZShwb2xpY3lbImlzc3VlcnMiXSwgbGlzdCkgb3Igbm90IGlzaW5zdGFuY2UocG9saWN5WyJtYXBwaW5ncyJdLCBsaXN0KToKICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJJbnZhbGlkIGRlbGVnYXRpb24gcG9saWN5IGxpc3RzIikKICAgIGlzc3VlcnMsIG1hcHBpbmdzLCBhdWRpZW5jZXMsIGV4Y2hhbmdlcyA9IHt9LCB7fSwge30sIHt9CiAgICBmb3IgaXNzdWVyIGluIHBvbGljeVsiaXNzdWVycyJdOgogICAgICAgICMgVGhlIGRlcGxveW1lbnQgYXVkaWVuY2UgaXMgbWFuZGF0b3J5OiBpdCBzY29wZXMgZXZlcnkgc2lnbmF0dXJlIHRvCiAgICAgICAgIyBvbmUgZGVwbG95bWVudCBzbyBhbiBpc3N1ZXIgc2VjcmV0IHJldXNlZCBhY3Jvc3Mgc3RhZ2luZyBhbmQKICAgICAgICAjIHByb2R1Y3Rpb24gY2FuIG5ldmVyIGNyb3NzLXZlcmlmeS4gRXhjaGFuZ2Ugc2V0dGluZ3MgYXJlIG9wdGlvbmFsCiAgICAgICAgIyBhdCBsb2FkIHRpbWU7IHRoZSBleGNoYW5nZSBpdHNlbGYgZmFpbHMgY2xvc2VkIHdoZW4gdGhleSBhcmUgYWJzZW50LgogICAgICAgIHJlcXVpcmVkID0geyJpZCIsICJzZWNyZXRfZmlsZSIsICJhdWRpZW5jZSJ9CiAgICAgICAgb3B0aW9uYWwgPSB7ImFsbG93ZWRfcHJvdmlkZXJzIiwgImFsbG93ZWRfbW9kZWxzIiwgIm1heF90dGxfc2Vjb25kcyJ9CiAgICAgICAgaWYgKAogICAgICAgICAgICBub3QgaXNpbnN0YW5jZShpc3N1ZXIsIGRpY3QpCiAgICAgICAgICAgIG9yIG5vdCByZXF1aXJlZC5pc3N1YnNldChpc3N1ZXIpCiAgICAgICAgICAgIG9yIHNldChpc3N1ZXIpIC0gcmVxdWlyZWQgLSBvcHRpb25hbAogICAgICAgICk6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkludmFsaWQgaXNzdWVyIikKICAgICAgICBuYW1lID0gaXNzdWVyWyJpZCJdCiAgICAgICAgaWYgbm90IGlzaW5zdGFuY2UobmFtZSwgc3RyKSBvciBub3QgSURFTlRJRklFUi5mdWxsbWF0Y2gobmFtZSkgb3IgbmFtZSBpbiBpc3N1ZXJzOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJJbnZhbGlkIGlzc3VlciBpZGVudGlmaWVyIikKICAgICAgICBhdWRpZW5jZSA9IGlzc3VlclsiYXVkaWVuY2UiXQogICAgICAgIGlmIG5vdCBpc2luc3RhbmNlKGF1ZGllbmNlLCBzdHIpIG9yIG5vdCBJREVOVElGSUVSLmZ1bGxtYXRjaChhdWRpZW5jZSk6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkludmFsaWQgaXNzdWVyIGF1ZGllbmNlIikKICAgICAgICBrZXkgPSBwcml2YXRlX2ZpbGUoaXNzdWVyWyJzZWNyZXRfZmlsZSJdLCA0MDk2KS5zdHJpcCgpCiAgICAgICAgaWYgbGVuKGtleSkgPCAzMjoKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiRGVsZWdhdGlvbiBzZWNyZXQgdG9vIHNob3J0IikKICAgICAgICBwcm92aWRlcnMgPSBpc3N1ZXIuZ2V0KCJhbGxvd2VkX3Byb3ZpZGVycyIpCiAgICAgICAgbW9kZWxzID0gaXNzdWVyLmdldCgiYWxsb3dlZF9tb2RlbHMiKQogICAgICAgIG1heF90dGwgPSBpc3N1ZXIuZ2V0KCJtYXhfdHRsX3NlY29uZHMiLCBERUZBVUxUX1RUTF9TRUNPTkRTKQogICAgICAgIGlmIHByb3ZpZGVycyBpcyBub3QgTm9uZSBhbmQgKAogICAgICAgICAgICBub3QgaXNpbnN0YW5jZShwcm92aWRlcnMsIGxpc3QpCiAgICAgICAgICAgIG9yIG5vdCBwcm92aWRlcnMKICAgICAgICAgICAgb3IgYW55KG5vdCBpc2luc3RhbmNlKHAsIHN0cikgb3Igbm90IElERU5USUZJRVIuZnVsbG1hdGNoKHApIGZvciBwIGluIHByb3ZpZGVycykKICAgICAgICApOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJJbnZhbGlkIGlzc3VlciBwcm92aWRlcnMiKQogICAgICAgIGlmIG1vZGVscyBpcyBub3QgTm9uZSBhbmQgKAogICAgICAgICAgICBub3QgaXNpbnN0YW5jZShtb2RlbHMsIGxpc3QpCiAgICAgICAgICAgIG9yIG5vdCBtb2RlbHMKICAgICAgICAgICAgb3IgYW55KG5vdCBpc2luc3RhbmNlKG0sIHN0cikgb3Igbm90IDEgPD0gbGVuKG0pIDw9IDE5MSBmb3IgbSBpbiBtb2RlbHMpCiAgICAgICAgKToKICAgICAgICAgICAgcmFpc2UgVmFsdWVFcnJvcigiSW52YWxpZCBpc3N1ZXIgbW9kZWxzIikKICAgICAgICBpZiAoCiAgICAgICAgICAgIG5vdCBpc2luc3RhbmNlKG1heF90dGwsIGludCkKICAgICAgICAgICAgb3IgaXNpbnN0YW5jZShtYXhfdHRsLCBib29sKQogICAgICAgICAgICBvciBub3QgMSA8PSBtYXhfdHRsIDw9IE1BWF9UVExfU0VDT05EUwogICAgICAgICk6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkludmFsaWQgaXNzdWVyIFRUTCIpCiAgICAgICAgaXNzdWVyc1tuYW1lXSA9IGtleQogICAgICAgIGF1ZGllbmNlc1tuYW1lXSA9IGF1ZGllbmNlCiAgICAgICAgZXhjaGFuZ2VzW25hbWVdID0gewogICAgICAgICAgICAicHJvdmlkZXJzIjogc2V0KHByb3ZpZGVycykgaWYgcHJvdmlkZXJzIGlzIG5vdCBOb25lIGVsc2Ugc2V0KCksCiAgICAgICAgICAgICJtb2RlbHMiOiBsaXN0KG1vZGVscykgaWYgbW9kZWxzIGlzIG5vdCBOb25lIGVsc2UgW10sCiAgICAgICAgICAgICJtYXhfdHRsX3NlY29uZHMiOiBtYXhfdHRsLAogICAgICAgIH0KICAgIGZpZWxkcyA9IHsiaXNzdWVyIiwgImV4dGVybmFsX29yZyIsICJleHRlcm5hbF91c2VyIiwgImV4dGVybmFsX2xvZ2luIiwgInRlbmFudF9pZCIsICJ1c2VyX2lkIn0KICAgIGZvciByb3cgaW4gcG9saWN5WyJtYXBwaW5ncyJdOgogICAgICAgIGlmIG5vdCBpc2luc3RhbmNlKHJvdywgZGljdCkgb3Igc2V0KHJvdykgIT0gZmllbGRzOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJJbnZhbGlkIG1hcHBpbmciKQogICAgICAgIGlmIGFueSgKICAgICAgICAgICAgbm90IGlzaW5zdGFuY2Uocm93W2ZpZWxkXSwgc3RyKQogICAgICAgICAgICBvciBub3QgMSA8PSBsZW4ocm93W2ZpZWxkXSkgPD0gMTkxCiAgICAgICAgICAgIG9yIGFueShvcmQoYykgPCAzMiBmb3IgYyBpbiByb3dbZmllbGRdKQogICAgICAgICAgICBmb3IgZmllbGQgaW4gKCJpc3N1ZXIiLCAiZXh0ZXJuYWxfb3JnIiwgImV4dGVybmFsX3VzZXIiLCAiZXh0ZXJuYWxfbG9naW4iKQogICAgICAgICk6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkludmFsaWQgZXh0ZXJuYWwgaWRlbnRpdHkiKQogICAgICAgIGlmIHJvd1siaXNzdWVyIl0gbm90IGluIGlzc3VlcnMgb3IgYW55KAogICAgICAgICAgICBub3QgaXNpbnN0YW5jZShyb3dbZmllbGRdLCBpbnQpIG9yIGlzaW5zdGFuY2Uocm93W2ZpZWxkXSwgYm9vbCkgb3Igcm93W2ZpZWxkXSA8PSAwCiAgICAgICAgICAgIGZvciBmaWVsZCBpbiAoInRlbmFudF9pZCIsICJ1c2VyX2lkIikKICAgICAgICApOgogICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJJbnZhbGlkIGxvY2FsIGlkZW50aXR5IikKICAgICAgICBrZXkgPSB0dXBsZSgKICAgICAgICAgICAgcm93W2ZpZWxkXSBmb3IgZmllbGQgaW4gKCJpc3N1ZXIiLCAiZXh0ZXJuYWxfb3JnIiwgImV4dGVybmFsX3VzZXIiLCAiZXh0ZXJuYWxfbG9naW4iKQogICAgICAgICkKICAgICAgICBpZiBrZXkgaW4gbWFwcGluZ3M6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIkFtYmlndW91cyBpZGVudGl0eSBtYXBwaW5nIikKICAgICAgICBtYXBwaW5nc1trZXldID0gKHJvd1sidGVuYW50X2lkIl0sIHJvd1sidXNlcl9pZCJdKQogICAgcmV0dXJuIGlzc3VlcnMsIG1hcHBpbmdzLCBhdWRpZW5jZXMsIGV4Y2hhbmdlcwoKCmRlZiBfbG9hZF9wb2xpY3lfZnJvbV9kYigpIC0+IHR1cGxlW2RpY3QsIGRpY3QsIGRpY3QsIGRpY3RdIHwgTm9uZToKICAgICIiIkxvYWQgcG9saWN5IGZyb20gZGF0YWJhc2UgKElzc3VlICMzNTAwKS4KCiAgICBSZXR1cm5zIHRoZSBzYW1lIHR1cGxlIGZvcm1hdCBhcyBsb2FkX3BvbGljeSwgb3IgTm9uZSBpZiBubyBkYXRhYmFzZSBjb25maWcgZXhpc3RzLgoKICAgIFNlY3VyaXR5IG5vdGU6IFRoZSBzZWNyZXRfaGFzaCBjb2x1bW4gc3RvcmVzIGEgRmVybmV0LWVuY3J5cHRlZCBITUFDIGtleQogICAgKHByZWZpeGVkIGBgZW5jOnYxOmBgKSBzbyB0aGUgcmF3IGtleSBpcyBuZXZlciBwZXJzaXN0ZWQgaW4gcGxhaW50ZXh0LgogICAgTGVnYWN5IHBsYWludGV4dCB2YWx1ZXMgcmVtYWluIHJlYWRhYmxlIGZvciBkZXBsb3ltZW50cyBjcmVhdGVkIGJ5IGVhcmx5CiAgICBidWlsZHMgb2YgdGhpcyBmZWF0dXJlLgogICAgIiIiCiAgICB0cnk6CiAgICAgICAgZnJvbSBhcHAucmVwb3NpdG9yaWVzLmV4dGVybmFsX2lzc3Vlcl9yZXBvIGltcG9ydCAoCiAgICAgICAgICAgIEV4dGVybmFsSWRlbnRpdHlNYXBwaW5nUmVwb3NpdG9yeSwKICAgICAgICAgICAgRXh0ZXJuYWxJc3N1ZXJSZXBvc2l0b3J5LAogICAgICAgICkKCiAgICAgICAgaXNzdWVyX3JlcG8gPSBFeHRlcm5hbElzc3VlclJlcG9zaXRvcnkoKQogICAgICAgIG1hcHBpbmdfcmVwbyA9IEV4dGVybmFsSWRlbnRpdHlNYXBwaW5nUmVwb3NpdG9yeSgpCgogICAgICAgIGRiX2lzc3VlcnMgPSBpc3N1ZXJfcmVwby5saXN0X2FsbChlbmFibGVkX29ubHk9VHJ1ZSkKICAgICAgICBpZiBub3QgZGJfaXNzdWVyczoKICAgICAgICAgICAgcmV0dXJuIE5vbmUKCiAgICAgICAgaXNzdWVyczogZGljdFtzdHIsIGJ5dGVzXSA9IHt9CiAgICAgICAgYXVkaWVuY2VzOiBkaWN0W3N0ciwgc3RyXSA9IHt9CiAgICAgICAgZXhjaGFuZ2VzOiBkaWN0W3N0ciwgZGljdFtzdHIsIEFueV1dID0ge30KICAgICAgICBtYXBwaW5nczogZGljdFt0dXBsZSwgdHVwbGVdID0ge30KCiAgICAgICAgZm9yIGlzc3VlciBpbiBkYl9pc3N1ZXJzOgogICAgICAgICAgICAjIERlY3J5cHQgdGhlIGF0LXJlc3Qga2V5OyBsZWdhY3kgcGxhaW50ZXh0IGlzIGFjY2VwdGVkIGFzLWlzLgogICAgICAgICAgICBmcm9tIGFwcC51dGlscy5leHRlcm5hbF9pc3N1ZXJfY3J5cHRvIGltcG9ydCBkZWNyeXB0X2lzc3Vlcl9zZWNyZXQKCiAgICAgICAgICAgICMgQXBwbHkgdGhlIHNhbWUgaWRlbnRpZmllciB2YWxpZGF0aW9uIGFzIHRoZSBmaWxlIHBvbGljeSBzbyBhCiAgICAgICAgICAgICMgbWFsZm9ybWVkIERCIHJvdyBjYW5ub3Qgd2lkZW4gdGhlIHRydXN0IGJvdW5kYXJ5LgogICAgICAgICAgICBpZiBub3QgSURFTlRJRklFUi5mdWxsbWF0Y2goaXNzdWVyLmlzc3Vlcl9pZCkgb3Igbm90IElERU5USUZJRVIuZnVsbG1hdGNoKAogICAgICAgICAgICAgICAgaXNzdWVyLmF1ZGllbmNlCiAgICAgICAgICAgICk6CiAgICAgICAgICAgICAgICBjb250aW51ZQogICAgICAgICAgICBzZWNyZXQgPSBkZWNyeXB0X2lzc3Vlcl9zZWNyZXQoaXNzdWVyLnNlY3JldF9oYXNoKQogICAgICAgICAgICBrZXkgPSBzZWNyZXQuZW5jb2RlKCJ1dGYtOCIpCiAgICAgICAgICAgIGlmIGxlbihrZXkpIDwgMzI6CiAgICAgICAgICAgICAgICBjb250aW51ZSAgIyBTa2lwIGludmFsaWQgc2VjcmV0cwoKICAgICAgICAgICAgdHJ5OgogICAgICAgICAgICAgICAgcHJvdmlkZXJzID0ganNvbi5sb2Fkcyhpc3N1ZXIuYWxsb3dlZF9wcm92aWRlcnMpIGlmIGlzc3Vlci5hbGxvd2VkX3Byb3ZpZGVycyBlbHNlIFtdCiAgICAgICAgICAgICAgICBtb2RlbHMgPSBqc29uLmxvYWRzKGlzc3Vlci5hbGxvd2VkX21vZGVscykgaWYgaXNzdWVyLmFsbG93ZWRfbW9kZWxzIGVsc2UgW10KICAgICAgICAgICAgZXhjZXB0IChUeXBlRXJyb3IsIFZhbHVlRXJyb3IpOgogICAgICAgICAgICAgICAgY29udGludWUgICMgU2tpcCBpc3N1ZXIgd2l0aCBjb3JydXB0ZWQgSlNPTiBwb2xpY3kKICAgICAgICAgICAgaWYgbm90IGlzaW5zdGFuY2UocHJvdmlkZXJzLCBsaXN0KSBvciBub3QgaXNpbnN0YW5jZShtb2RlbHMsIGxpc3QpOgogICAgICAgICAgICAgICAgY29udGludWUKCiAgICAgICAgICAgIGlzc3VlcnNbaXNzdWVyLmlzc3Vlcl9pZF0gPSBrZXkKICAgICAgICAgICAgYXVkaWVuY2VzW2lzc3Vlci5pc3N1ZXJfaWRdID0gaXNzdWVyLmF1ZGllbmNlCgogICAgICAgICAgICBleGNoYW5nZXNbaXNzdWVyLmlzc3Vlcl9pZF0gPSB7CiAgICAgICAgICAgICAgICAicHJvdmlkZXJzIjogc2V0KHByb3ZpZGVycyksCiAgICAgICAgICAgICAgICAibW9kZWxzIjogbW9kZWxzLAogICAgICAgICAgICAgICAgIm1heF90dGxfc2Vjb25kcyI6IGlzc3Vlci5tYXhfdHRsX3NlY29uZHMsCiAgICAgICAgICAgIH0KCiAgICAgICAgICAgICMgTG9hZCBtYXBwaW5ncyBmb3IgdGhpcyBpc3N1ZXIKICAgICAgICAgICAgZm9yIG1hcHBpbmcgaW4gbWFwcGluZ19yZXBvLmxpc3RfYnlfaXNzdWVyKGlzc3Vlci5pc3N1ZXJfaWQpOgogICAgICAgICAgICAgICAgIyBNaXJyb3IgZmlsZS1wb2xpY3kgdmFsaWRhdGlvbjogc2tpcCBtYWxmb3JtZWQgcm93cyBpbnN0ZWFkIG9mCiAgICAgICAgICAgICAgICAjIGxldHRpbmcgYSBiYWQgREIgcmVjb3JkIHdlYWtlbiB0aGUgdHJ1c3QgYm91bmRhcnkuCiAgICAgICAgICAgICAgICBpZiBhbnkoCiAgICAgICAgICAgICAgICAgICAgbm90IGlzaW5zdGFuY2UoZ2V0YXR0cihtYXBwaW5nLCBmKSwgc3RyKQogICAgICAgICAgICAgICAgICAgIG9yIG5vdCAxIDw9IGxlbihnZXRhdHRyKG1hcHBpbmcsIGYpKSA8PSAxOTEKICAgICAgICAgICAgICAgICAgICBvciBhbnkob3JkKGMpIDwgMzIgZm9yIGMgaW4gZ2V0YXR0cihtYXBwaW5nLCBmKSkKICAgICAgICAgICAgICAgICAgICBmb3IgZiBpbiAoImV4dGVybmFsX29yZyIsICJleHRlcm5hbF91c2VyIiwgImV4dGVybmFsX2xvZ2luIikKICAgICAgICAgICAgICAgICk6CiAgICAgICAgICAgICAgICAgICAgY29udGludWUKICAgICAgICAgICAgICAgIGlmIG5vdCBpc2luc3RhbmNlKG1hcHBpbmcudGVuYW50X2lkLCBpbnQpIG9yIG1hcHBpbmcudGVuYW50X2lkIDw9IDA6CiAgICAgICAgICAgICAgICAgICAgY29udGludWUKICAgICAgICAgICAgICAgIGlmIG5vdCBpc2luc3RhbmNlKG1hcHBpbmcudXNlcl9pZCwgaW50KSBvciBtYXBwaW5nLnVzZXJfaWQgPD0gMDoKICAgICAgICAgICAgICAgICAgICBjb250aW51ZQogICAgICAgICAgICAgICAgbWFwcGluZ19rZXkgPSAoCiAgICAgICAgICAgICAgICAgICAgbWFwcGluZy5pc3N1ZXJfaWQsCiAgICAgICAgICAgICAgICAgICAgbWFwcGluZy5leHRlcm5hbF9vcmcsCiAgICAgICAgICAgICAgICAgICAgbWFwcGluZy5leHRlcm5hbF91c2VyLAogICAgICAgICAgICAgICAgICAgIG1hcHBpbmcuZXh0ZXJuYWxfbG9naW4sCiAgICAgICAgICAgICAgICApCiAgICAgICAgICAgICAgICBtYXBwaW5nc1ttYXBwaW5nX2tleV0gPSAobWFwcGluZy50ZW5hbnRfaWQsIG1hcHBpbmcudXNlcl9pZCkKCiAgICAgICAgaWYgbm90IGlzc3VlcnM6CiAgICAgICAgICAgIHJldHVybiBOb25lCgogICAgICAgIHJldHVybiBpc3N1ZXJzLCBtYXBwaW5ncywgYXVkaWVuY2VzLCBleGNoYW5nZXMKICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgIyBEYXRhYmFzZSBlcnJvcnMgc2hvdWxkIG5vdCBjcmFzaCB0aGUgcG9saWN5IGxvYWRpbmcKICAgICAgICByZXR1cm4gTm9uZQoKCmRlZiBsb2FkX3BvbGljeV93aXRoX2ZhbGxiYWNrKHBhdGg6IHN0ciB8IE5vbmUgPSBOb25lKSAtPiB0dXBsZVtkaWN0LCBkaWN0LCBkaWN0LCBkaWN0XToKICAgICIiIkxvYWQgcG9saWN5IHdpdGggZGF0YWJhc2UtZmlyc3QgZmFsbGJhY2sgdG8gZmlsZSAoSXNzdWUgIzM1MDApLgoKICAgIFByaW9yaXR5OgogICAgMS4gRGF0YWJhc2UgKGlmIGNvbmZpZ3VyZWQgYW5kIGhhcyBkYXRhKQogICAgMi4gRmlsZSAoaWYgcGF0aCBwcm92aWRlZCBhbmQgZGF0YWJhc2UgZW1wdHkpCgogICAgVGhpcyBtYWludGFpbnMgYmFja3dhcmQgY29tcGF0aWJpbGl0eSB3aGlsZSBlbmFibGluZyBydW50aW1lIG1hbmFnZW1lbnQuCiAgICAiIiIKICAgICMgVHJ5IGRhdGFiYXNlIGZpcnN0CiAgICBkYl9wb2xpY3kgPSBfbG9hZF9wb2xpY3lfZnJvbV9kYigpCiAgICBpZiBkYl9wb2xpY3kgaXMgbm90IE5vbmU6CiAgICAgICAgcmV0dXJuIGRiX3BvbGljeQoKICAgICMgRmFsbCBiYWNrIHRvIGZpbGUKICAgIGZpbGVfcGF0aCA9IHBhdGggb3Igb3MuZW52aXJvbi5nZXQoIk9QRU5BQ0VfRVhURVJOQUxfSURFTlRJVFlfUE9MSUNZX0ZJTEUiKQogICAgaWYgZmlsZV9wYXRoOgogICAgICAgIHJldHVybiBsb2FkX3BvbGljeShmaWxlX3BhdGgpCgogICAgIyBSZXR1cm4gZW1wdHkgcG9saWN5IGlmIG5laXRoZXIgc291cmNlIGlzIGF2YWlsYWJsZQogICAgcmV0dXJuIHt9LCB7fSwge30sIHt9CgoKZGVmIHNpZ25hdHVyZShzZWNyZXQsIGlzc3VlciwgdGltZXN0YW1wLCBub25jZSwgYm9keSwgKiwgbWV0aG9kPSJQT1NUIiwgcGF0aD1QQVRILCBhdWRpZW5jZSk6CiAgICAjIFRoZSBhdWRpZW5jZSBzY29wZXMgYSBzaWduYXR1cmUgdG8gb25lIGRlcGxveW1lbnQ6IGFuIGlzc3VlciBzZWNyZXQKICAgICMgcmV1c2VkIGFjcm9zcyBzdGFnaW5nIGFuZCBwcm9kdWN0aW9uIG11c3QgZGVjbGFyZSBkaXN0aW5jdCBhdWRpZW5jZXMgc28KICAgICMgYSBzaWduYXR1cmUgYWNjZXB0ZWQgYnkgb25lIGNhbiBuZXZlciB2ZXJpZnkgaW4gdGhlIG90aGVyLgogICAgcGFydHMgPSBbCiAgICAgICAgIm9wZW5hY2UtZXh0ZXJuYWwtdjEiLAogICAgICAgIGlzc3VlciwKICAgICAgICB0aW1lc3RhbXAsCiAgICAgICAgbm9uY2UsCiAgICAgICAgbWV0aG9kLAogICAgICAgIHBhdGgsCiAgICAgICAgaGFzaGxpYi5zaGEyNTYoYm9keSkuaGV4ZGlnZXN0KCksCiAgICAgICAgYXVkaWVuY2UsCiAgICBdCiAgICBmcmFtZWQgPSBiIiIuam9pbihzdHIobGVuKHBhcnQuZW5jb2RlKCkpKS5lbmNvZGUoKSArIGIiOiIgKyBwYXJ0LmVuY29kZSgpIGZvciBwYXJ0IGluIHBhcnRzKQogICAgcmV0dXJuIGhtYWMubmV3KHNlY3JldCwgZnJhbWVkLCBoYXNobGliLnNoYTI1NikuaGV4ZGlnZXN0KCkKCgpjbGFzcyBSZXBsYXlTdG9yZToKICAgICIiIkNyb3NzLXdvcmtlciBhdG9taWMgbm9uY2UgY29uc3VtcHRpb24uIERhdGFiYXNlIGVycm9ycyBmYWlsIGNsb3NlZC4iIiIKCiAgICBkZWYgX19pbml0X18oc2VsZiwgY29ubmVjdGlvbiwgcGxhY2Vob2xkZXI9Ij8iKToKICAgICAgICBpZiBwbGFjZWhvbGRlciBub3QgaW4gKCI/IiwgIiVzIik6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlVuc3VwcG9ydGVkIGRhdGFiYXNlIikKICAgICAgICBzZWxmLmNvbm5lY3Rpb24sIHNlbGYucGxhY2Vob2xkZXIgPSBjb25uZWN0aW9uLCBwbGFjZWhvbGRlcgoKICAgIGRlZiBjb25zdW1lKHNlbGYsIGlzc3Vlciwgbm9uY2UsIG5vdyk6CiAgICAgICAgY29ubiA9IHNlbGYuY29ubmVjdGlvbigpCiAgICAgICAgdHJ5OgogICAgICAgICAgICBjdXJzb3IgPSBjb25uLmN1cnNvcigpCiAgICAgICAgICAgIGN1cnNvci5leGVjdXRlKAogICAgICAgICAgICAgICAgIkRFTEVURSBGUk9NIGV4dGVybmFsX2lkZW50aXR5X25vbmNlcyBXSEVSRSBleHBpcmVzX2F0IDwgPyIucmVwbGFjZSgKICAgICAgICAgICAgICAgICAgICAiPyIsIHNlbGYucGxhY2Vob2xkZXIKICAgICAgICAgICAgICAgICksCiAgICAgICAgICAgICAgICAobm93LCksCiAgICAgICAgICAgICkKICAgICAgICAgICAgY3Vyc29yLmV4ZWN1dGUoCiAgICAgICAgICAgICAgICAiSU5TRVJUIElOVE8gZXh0ZXJuYWxfaWRlbnRpdHlfbm9uY2VzIChpc3N1ZXIsIG5vbmNlLCBleHBpcmVzX2F0KSBWQUxVRVMgKD8sID8sID8pIi5yZXBsYWNlKAogICAgICAgICAgICAgICAgICAgICI/Iiwgc2VsZi5wbGFjZWhvbGRlcgogICAgICAgICAgICAgICAgKSwKICAgICAgICAgICAgICAgIChpc3N1ZXIsIG5vbmNlLCBub3cgKyAxMjApLAogICAgICAgICAgICApCiAgICAgICAgICAgIGNvbm4uY29tbWl0KCkKICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICBjb25uLnJvbGxiYWNrKCkKICAgICAgICAgICAgcmFpc2UgRGVsZWdhdGlvbkRlbmllZCgpIGZyb20gTm9uZQogICAgICAgIGZpbmFsbHk6CiAgICAgICAgICAgIGNvbm4uY2xvc2UoKQoKCmRlZiB2ZXJpZnlfc2lnbmVkX3JlcXVlc3QoCiAgICBwb2xpY3ksCiAgICBoZWFkZXJzLAogICAgYm9keSwKICAgIHJlcGxheSwKICAgIGFjY291bnRfbG9va3VwLAogICAgdGVuYW50X2xvb2t1cCwKICAgICosCiAgICBub3c9Tm9uZSwKICAgIHBhdGg9UEFUSCwKICAgIGV4cGVjdGVkX2ZpZWxkcz1Ob25lLAogICAgb3B0aW9uYWxfZmllbGRzPU5vbmUsCik6CiAgICBub3cgPSBpbnQodGltZS50aW1lKCkpIGlmIG5vdyBpcyBOb25lIGVsc2Ugbm93CiAgICB0cnk6CiAgICAgICAgaXNzdWVycywgbWFwcGluZ3MsIGF1ZGllbmNlcywgX2V4Y2hhbmdlID0gcG9saWN5CiAgICAgICAgaXNzdWVyLCBzdGFtcCwgbm9uY2UsIHN1cHBsaWVkID0gKAogICAgICAgICAgICBoZWFkZXJzLmdldChuYW1lLCAiIikKICAgICAgICAgICAgZm9yIG5hbWUgaW4gKCJYLUFDRS1Jc3N1ZXIiLCAiWC1BQ0UtVGltZSIsICJYLUFDRS1Ob25jZSIsICJYLUFDRS1TaWduYXR1cmUiKQogICAgICAgICkKICAgICAgICAjIEwxIGhhcmRlbmluZzogZm9ybWF0IGFuZCB3aW5kb3cgY2hlY2tzIGZpcnN0LCB0aGVuIGFsd2F5cyBydW4gdGhlCiAgICAgICAgIyBrZXllZCBjb21wYXJpc29uIOKAlCBpbmNsdWRpbmcgZm9yIHVua25vd24gaXNzdWVycywgYWdhaW5zdCBhIGR1bW15CiAgICAgICAgIyBzZWNyZXQg4oCUIHNvIHRoZSBmYWlsdXJlIHBhdGggZG9lcyBub3QgcmV2ZWFsIHdoaWNoIGlzc3VlciBuYW1lcwogICAgICAgICMgZXhpc3QgaW4gdGhlIG9wZXJhdG9yIHBvbGljeS4KICAgICAgICBpZiAoCiAgICAgICAgICAgIG5vdCByZS5mdWxsbWF0Y2gociJbMC05XXsxLDEyfSIsIHN0YW1wKQogICAgICAgICAgICBvciBhYnMobm93IC0gaW50KHN0YW1wKSkgPiAzMAogICAgICAgICAgICBvciBub3QgcmUuZnVsbG1hdGNoKHIiWzAtOWEtZl17NDh9Iiwgbm9uY2UpCiAgICAgICAgICAgIG9yIG5vdCByZS5mdWxsbWF0Y2gociJbMC05YS1mXXs2NH0iLCBzdXBwbGllZCkKICAgICAgICAgICAgb3IgbGVuKGJvZHkpID4gNDA5NgogICAgICAgICk6CiAgICAgICAgICAgIHJhaXNlIERlbGVnYXRpb25EZW5pZWQoKQogICAgICAgIHNlY3JldCA9IGlzc3VlcnMuZ2V0KGlzc3VlciwgX1VOS05PV05fSVNTVUVSX1NFQ1JFVCkKICAgICAgICBpZiBub3QgaG1hYy5jb21wYXJlX2RpZ2VzdCgKICAgICAgICAgICAgc2lnbmF0dXJlKAogICAgICAgICAgICAgICAgc2VjcmV0LAogICAgICAgICAgICAgICAgaXNzdWVyLAogICAgICAgICAgICAgICAgc3RhbXAsCiAgICAgICAgICAgICAgICBub25jZSwKICAgICAgICAgICAgICAgIGJvZHksCiAgICAgICAgICAgICAgICBwYXRoPXBhdGgsCiAgICAgICAgICAgICAgICBhdWRpZW5jZT1hdWRpZW5jZXMuZ2V0KGlzc3VlciwgX1VOS05PV05fSVNTVUVSX0FVRElFTkNFKSwKICAgICAgICAgICAgKSwKICAgICAgICAgICAgc3VwcGxpZWQsCiAgICAgICAgKToKICAgICAgICAgICAgcmFpc2UgRGVsZWdhdGlvbkRlbmllZCgpCiAgICAgICAgaWYgaXNzdWVyIG5vdCBpbiBpc3N1ZXJzOgogICAgICAgICAgICByYWlzZSBEZWxlZ2F0aW9uRGVuaWVkKCkKICAgICAgICByZXF1ZXN0ID0gc3RyaWN0X2pzb24oYm9keSkKICAgICAgICBmaWVsZHMgPSBleHBlY3RlZF9maWVsZHMgb3IgeyJvcmdhbml6YXRpb24iLCAidXNlciIsICJsb2dpbiJ9CiAgICAgICAgaWYgbm90IGlzaW5zdGFuY2UoZmllbGRzLCBzZXQpIG9yIG5vdCB7Im9yZ2FuaXphdGlvbiIsICJ1c2VyIiwgImxvZ2luIn0uaXNzdWJzZXQoZmllbGRzKToKICAgICAgICAgICAgcmFpc2UgRGVsZWdhdGlvbkRlbmllZCgpCiAgICAgICAgaWYgbm90IGlzaW5zdGFuY2UocmVxdWVzdCwgZGljdCk6CiAgICAgICAgICAgIHJhaXNlIERlbGVnYXRpb25EZW5pZWQoKQogICAgICAgIGtleXMgPSBzZXQocmVxdWVzdCkKICAgICAgICBvcHRpb25hbCA9IG9wdGlvbmFsX2ZpZWxkcyBvciBzZXQoKQogICAgICAgICMgRXZlcnkgcmVxdWlyZWQgZmllbGQgcHJlc2VudCwgYW5kIG5vdGhpbmcgb3V0c2lkZSB0aGUgZGVjbGFyZWQKICAgICAgICAjIG9wdGlvbmFsIGV4dHJhcyDigJQgdGhlIHRva2VuIGV4Y2hhbmdlIGNhcnJpZXMgZXhhY3RseSBvbmUgb3B0aW9uYWwuCiAgICAgICAgaWYgbm90IGZpZWxkcyA8PSBrZXlzIG9yIG5vdCBrZXlzIDw9IGZpZWxkcyB8IG9wdGlvbmFsOgogICAgICAgICAgICByYWlzZSBEZWxlZ2F0aW9uRGVuaWVkKCkKICAgICAgICBpZGVudGl0eSA9IHR1cGxlKHJlcXVlc3RbZmllbGRdIGZvciBmaWVsZCBpbiAoIm9yZ2FuaXphdGlvbiIsICJ1c2VyIiwgImxvZ2luIikpCiAgICAgICAgaWYgYW55KG5vdCBpc2luc3RhbmNlKHZhbHVlLCBzdHIpIG9yIG5vdCAxIDw9IGxlbih2YWx1ZSkgPD0gMTkxIGZvciB2YWx1ZSBpbiBpZGVudGl0eSk6CiAgICAgICAgICAgIHJhaXNlIERlbGVnYXRpb25EZW5pZWQoKQogICAgICAgIHRlbmFudF9pZCwgdXNlcl9pZCA9IG1hcHBpbmdzWyhpc3N1ZXIsICppZGVudGl0eSldCiAgICAgICAgcmVwbGF5LmNvbnN1bWUoaXNzdWVyLCBub25jZSwgbm93KQogICAgICAgIGFjY291bnQsIHRlbmFudCA9IGFjY291bnRfbG9va3VwKHVzZXJfaWQpLCB0ZW5hbnRfbG9va3VwKHRlbmFudF9pZCkKICAgICAgICBpZiAoCiAgICAgICAgICAgIG5vdCBhY2NvdW50CiAgICAgICAgICAgIG9yIGFjY291bnQuZ2V0KCJpZCIpICE9IHVzZXJfaWQKICAgICAgICAgICAgb3Igbm90IGFjY291bnQuZ2V0KCJpc19hY3RpdmUiKQogICAgICAgICAgICBvciBhY2NvdW50LmdldCgidGVuYW50X2lkIikgIT0gdGVuYW50X2lkCiAgICAgICAgICAgIG9yIGFjY291bnQuZ2V0KCJkZWxldGVkX2F0IikKICAgICAgICAgICAgb3IgYWNjb3VudC5nZXQoIm11c3RfY2hhbmdlX3Bhc3N3b3JkIikKICAgICAgICAgICAgb3Igbm90IHRlbmFudAogICAgICAgICAgICBvciB0ZW5hbnQuZ2V0KCJpZCIpICE9IHRlbmFudF9pZAogICAgICAgICAgICBvciB0ZW5hbnQuZ2V0KCJzdGF0dXMiKSAhPSAiYWN0aXZlIgogICAgICAgICk6CiAgICAgICAgICAgIHJhaXNlIERlbGVnYXRpb25EZW5pZWQoKQogICAgICAgIHJldHVybiB7CiAgICAgICAgICAgICJwcm90b2NvbCI6ICJvcGVuYWNlLWV4dGVybmFsLXYxIiwKICAgICAgICAgICAgImlzc3VlciI6IGlzc3VlciwKICAgICAgICAgICAgInJlcXVlc3Rfbm9uY2UiOiBub25jZSwKICAgICAgICAgICAgImlkZW50aXR5IjogeyJ0ZW5hbnRfaWQiOiB0ZW5hbnRfaWQsICJ1c2VyX2lkIjogdXNlcl9pZH0sCiAgICAgICAgICAgICJib2R5IjogcmVxdWVzdCwKICAgICAgICB9CiAgICBleGNlcHQgKEtleUVycm9yLCBWYWx1ZUVycm9yLCBUeXBlRXJyb3IpOgogICAgICAgIHJhaXNlIERlbGVnYXRpb25EZW5pZWQoKSBmcm9tIE5vbmUK
+"""Signed identity verification for external applications.
+
+Explicit mappings never create users, match emails, or confer administrator roles.
+The capability probe reports what the deployment allows; the token exchange
+issues a short-lived scoped proxy token for the mapped user. The signature is
+scoped to the exact method, audience and body bytes.
+
+Issue #3500: Added database-backed policy loading with file fallback.
+"""
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import stat
+from typing import Any
+
+_UNKNOWN_ISSUER_SECRET = secrets.token_bytes(32)
+# L1 hardening: verify_signed_request must run the keyed comparison for
+# EVERY issuer name, known or not, so the failure path never reveals which
+# issuers exist via a timing difference. That decoy computation needs some
+# audience value to build the framed string with -- it is never compared
+# against anything, so any fixed placeholder works. Do not reuse a mandatory
+# policy-schema value here: audience became a required per-issuer field, and
+# an earlier revision fed that requirement into `audiences[issuer]` (a direct
+# index) for this exact call, which raises KeyError for unknown issuers and
+# skips the decoy computation -- and the HMAC comparison -- entirely.
+_UNKNOWN_ISSUER_AUDIENCE = "openace"
+import time
+
+PATH = "/api/integrations/external/capabilities"
+TOKEN_PATH = "/api/integrations/external/token"
+# Token TTL bounds: an exchange may request less, never more.
+DEFAULT_TTL_SECONDS = 900
+MAX_TTL_SECONDS = 3600
+IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
+
+
+class DelegationDenied(Exception):
+    """Signed-request verification failed; callers must not reveal which check."""
+
+    pass
+
+
+def private_file(path, limit):
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise ValueError("An absolute private policy path is required")
+    with open(path, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            raise ValueError("Private regular file required")
+        raw = source.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Policy file too large")
+    return raw
+
+
+def strict_json(raw):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON field")
+            result[key] = value
+        return result
+
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def load_policy(path):
+    policy = strict_json(private_file(path, 262144))
+    if not isinstance(policy, dict) or set(policy) != {"issuers", "mappings"}:
+        raise ValueError("Invalid delegation policy")
+    if not isinstance(policy["issuers"], list) or not isinstance(policy["mappings"], list):
+        raise ValueError("Invalid delegation policy lists")
+    issuers, mappings, audiences, exchanges = {}, {}, {}, {}
+    for issuer in policy["issuers"]:
+        # The deployment audience is mandatory: it scopes every signature to
+        # one deployment so an issuer secret reused across staging and
+        # production can never cross-verify. Exchange settings are optional
+        # at load time; the exchange itself fails closed when they are absent.
+        required = {"id", "secret_file", "audience"}
+        optional = {"allowed_providers", "allowed_models", "max_ttl_seconds"}
+        if (
+            not isinstance(issuer, dict)
+            or not required.issubset(issuer)
+            or set(issuer) - required - optional
+        ):
+            raise ValueError("Invalid issuer")
+        name = issuer["id"]
+        if not isinstance(name, str) or not IDENTIFIER.fullmatch(name) or name in issuers:
+            raise ValueError("Invalid issuer identifier")
+        audience = issuer["audience"]
+        if not isinstance(audience, str) or not IDENTIFIER.fullmatch(audience):
+            raise ValueError("Invalid issuer audience")
+        key = private_file(issuer["secret_file"], 4096).strip()
+        if len(key) < 32:
+            raise ValueError("Delegation secret too short")
+        providers = issuer.get("allowed_providers")
+        models = issuer.get("allowed_models")
+        max_ttl = issuer.get("max_ttl_seconds", DEFAULT_TTL_SECONDS)
+        if providers is not None and (
+            not isinstance(providers, list)
+            or not providers
+            or any(not isinstance(p, str) or not IDENTIFIER.fullmatch(p) for p in providers)
+        ):
+            raise ValueError("Invalid issuer providers")
+        if models is not None and (
+            not isinstance(models, list)
+            or not models
+            or any(not isinstance(m, str) or not 1 <= len(m) <= 191 for m in models)
+        ):
+            raise ValueError("Invalid issuer models")
+        if (
+            not isinstance(max_ttl, int)
+            or isinstance(max_ttl, bool)
+            or not 1 <= max_ttl <= MAX_TTL_SECONDS
+        ):
+            raise ValueError("Invalid issuer TTL")
+        issuers[name] = key
+        audiences[name] = audience
+        exchanges[name] = {
+            "providers": set(providers) if providers is not None else set(),
+            "models": list(models) if models is not None else [],
+            "max_ttl_seconds": max_ttl,
+        }
+    fields = {"issuer", "external_org", "external_user", "external_login", "tenant_id", "user_id"}
+    for row in policy["mappings"]:
+        if not isinstance(row, dict) or set(row) != fields:
+            raise ValueError("Invalid mapping")
+        if any(
+            not isinstance(row[field], str)
+            or not 1 <= len(row[field]) <= 191
+            or any(ord(c) < 32 for c in row[field])
+            for field in ("issuer", "external_org", "external_user", "external_login")
+        ):
+            raise ValueError("Invalid external identity")
+        if row["issuer"] not in issuers or any(
+            not isinstance(row[field], int) or isinstance(row[field], bool) or row[field] <= 0
+            for field in ("tenant_id", "user_id")
+        ):
+            raise ValueError("Invalid local identity")
+        key = tuple(
+            row[field] for field in ("issuer", "external_org", "external_user", "external_login")
+        )
+        if key in mappings:
+            raise ValueError("Ambiguous identity mapping")
+        mappings[key] = (row["tenant_id"], row["user_id"])
+    return issuers, mappings, audiences, exchanges
+
+
+def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
+    """Load policy from database (Issue #3500).
+
+    Returns the same tuple format as load_policy, or None if no database config exists.
+
+    Security note: The secret_hash column stores a Fernet-encrypted HMAC key
+    (prefixed ``enc:v1:``) so the raw key is never persisted in plaintext.
+    Legacy plaintext values remain readable for deployments created by early
+    builds of this feature.
+    """
+    try:
+        from app.repositories.external_issuer_repo import (
+            ExternalIdentityMappingRepository,
+            ExternalIssuerRepository,
+        )
+
+        issuer_repo = ExternalIssuerRepository()
+        mapping_repo = ExternalIdentityMappingRepository()
+
+        db_issuers = issuer_repo.list_all(enabled_only=True)
+        if not db_issuers:
+            return None
+
+        issuers: dict[str, bytes] = {}
+        audiences: dict[str, str] = {}
+        exchanges: dict[str, dict[str, Any]] = {}
+        mappings: dict[tuple, tuple] = {}
+
+        for issuer in db_issuers:
+            # Decrypt the at-rest key; legacy plaintext is accepted as-is.
+            from app.utils.external_issuer_crypto import decrypt_issuer_secret
+
+            # Apply the same identifier validation as the file policy so a
+            # malformed DB row cannot widen the trust boundary.
+            if not IDENTIFIER.fullmatch(issuer.issuer_id) or not IDENTIFIER.fullmatch(
+                issuer.audience
+            ):
+                continue
+            secret = decrypt_issuer_secret(issuer.secret_hash)
+            key = secret.encode("utf-8")
+            if len(key) < 32:
+                continue  # Skip invalid secrets
+
+            try:
+                providers = json.loads(issuer.allowed_providers) if issuer.allowed_providers else []
+                models = json.loads(issuer.allowed_models) if issuer.allowed_models else []
+            except (TypeError, ValueError):
+                continue  # Skip issuer with corrupted JSON policy
+            if not isinstance(providers, list) or not isinstance(models, list):
+                continue
+
+            issuers[issuer.issuer_id] = key
+            audiences[issuer.issuer_id] = issuer.audience
+
+            exchanges[issuer.issuer_id] = {
+                "providers": set(providers),
+                "models": models,
+                "max_ttl_seconds": issuer.max_ttl_seconds,
+            }
+
+            # Load mappings for this issuer
+            for mapping in mapping_repo.list_by_issuer(issuer.issuer_id):
+                # Mirror file-policy validation: skip malformed rows instead of
+                # letting a bad DB record weaken the trust boundary.
+                if any(
+                    not isinstance(getattr(mapping, f), str)
+                    or not 1 <= len(getattr(mapping, f)) <= 191
+                    or any(ord(c) < 32 for c in getattr(mapping, f))
+                    for f in ("external_org", "external_user", "external_login")
+                ):
+                    continue
+                if not isinstance(mapping.tenant_id, int) or mapping.tenant_id <= 0:
+                    continue
+                if not isinstance(mapping.user_id, int) or mapping.user_id <= 0:
+                    continue
+                mapping_key = (
+                    mapping.issuer_id,
+                    mapping.external_org,
+                    mapping.external_user,
+                    mapping.external_login,
+                )
+                mappings[mapping_key] = (mapping.tenant_id, mapping.user_id)
+
+        if not issuers:
+            return None
+
+        return issuers, mappings, audiences, exchanges
+    except Exception:
+        # Database errors should not crash the policy loading
+        return None
+
+
+def load_policy_with_fallback(path: str | None = None) -> tuple[dict, dict, dict, dict]:
+    """Load policy with database-first fallback to file (Issue #3500).
+
+    Priority:
+    1. Database (if configured and has data)
+    2. File (if path provided and database empty)
+
+    This maintains backward compatibility while enabling runtime management.
+    """
+    # Try database first
+    db_policy = _load_policy_from_db()
+    if db_policy is not None:
+        return db_policy
+
+    # Fall back to file
+    file_path = path or os.environ.get("OPENACE_EXTERNAL_IDENTITY_POLICY_FILE")
+    if file_path:
+        return load_policy(file_path)
+
+    # Return empty policy if neither source is available
+    return {}, {}, {}, {}
+
+
+def signature(secret, issuer, timestamp, nonce, body, *, method="POST", path=PATH, audience):
+    # The audience scopes a signature to one deployment: an issuer secret
+    # reused across staging and production must declare distinct audiences so
+    # a signature accepted by one can never verify in the other.
+    parts = [
+        "openace-external-v1",
+        issuer,
+        timestamp,
+        nonce,
+        method,
+        path,
+        hashlib.sha256(body).hexdigest(),
+        audience,
+    ]
+    framed = b"".join(str(len(part.encode())).encode() + b":" + part.encode() for part in parts)
+    return hmac.new(secret, framed, hashlib.sha256).hexdigest()
+
+
+class ReplayStore:
+    """Cross-worker atomic nonce consumption. Database errors fail closed."""
+
+    def __init__(self, connection, placeholder="?"):
+        if placeholder not in ("?", "%s"):
+            raise ValueError("Unsupported database")
+        self.connection, self.placeholder = connection, placeholder
+
+    def consume(self, issuer, nonce, now):
+        conn = self.connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "DELETE FROM external_identity_nonces WHERE expires_at < ?".replace(
+                    "?", self.placeholder
+                ),
+                (now,),
+            )
+            cursor.execute(
+                "INSERT INTO external_identity_nonces (issuer, nonce, expires_at) VALUES (?, ?, ?)".replace(
+                    "?", self.placeholder
+                ),
+                (issuer, nonce, now + 120),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise DelegationDenied() from None
+        finally:
+            conn.close()
+
+
+def verify_signed_request(
+    policy,
+    headers,
+    body,
+    replay,
+    account_lookup,
+    tenant_lookup,
+    *,
+    now=None,
+    path=PATH,
+    expected_fields=None,
+    optional_fields=None,
+):
+    now = int(time.time()) if now is None else now
+    try:
+        issuers, mappings, audiences, _exchange = policy
+        issuer, stamp, nonce, supplied = (
+            headers.get(name, "")
+            for name in ("X-ACE-Issuer", "X-ACE-Time", "X-ACE-Nonce", "X-ACE-Signature")
+        )
+        # L1 hardening: format and window checks first, then always run the
+        # keyed comparison — including for unknown issuers, against a dummy
+        # secret — so the failure path does not reveal which issuer names
+        # exist in the operator policy.
+        if (
+            not re.fullmatch(r"[0-9]{1,12}", stamp)
+            or abs(now - int(stamp)) > 30
+            or not re.fullmatch(r"[0-9a-f]{48}", nonce)
+            or not re.fullmatch(r"[0-9a-f]{64}", supplied)
+            or len(body) > 4096
+        ):
+            raise DelegationDenied()
+        secret = issuers.get(issuer, _UNKNOWN_ISSUER_SECRET)
+        if not hmac.compare_digest(
+            signature(
+                secret,
+                issuer,
+                stamp,
+                nonce,
+                body,
+                path=path,
+                audience=audiences.get(issuer, _UNKNOWN_ISSUER_AUDIENCE),
+            ),
+            supplied,
+        ):
+            raise DelegationDenied()
+        if issuer not in issuers:
+            raise DelegationDenied()
+        request = strict_json(body)
+        fields = expected_fields or {"organization", "user", "login"}
+        if not isinstance(fields, set) or not {"organization", "user", "login"}.issubset(fields):
+            raise DelegationDenied()
+        if not isinstance(request, dict):
+            raise DelegationDenied()
+        keys = set(request)
+        optional = optional_fields or set()
+        # Every required field present, and nothing outside the declared
+        # optional extras — the token exchange carries exactly one optional.
+        if not fields <= keys or not keys <= fields | optional:
+            raise DelegationDenied()
+        identity = tuple(request[field] for field in ("organization", "user", "login"))
+        if any(not isinstance(value, str) or not 1 <= len(value) <= 191 for value in identity):
+            raise DelegationDenied()
+        tenant_id, user_id = mappings[(issuer, *identity)]
+        replay.consume(issuer, nonce, now)
+        account, tenant = account_lookup(user_id), tenant_lookup(tenant_id)
+        if (
+            not account
+            or account.get("id") != user_id
+            or not account.get("is_active")
+            or account.get("tenant_id") != tenant_id
+            or account.get("deleted_at")
+            or account.get("must_change_password")
+            or not tenant
+            or tenant.get("id") != tenant_id
+            or tenant.get("status") != "active"
+        ):
+            raise DelegationDenied()
+        return {
+            "protocol": "openace-external-v1",
+            "issuer": issuer,
+            "request_nonce": nonce,
+            "identity": {"tenant_id": tenant_id, "user_id": user_id},
+            "body": request,
+        }
+    except (KeyError, ValueError, TypeError):
+        raise DelegationDenied() from None

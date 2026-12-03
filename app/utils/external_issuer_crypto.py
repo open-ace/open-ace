@@ -1,1 +1,47 @@
-IiIiSE1BQyBrZXkgcHJvdGVjdGlvbiBmb3IgZXh0ZXJuYWwgaXNzdWVyIHBvbGljaWVzLgoKSXNzdWUgIzM1MDA6IEV4dGVybmFsIGlzc3VlciBzZWNyZXRzIG11c3QgbmV2ZXIgYmUgcGVyc2lzdGVkIGluIHBsYWludGV4dC4KVGhlIEhNQUMgdmVyaWZpY2F0aW9uIHBhdGggc3RpbGwgbmVlZHMgdGhlIHJhdyBrZXkgYnl0ZXMsIHNvIHRoZSBkYXRhYmFzZQpzdG9yZXMgYSBGZXJuZXQtZW5jcnlwdGVkIHZhbHVlICh1c2luZyB0aGUgZGVwbG95bWVudCBlbmNyeXB0aW9uIGtleSkgYW5kCnRoaXMgbW9kdWxlIGhhbmRsZXMgZW5jcnlwdC9kZWNyeXB0IHdpdGggYSB2ZXJzaW9uZWQgcHJlZml4LgoKTGVnYWN5IHBsYWludGV4dCB2YWx1ZXMgKHdyaXR0ZW4gYnkgZWFybHkgYnVpbGRzIG9mIHRoaXMgZmVhdHVyZSkgcmVtYWluCnJlYWRhYmxlIGR1cmluZyBkZWNyeXB0aW9uIHNvIGV4aXN0aW5nIGRlcGxveW1lbnRzIGFyZSBub3QgYnJva2VuLgoiIiIKCmZyb20gX19mdXR1cmVfXyBpbXBvcnQgYW5ub3RhdGlvbnMKCmZyb20gYXBwLnV0aWxzLnNtdHBfY3J5cHRvIGltcG9ydCBTTVRQUGFzc3dvcmRNYW5hZ2VyCgpfRU5DUllQVEVEX1BSRUZJWCA9ICJlbmM6djE6IgoKX2VuY3J5cHRvcjogU01UUFBhc3N3b3JkTWFuYWdlciB8IE5vbmUgPSBOb25lCgoKZGVmIF9nZXRfZW5jcnlwdG9yKCkgLT4gU01UUFBhc3N3b3JkTWFuYWdlcjoKICAgIGdsb2JhbCBfZW5jcnlwdG9yCiAgICBpZiBfZW5jcnlwdG9yIGlzIE5vbmU6CiAgICAgICAgX2VuY3J5cHRvciA9IFNNVFBQYXNzd29yZE1hbmFnZXIoKQogICAgcmV0dXJuIF9lbmNyeXB0b3IKCgpkZWYgZW5jcnlwdF9pc3N1ZXJfc2VjcmV0KHNlY3JldDogc3RyKSAtPiBzdHI6CiAgICAiIiJFbmNyeXB0IGFuIGlzc3VlciBITUFDIGtleSBmb3IgYXQtcmVzdCBzdG9yYWdlLiIiIgogICAgaWYgbm90IHNlY3JldDoKICAgICAgICByZXR1cm4gIiIKICAgIHJldHVybiBfRU5DUllQVEVEX1BSRUZJWCArIF9nZXRfZW5jcnlwdG9yKCkuZW5jcnlwdChzZWNyZXQpCgoKZGVmIGRlY3J5cHRfaXNzdWVyX3NlY3JldChzdG9yZWQ6IHN0cikgLT4gc3RyOgogICAgIiIiRGVjcnlwdCBhbiBpc3N1ZXIgSE1BQyBrZXksIGFjY2VwdGluZyBsZWdhY3kgcGxhaW50ZXh0IHZhbHVlcy4iIiIKICAgIGlmIG5vdCBzdG9yZWQ6CiAgICAgICAgcmV0dXJuICIiCiAgICBpZiBub3Qgc3RvcmVkLnN0YXJ0c3dpdGgoX0VOQ1JZUFRFRF9QUkVGSVgpOgogICAgICAgICMgTGVnYWN5IHBsYWludGV4dCB3cml0dGVuIGJlZm9yZSBlbmNyeXB0aW9uIHdhcyBpbnRyb2R1Y2VkLgogICAgICAgIHJldHVybiBzdG9yZWQKICAgIHRyeToKICAgICAgICByZXR1cm4gX2dldF9lbmNyeXB0b3IoKS5kZWNyeXB0KHN0b3JlZFtsZW4oX0VOQ1JZUFRFRF9QUkVGSVgpIDpdKQogICAgZXhjZXB0IEV4Y2VwdGlvbjoKICAgICAgICAjIENvcnJ1cHRlZCBjaXBoZXJ0ZXh0IG9yIGEgcm90YXRlZCBlbmNyeXB0aW9uIGtleTogc2tpcCB0aGlzIGlzc3VlcgogICAgICAgICMgcmF0aGVyIHRoYW4gdXNpbmcgYSB3cm9uZyBrZXkgKGZhaWwgY2xvc2VkKS4KICAgICAgICByZXR1cm4gIiIK
+"""HMAC key protection for external issuer policies.
+
+Issue #3500: External issuer secrets must never be persisted in plaintext.
+The HMAC verification path still needs the raw key bytes, so the database
+stores a Fernet-encrypted value (using the deployment encryption key) and
+this module handles encrypt/decrypt with a versioned prefix.
+
+Legacy plaintext values (written by early builds of this feature) remain
+readable during decryption so existing deployments are not broken.
+"""
+
+from __future__ import annotations
+
+from app.utils.smtp_crypto import SMTPPasswordManager
+
+_ENCRYPTED_PREFIX = "enc:v1:"
+
+_encryptor: SMTPPasswordManager | None = None
+
+
+def _get_encryptor() -> SMTPPasswordManager:
+    global _encryptor
+    if _encryptor is None:
+        _encryptor = SMTPPasswordManager()
+    return _encryptor
+
+
+def encrypt_issuer_secret(secret: str) -> str:
+    """Encrypt an issuer HMAC key for at-rest storage."""
+    if not secret:
+        return ""
+    return _ENCRYPTED_PREFIX + _get_encryptor().encrypt(secret)
+
+
+def decrypt_issuer_secret(stored: str) -> str:
+    """Decrypt an issuer HMAC key, accepting legacy plaintext values."""
+    if not stored:
+        return ""
+    if not stored.startswith(_ENCRYPTED_PREFIX):
+        # Legacy plaintext written before encryption was introduced.
+        return stored
+    try:
+        return _get_encryptor().decrypt(stored[len(_ENCRYPTED_PREFIX) :])
+    except Exception:
+        # Corrupted ciphertext or a rotated encryption key: skip this issuer
+        # rather than using a wrong key (fail closed).
+        return ""

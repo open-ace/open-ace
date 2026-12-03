@@ -1,1 +1,418 @@
-LyoqCiAqIFJlbW90ZSBXb3Jrc3BhY2UgSG9va3MgLSBDdXN0b20gaG9va3MgZm9yIHJlbW90ZSBtYWNoaW5lLCBBUEkga2V5LCBhbmQgc2Vzc2lvbiBtYW5hZ2VtZW50CiAqLwoKaW1wb3J0IHsgdXNlUXVlcnksIHVzZU11dGF0aW9uLCB1c2VRdWVyeUNsaWVudCB9IGZyb20gJ0B0YW5zdGFjay9yZWFjdC1xdWVyeSc7CmltcG9ydCB7IHJlbW90ZUFwaSB9IGZyb20gJ0AvYXBpJzsKaW1wb3J0IHR5cGUgeyBTdG9yZUFwaUtleVJlcXVlc3QsIFVwZGF0ZUFwaUtleVJlcXVlc3QsIENyZWF0ZVJlbW90ZVNlc3Npb25SZXF1ZXN0IH0gZnJvbSAnQC9hcGknOwppbXBvcnQgeyBnZW5lcmF0ZVVVSUQgfSBmcm9tICdAL3V0aWxzL3V1aWQnOwoKLy8gPT09PT09PT09PT09PT09PT09PT0gTWFjaGluZSBIb29rcyA9PT09PT09PT09PT09PT09PT09PQoKZXhwb3J0IGZ1bmN0aW9uIHVzZU1hY2hpbmVzKHRlbmFudElkPzogbnVtYmVyKSB7CiAgcmV0dXJuIHVzZVF1ZXJ5KHsKICAgIHF1ZXJ5S2V5OiB0ZW5hbnRJZCAhPT0gdW5kZWZpbmVkID8gWydyZW1vdGUnLCAnbWFjaGluZXMnLCB0ZW5hbnRJZF0gOiBbJ3JlbW90ZScsICdtYWNoaW5lcyddLAogICAgcXVlcnlGbjogKCkgPT4gcmVtb3RlQXBpLmxpc3RNYWNoaW5lcyh0ZW5hbnRJZCksCiAgICByZWZldGNoSW50ZXJ2YWw6IDMwMDAwLCAvLyDmr48gMzAg56eS6Ieq5Yqo5Yi35paw77yM5Yy56YWN5b+D6Lez5pu05paw6aKR546HCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VNYWNoaW5lVXNlcnMobWFjaGluZUlkOiBzdHJpbmcgfCBudWxsKSB7CiAgcmV0dXJuIHVzZVF1ZXJ5KHsKICAgIHF1ZXJ5S2V5OiBbJ3JlbW90ZScsICdtYWNoaW5lcycsIG1hY2hpbmVJZCwgJ3VzZXJzJ10sCiAgICBxdWVyeUZuOiAoKSA9PiByZW1vdGVBcGkuZ2V0TWFjaGluZVVzZXJzKG1hY2hpbmVJZCA/PyAnJyksCiAgICBlbmFibGVkOiAhIW1hY2hpbmVJZCwKICB9KTsKfQoKZXhwb3J0IGZ1bmN0aW9uIHVzZU1hY2hpbmVTZXNzaW9ucygKICBtYWNoaW5lSWQ6IHN0cmluZyB8IG51bGwsCiAgb3B0aW9ucz86IHsgc3RhdHVzPzogc3RyaW5nOyBsaW1pdD86IG51bWJlciB9CikgewogIHJldHVybiB1c2VRdWVyeSh7CiAgICBxdWVyeUtleTogWydyZW1vdGUnLCAnbWFjaGluZXMnLCBtYWNoaW5lSWQsICdzZXNzaW9ucycsIG9wdGlvbnNdLAogICAgcXVlcnlGbjogKCkgPT4gcmVtb3RlQXBpLmdldE1hY2hpbmVTZXNzaW9ucyhtYWNoaW5lSWQgPz8gJycsIG9wdGlvbnMpLAogICAgZW5hYmxlZDogISFtYWNoaW5lSWQsCiAgICByZWZldGNoSW50ZXJ2YWw6IDMwMDAwLCAvLyAzMHMgcmVmcmVzaCB0byBtYXRjaCBoZWFydGJlYXQgZnJlcXVlbmN5CiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VHZW5lcmF0ZVRva2VuKCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46ICh0ZW5hbnRJZD86IG51bWJlcikgPT4gcmVtb3RlQXBpLmdlbmVyYXRlUmVnaXN0cmF0aW9uVG9rZW4odGVuYW50SWQpLAogICAgb25TdWNjZXNzOiAoKSA9PiB7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsgcXVlcnlLZXk6IFsncmVtb3RlJywgJ21hY2hpbmVzJ10gfSk7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlRGVyZWdpc3Rlck1hY2hpbmUoKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKG1hY2hpbmVJZDogc3RyaW5nKSA9PiByZW1vdGVBcGkuZGVyZWdpc3Rlck1hY2hpbmUobWFjaGluZUlkKSwKICAgIG9uU3VjY2VzczogKCkgPT4gewogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ3JlbW90ZScsICdtYWNoaW5lcyddIH0pOwogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ3JlbW90ZScsICdhdmFpbGFibGUtbWFjaGluZXMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VSb3RhdGVNYWNoaW5lVG9rZW4oKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKG1hY2hpbmVJZDogc3RyaW5nKSA9PiByZW1vdGVBcGkucm90YXRlTWFjaGluZVRva2VuKG1hY2hpbmVJZCksCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydyZW1vdGUnLCAnbWFjaGluZXMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VSZXZva2VNYWNoaW5lVG9rZW4oKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKG1hY2hpbmVJZDogc3RyaW5nKSA9PiByZW1vdGVBcGkucmV2b2tlTWFjaGluZVRva2VuKG1hY2hpbmVJZCksCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydyZW1vdGUnLCAnbWFjaGluZXMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VBc3NpZ25Vc2VyKCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46ICh7CiAgICAgIG1hY2hpbmVJZCwKICAgICAgdXNlcklkLAogICAgICBwZXJtaXNzaW9uLAogICAgfTogewogICAgICBtYWNoaW5lSWQ6IHN0cmluZzsKICAgICAgdXNlcklkOiBudW1iZXI7CiAgICAgIHBlcm1pc3Npb24/OiBzdHJpbmc7CiAgICB9KSA9PiByZW1vdGVBcGkuYXNzaWduVXNlcihtYWNoaW5lSWQsIHVzZXJJZCwgcGVybWlzc2lvbiksCiAgICBvblN1Y2Nlc3M6IChfZGF0YSwgdmFyaWFibGVzKSA9PiB7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsKICAgICAgICBxdWVyeUtleTogWydyZW1vdGUnLCAnbWFjaGluZXMnLCB2YXJpYWJsZXMubWFjaGluZUlkLCAndXNlcnMnXSwKICAgICAgfSk7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsgcXVlcnlLZXk6IFsncmVtb3RlJywgJ21hY2hpbmVzJ10gfSk7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsgcXVlcnlLZXk6IFsncmVtb3RlJywgJ2F2YWlsYWJsZS1tYWNoaW5lcyddIH0pOwogICAgfSwKICB9KTsKfQoKZXhwb3J0IGZ1bmN0aW9uIHVzZVJldm9rZVVzZXIoKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKHsgbWFjaGluZUlkLCB1c2VySWQgfTogeyBtYWNoaW5lSWQ6IHN0cmluZzsgdXNlcklkOiBudW1iZXIgfSkgPT4KICAgICAgcmVtb3RlQXBpLnJldm9rZVVzZXIobWFjaGluZUlkLCB1c2VySWQpLAogICAgb25TdWNjZXNzOiAoX2RhdGEsIHZhcmlhYmxlcykgPT4gewogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7CiAgICAgICAgcXVlcnlLZXk6IFsncmVtb3RlJywgJ21hY2hpbmVzJywgdmFyaWFibGVzLm1hY2hpbmVJZCwgJ3VzZXJzJ10sCiAgICAgIH0pOwogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ3JlbW90ZScsICdtYWNoaW5lcyddIH0pOwogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ3JlbW90ZScsICdhdmFpbGFibGUtbWFjaGluZXMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCi8vID09PT09PT09PT09PT09PT09PT09IEFQSSBLZXkgSG9va3MgPT09PT09PT09PT09PT09PT09PT0KCmV4cG9ydCBmdW5jdGlvbiB1c2VBcGlLZXlzKHRlbmFudElkPzogbnVtYmVyKSB7CiAgcmV0dXJuIHVzZVF1ZXJ5KHsKICAgIHF1ZXJ5S2V5OiBbJ2FwaS1rZXlzJywgdGVuYW50SWRdLAogICAgcXVlcnlGbjogKCkgPT4gcmVtb3RlQXBpLmxpc3RBcGlLZXlzKHRlbmFudElkKSwKICB9KTsKfQoKZXhwb3J0IGZ1bmN0aW9uIHVzZVN0b3JlQXBpS2V5KCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46IChkYXRhOiBTdG9yZUFwaUtleVJlcXVlc3QpID0+IHJlbW90ZUFwaS5zdG9yZUFwaUtleShkYXRhKSwKICAgIG9uU3VjY2VzczogKCkgPT4gewogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ2FwaS1rZXlzJ10gfSk7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlRGVsZXRlQXBpS2V5KCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46ICh7IGtleUlkLCB0ZW5hbnRJZCB9OiB7IGtleUlkOiBudW1iZXI7IHRlbmFudElkPzogbnVtYmVyIH0pID0+CiAgICAgIHJlbW90ZUFwaS5kZWxldGVBcGlLZXkoa2V5SWQsIHRlbmFudElkKSwKICAgIG9uU3VjY2VzczogKCkgPT4gewogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ2FwaS1rZXlzJ10gfSk7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlVXBkYXRlQXBpS2V5KCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46IChkYXRhOiBVcGRhdGVBcGlLZXlSZXF1ZXN0KSA9PiByZW1vdGVBcGkudXBkYXRlQXBpS2V5KGRhdGEpLAogICAgb25TdWNjZXNzOiAoKSA9PiB7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsgcXVlcnlLZXk6IFsnYXBpLWtleXMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VGZXRjaEFwaUtleU1vZGVscygpIHsKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKHsga2V5SWQsIHRlbmFudElkIH06IHsga2V5SWQ6IG51bWJlcjsgdGVuYW50SWQ/OiBudW1iZXIgfSkgPT4KICAgICAgcmVtb3RlQXBpLmZldGNoQXBpS2V5TW9kZWxzKGtleUlkLCB0ZW5hbnRJZCksCiAgfSk7Cn0KCi8vID09PT09PT09PT09PT09PT09PT09IEF2YWlsYWJsZSBNYWNoaW5lcyBIb29rcyA9PT09PT09PT09PT09PT09PT09PQoKZXhwb3J0IGZ1bmN0aW9uIHVzZUF2YWlsYWJsZU1hY2hpbmVzKCkgewogIHJldHVybiB1c2VRdWVyeSh7CiAgICBxdWVyeUtleTogWydyZW1vdGUnLCAnYXZhaWxhYmxlLW1hY2hpbmVzJ10sCiAgICBxdWVyeUZuOiAoKSA9PiByZW1vdGVBcGkuZ2V0QXZhaWxhYmxlTWFjaGluZXMoKSwKICB9KTsKfQoKLy8gPT09PT09PT09PT09PT09PT09PT0gU2Vzc2lvbiBIb29rcyA9PT09PT09PT09PT09PT09PT09PQoKZXhwb3J0IGZ1bmN0aW9uIHVzZUNyZWF0ZVJlbW90ZVNlc3Npb24oKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKGRhdGE6IENyZWF0ZVJlbW90ZVNlc3Npb25SZXF1ZXN0KSA9PiB7CiAgICAgIC8vIElzc3VlICMzMjA2OiBHZW5lcmF0ZSBpZGVtcG90ZW5jeSBrZXkgZm9yIGRlZHVwbGljYXRpb24KICAgICAgLy8gSXNzdWUgIzMzNjQ6IFVzZSBnZW5lcmF0ZVVVSUQgZm9yIGJyb3dzZXIgY29tcGF0aWJpbGl0eQogICAgICBjb25zdCBpZGVtcG90ZW5jeUtleSA9IGdlbmVyYXRlVVVJRCgpOwogICAgICByZXR1cm4gcmVtb3RlQXBpLmNyZWF0ZVNlc3Npb24oZGF0YSwgaWRlbXBvdGVuY3lLZXkpOwogICAgfSwKICAgIG9uU3VjY2VzczogKCkgPT4gewogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ3Nlc3Npb25zJ10gfSk7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlUmVtb3RlU2Vzc2lvbihzZXNzaW9uSWQ6IHN0cmluZyB8IG51bGwpIHsKICByZXR1cm4gdXNlUXVlcnkoewogICAgcXVlcnlLZXk6IFsncmVtb3RlJywgJ3Nlc3Npb25zJywgc2Vzc2lvbklkXSwKICAgIHF1ZXJ5Rm46ICgpID0+IHJlbW90ZUFwaS5nZXRTZXNzaW9uKHNlc3Npb25JZCA/PyAnJyksCiAgICBlbmFibGVkOiAhIXNlc3Npb25JZCwKICAgIHJlZmV0Y2hJbnRlcnZhbDogKHF1ZXJ5KSA9PiB7CiAgICAgIGNvbnN0IGRhdGEgPSBxdWVyeS5zdGF0ZS5kYXRhOwogICAgICAvLyBQYXVzZWQgc2Vzc2lvbnMgZG9uJ3QgbmVlZCBmcmVxdWVudCBwb2xsaW5nCiAgICAgIGlmIChkYXRhICYmIChkYXRhIGFzIFJlY29yZDxzdHJpbmcsIHVua25vd24+KS5zdGF0dXMgPT09ICdwYXVzZWQnKSByZXR1cm4gMzAwMDA7CiAgICAgIHJldHVybiBzZXNzaW9uSWQgPyAzMDAwIDogZmFsc2U7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlU2VuZE1lc3NhZ2UoKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKHsgc2Vzc2lvbklkLCBjb250ZW50IH06IHsgc2Vzc2lvbklkOiBzdHJpbmc7IGNvbnRlbnQ6IHN0cmluZyB9KSA9PgogICAgICByZW1vdGVBcGkuc2VuZE1lc3NhZ2Uoc2Vzc2lvbklkLCBjb250ZW50KSwKICAgIG9uU3VjY2VzczogKF9kYXRhLCB2YXJpYWJsZXMpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydyZW1vdGUnLCAnc2Vzc2lvbnMnLCB2YXJpYWJsZXMuc2Vzc2lvbklkXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VTdG9wUmVtb3RlU2Vzc2lvbigpIHsKICBjb25zdCBxdWVyeUNsaWVudCA9IHVzZVF1ZXJ5Q2xpZW50KCk7CgogIHJldHVybiB1c2VNdXRhdGlvbih7CiAgICBtdXRhdGlvbkZuOiAoc2Vzc2lvbklkOiBzdHJpbmcpID0+IHJlbW90ZUFwaS5zdG9wU2Vzc2lvbihzZXNzaW9uSWQpLAogICAgb25TdWNjZXNzOiAoKSA9PiB7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsgcXVlcnlLZXk6IFsnc2Vzc2lvbnMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VQYXVzZVJlbW90ZVNlc3Npb24oKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKHNlc3Npb25JZDogc3RyaW5nKSA9PiByZW1vdGVBcGkucGF1c2VTZXNzaW9uKHNlc3Npb25JZCksCiAgICBvbk11dGF0ZTogYXN5bmMgKHNlc3Npb25JZCkgPT4gewogICAgICBhd2FpdCBxdWVyeUNsaWVudC5jYW5jZWxRdWVyaWVzKHsgcXVlcnlLZXk6IFsncmVtb3RlJywgJ3Nlc3Npb25zJywgc2Vzc2lvbklkXSB9KTsKICAgICAgY29uc3QgcHJldmlvdXMgPSBxdWVyeUNsaWVudC5nZXRRdWVyeURhdGEoWydyZW1vdGUnLCAnc2Vzc2lvbnMnLCBzZXNzaW9uSWRdKTsKICAgICAgcXVlcnlDbGllbnQuc2V0UXVlcnlEYXRhKFsncmVtb3RlJywgJ3Nlc3Npb25zJywgc2Vzc2lvbklkXSwgKG9sZDogdW5rbm93bikgPT4KICAgICAgICBvbGQgPyB7IC4uLm9sZCwgc3RhdHVzOiAncGF1c2VkJyB9IDogb2xkCiAgICAgICk7CiAgICAgIHJldHVybiB7IHByZXZpb3VzLCBzZXNzaW9uSWQgfTsKICAgIH0sCiAgICBvbkVycm9yOiAoX2Vyciwgc2Vzc2lvbklkLCBjb250ZXh0KSA9PiB7CiAgICAgIGlmIChjb250ZXh0Py5wcmV2aW91cykgewogICAgICAgIHF1ZXJ5Q2xpZW50LnNldFF1ZXJ5RGF0YShbJ3JlbW90ZScsICdzZXNzaW9ucycsIHNlc3Npb25JZF0sIGNvbnRleHQucHJldmlvdXMpOwogICAgICB9CiAgICB9LAogICAgb25TdWNjZXNzOiAoKSA9PiB7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsgcXVlcnlLZXk6IFsnc2Vzc2lvbnMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VSZXN1bWVSZW1vdGVTZXNzaW9uKCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46IChzZXNzaW9uSWQ6IHN0cmluZykgPT4gcmVtb3RlQXBpLnJlc3VtZVNlc3Npb24oc2Vzc2lvbklkKSwKICAgIG9uTXV0YXRlOiBhc3luYyAoc2Vzc2lvbklkKSA9PiB7CiAgICAgIGF3YWl0IHF1ZXJ5Q2xpZW50LmNhbmNlbFF1ZXJpZXMoeyBxdWVyeUtleTogWydyZW1vdGUnLCAnc2Vzc2lvbnMnLCBzZXNzaW9uSWRdIH0pOwogICAgICBjb25zdCBwcmV2aW91cyA9IHF1ZXJ5Q2xpZW50LmdldFF1ZXJ5RGF0YShbJ3JlbW90ZScsICdzZXNzaW9ucycsIHNlc3Npb25JZF0pOwogICAgICBxdWVyeUNsaWVudC5zZXRRdWVyeURhdGEoWydyZW1vdGUnLCAnc2Vzc2lvbnMnLCBzZXNzaW9uSWRdLCAob2xkOiB1bmtub3duKSA9PgogICAgICAgIG9sZCA/IHsgLi4ub2xkLCBzdGF0dXM6ICdhY3RpdmUnIH0gOiBvbGQKICAgICAgKTsKICAgICAgcmV0dXJuIHsgcHJldmlvdXMsIHNlc3Npb25JZCB9OwogICAgfSwKICAgIG9uRXJyb3I6IChfZXJyLCBzZXNzaW9uSWQsIGNvbnRleHQpID0+IHsKICAgICAgaWYgKGNvbnRleHQ/LnByZXZpb3VzKSB7CiAgICAgICAgcXVlcnlDbGllbnQuc2V0UXVlcnlEYXRhKFsncmVtb3RlJywgJ3Nlc3Npb25zJywgc2Vzc2lvbklkXSwgY29udGV4dC5wcmV2aW91cyk7CiAgICAgIH0KICAgIH0sCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydzZXNzaW9ucyddIH0pOwogICAgfSwKICB9KTsKfQoKLy8gPT09PT09PT09PT09PT09PT09PT0gUnVuIFRpbWVsaW5lIEhvb2tzID09PT09PT09PT09PT09PT09PT09Ci8vIFRoZXNlIGJhY2sgdGhlIHBlcnNpc3RlZCBwcm92ZW5hbmNlIHRpbWVsaW5lLiBUaGUgQVBJIHJldHVybnMKLy8geyBkaXNhYmxlZDogdHJ1ZSB9IHdoZW4gdGhlIGJhY2tlbmQgZmVhdHVyZSBmbGFnIGlzIG9mZjsgY2FsbGVycyBzaG91bGQKLy8gdHJlYXQgdGhhdCBhcyAicmVuZGVyIG5vdGhpbmciIHJhdGhlciB0aGFuIGFuIGVycm9yLgoKZXhwb3J0IGZ1bmN0aW9uIHVzZVJ1bkV2ZW50cyhzZXNzaW9uSWQ6IHN0cmluZyB8IG51bGwpIHsKICByZXR1cm4gdXNlUXVlcnkoewogICAgcXVlcnlLZXk6IFsncmVtb3RlJywgJ3J1bi10aW1lbGluZScsIHNlc3Npb25JZF0sCiAgICBxdWVyeUZuOiAoKSA9PiByZW1vdGVBcGkuZ2V0UnVuRXZlbnRzKHNlc3Npb25JZCA/PyAnJyksCiAgICBlbmFibGVkOiAhIXNlc3Npb25JZCwKICAgIC8vIFBvbGwgd2hpbGUgYSBzZXNzaW9uIGlzIGxpdmUgc28gdGhlIHRpbWVsaW5lIHN0cmVhbXMgbmV3IGV2ZW50cy4KICAgIHJlZmV0Y2hJbnRlcnZhbDogKHF1ZXJ5KSA9PiB7CiAgICAgIGNvbnN0IGRhdGEgPSBxdWVyeS5zdGF0ZS5kYXRhIGFzIHsgZGlzYWJsZWQ/OiBib29sZWFuIH0gfCB1bmRlZmluZWQ7CiAgICAgIGlmIChkYXRhPy5kaXNhYmxlZCkgcmV0dXJuIGZhbHNlOwogICAgICBjb25zdCBydW4gPSAoZGF0YSBhcyB7IHJ1bj86IHsgc3RhdHVzPzogc3RyaW5nIH0gfSB8IHVuZGVmaW5lZCk/LnJ1bjsKICAgICAgY29uc3QgdGVybWluYWwgPSBydW4gJiYgWydjb21wbGV0ZWQnLCAnc3RvcHBlZCcsICdlcnJvciddLmluY2x1ZGVzKHJ1bi5zdGF0dXMgPz8gJycpOwogICAgICByZXR1cm4gdGVybWluYWwgPyBmYWxzZSA6IDUwMDA7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlUnVuQXBwcm92YWxzKHNlc3Npb25JZDogc3RyaW5nIHwgbnVsbCkgewogIHJldHVybiB1c2VRdWVyeSh7CiAgICBxdWVyeUtleTogWydyZW1vdGUnLCAncnVuLXRpbWVsaW5lJywgc2Vzc2lvbklkLCAnYXBwcm92YWxzJ10sCiAgICBxdWVyeUZuOiAoKSA9PiByZW1vdGVBcGkuZ2V0UnVuQXBwcm92YWxzKHNlc3Npb25JZCA/PyAnJyksCiAgICBlbmFibGVkOiAhIXNlc3Npb25JZCwKICAgIHJlZmV0Y2hJbnRlcnZhbDogKHF1ZXJ5KSA9PiB7CiAgICAgIGNvbnN0IGRhdGEgPSBxdWVyeS5zdGF0ZS5kYXRhIGFzIHsgZGlzYWJsZWQ/OiBib29sZWFuIH0gfCB1bmRlZmluZWQ7CiAgICAgIHJldHVybiBkYXRhPy5kaXNhYmxlZCA/IGZhbHNlIDogMTAwMDA7CiAgICB9LAogIH0pOwp9CgovLyA9PT09PT09PT09PT09PT09PT09PSBFeHRlcm5hbCBJc3N1ZXIgSG9va3MgKElzc3VlICMzNTAwKSA9PT09PT09PT09PT09PT09PT09PQoKZXhwb3J0IGZ1bmN0aW9uIHVzZUV4dGVybmFsSXNzdWVycygpIHsKICByZXR1cm4gdXNlUXVlcnkoewogICAgcXVlcnlLZXk6IFsnZXh0ZXJuYWwtaXNzdWVycyddLAogICAgcXVlcnlGbjogKCkgPT4gcmVtb3RlQXBpLmxpc3RFeHRlcm5hbElzc3VlcnMoKSwKICB9KTsKfQoKZXhwb3J0IGZ1bmN0aW9uIHVzZUV4dGVybmFsSXNzdWVyKGlzc3VlclBrOiBudW1iZXIpIHsKICByZXR1cm4gdXNlUXVlcnkoewogICAgcXVlcnlLZXk6IFsnZXh0ZXJuYWwtaXNzdWVycycsIGlzc3VlclBrXSwKICAgIHF1ZXJ5Rm46ICgpID0+IHJlbW90ZUFwaS5nZXRFeHRlcm5hbElzc3Vlcihpc3N1ZXJQayksCiAgICBlbmFibGVkOiAhIWlzc3VlclBrLAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlQ3JlYXRlRXh0ZXJuYWxJc3N1ZXIoKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKGRhdGE6IGltcG9ydCgnQC9hcGknKS5DcmVhdGVFeHRlcm5hbElzc3VlclJlcXVlc3QpID0+CiAgICAgIHJlbW90ZUFwaS5jcmVhdGVFeHRlcm5hbElzc3VlcihkYXRhKSwKICAgIG9uU3VjY2VzczogKCkgPT4gewogICAgICBxdWVyeUNsaWVudC5pbnZhbGlkYXRlUXVlcmllcyh7IHF1ZXJ5S2V5OiBbJ2V4dGVybmFsLWlzc3VlcnMnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VVcGRhdGVFeHRlcm5hbElzc3VlcigpIHsKICBjb25zdCBxdWVyeUNsaWVudCA9IHVzZVF1ZXJ5Q2xpZW50KCk7CgogIHJldHVybiB1c2VNdXRhdGlvbih7CiAgICBtdXRhdGlvbkZuOiAoewogICAgICBpc3N1ZXJQaywKICAgICAgZGF0YSwKICAgIH06IHsKICAgICAgaXNzdWVyUGs6IG51bWJlcjsKICAgICAgZGF0YTogaW1wb3J0KCdAL2FwaScpLlVwZGF0ZUV4dGVybmFsSXNzdWVyUmVxdWVzdDsKICAgIH0pID0+IHJlbW90ZUFwaS51cGRhdGVFeHRlcm5hbElzc3Vlcihpc3N1ZXJQaywgZGF0YSksCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydleHRlcm5hbC1pc3N1ZXJzJ10gfSk7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlRGVsZXRlRXh0ZXJuYWxJc3N1ZXIoKSB7CiAgY29uc3QgcXVlcnlDbGllbnQgPSB1c2VRdWVyeUNsaWVudCgpOwoKICByZXR1cm4gdXNlTXV0YXRpb24oewogICAgbXV0YXRpb25GbjogKGlzc3VlclBrOiBudW1iZXIpID0+IHJlbW90ZUFwaS5kZWxldGVFeHRlcm5hbElzc3Vlcihpc3N1ZXJQayksCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydleHRlcm5hbC1pc3N1ZXJzJ10gfSk7CiAgICAgIHF1ZXJ5Q2xpZW50LmludmFsaWRhdGVRdWVyaWVzKHsgcXVlcnlLZXk6IFsnZXh0ZXJuYWwtaWRlbnRpdHktbWFwcGluZ3MnXSB9KTsKICAgIH0sCiAgfSk7Cn0KCmV4cG9ydCBmdW5jdGlvbiB1c2VVcGRhdGVFeHRlcm5hbElzc3Vlck1vZGVscygpIHsKICBjb25zdCBxdWVyeUNsaWVudCA9IHVzZVF1ZXJ5Q2xpZW50KCk7CgogIHJldHVybiB1c2VNdXRhdGlvbih7CiAgICBtdXRhdGlvbkZuOiAoeyBpc3N1ZXJQaywgYWxsb3dlZE1vZGVscyB9OiB7IGlzc3VlclBrOiBudW1iZXI7IGFsbG93ZWRNb2RlbHM6IHN0cmluZ1tdIH0pID0+CiAgICAgIHJlbW90ZUFwaS51cGRhdGVFeHRlcm5hbElzc3Vlck1vZGVscyhpc3N1ZXJQaywgYWxsb3dlZE1vZGVscyksCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydleHRlcm5hbC1pc3N1ZXJzJ10gfSk7CiAgICB9LAogIH0pOwp9CgpleHBvcnQgZnVuY3Rpb24gdXNlRXh0ZXJuYWxJZGVudGl0eU1hcHBpbmdzKGlzc3VlcklkPzogc3RyaW5nKSB7CiAgcmV0dXJuIHVzZVF1ZXJ5KHsKICAgIHF1ZXJ5S2V5OiBbJ2V4dGVybmFsLWlkZW50aXR5LW1hcHBpbmdzJywgaXNzdWVySWRdLAogICAgcXVlcnlGbjogKCkgPT4gcmVtb3RlQXBpLmxpc3RFeHRlcm5hbElkZW50aXR5TWFwcGluZ3MoaXNzdWVySWQpLAogICAgZW5hYmxlZDogISFpc3N1ZXJJZCwKICB9KTsKfQoKZXhwb3J0IGZ1bmN0aW9uIHVzZUNyZWF0ZUV4dGVybmFsSWRlbnRpdHlNYXBwaW5nKCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46IChkYXRhOiBpbXBvcnQoJ0AvYXBpJykuQ3JlYXRlRXh0ZXJuYWxJZGVudGl0eU1hcHBpbmdSZXF1ZXN0KSA9PgogICAgICByZW1vdGVBcGkuY3JlYXRlRXh0ZXJuYWxJZGVudGl0eU1hcHBpbmcoZGF0YSksCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydleHRlcm5hbC1pZGVudGl0eS1tYXBwaW5ncyddIH0pOwogICAgfSwKICB9KTsKfQoKZXhwb3J0IGZ1bmN0aW9uIHVzZURlbGV0ZUV4dGVybmFsSWRlbnRpdHlNYXBwaW5nKCkgewogIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKTsKCiAgcmV0dXJuIHVzZU11dGF0aW9uKHsKICAgIG11dGF0aW9uRm46IChtYXBwaW5nSWQ6IG51bWJlcikgPT4gcmVtb3RlQXBpLmRlbGV0ZUV4dGVybmFsSWRlbnRpdHlNYXBwaW5nKG1hcHBpbmdJZCksCiAgICBvblN1Y2Nlc3M6ICgpID0+IHsKICAgICAgcXVlcnlDbGllbnQuaW52YWxpZGF0ZVF1ZXJpZXMoeyBxdWVyeUtleTogWydleHRlcm5hbC1pZGVudGl0eS1tYXBwaW5ncyddIH0pOwogICAgfSwKICB9KTsKfQo=
+/**
+ * Remote Workspace Hooks - Custom hooks for remote machine, API key, and session management
+ */
+
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { remoteApi } from '@/api';
+import type { StoreApiKeyRequest, UpdateApiKeyRequest, CreateRemoteSessionRequest } from '@/api';
+import { generateUUID } from '@/utils/uuid';
+
+// ==================== Machine Hooks ====================
+
+export function useMachines(tenantId?: number) {
+  return useQuery({
+    queryKey: tenantId !== undefined ? ['remote', 'machines', tenantId] : ['remote', 'machines'],
+    queryFn: () => remoteApi.listMachines(tenantId),
+    refetchInterval: 30000, // 每 30 秒自动刷新，匹配心跳更新频率
+  });
+}
+
+export function useMachineUsers(machineId: string | null) {
+  return useQuery({
+    queryKey: ['remote', 'machines', machineId, 'users'],
+    queryFn: () => remoteApi.getMachineUsers(machineId ?? ''),
+    enabled: !!machineId,
+  });
+}
+
+export function useMachineSessions(
+  machineId: string | null,
+  options?: { status?: string; limit?: number }
+) {
+  return useQuery({
+    queryKey: ['remote', 'machines', machineId, 'sessions', options],
+    queryFn: () => remoteApi.getMachineSessions(machineId ?? '', options),
+    enabled: !!machineId,
+    refetchInterval: 30000, // 30s refresh to match heartbeat frequency
+  });
+}
+
+export function useGenerateToken() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (tenantId?: number) => remoteApi.generateRegistrationToken(tenantId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['remote', 'machines'] });
+    },
+  });
+}
+
+export function useDeregisterMachine() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (machineId: string) => remoteApi.deregisterMachine(machineId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['remote', 'machines'] });
+      queryClient.invalidateQueries({ queryKey: ['remote', 'available-machines'] });
+    },
+  });
+}
+
+export function useRotateMachineToken() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (machineId: string) => remoteApi.rotateMachineToken(machineId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['remote', 'machines'] });
+    },
+  });
+}
+
+export function useRevokeMachineToken() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (machineId: string) => remoteApi.revokeMachineToken(machineId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['remote', 'machines'] });
+    },
+  });
+}
+
+export function useAssignUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      machineId,
+      userId,
+      permission,
+    }: {
+      machineId: string;
+      userId: number;
+      permission?: string;
+    }) => remoteApi.assignUser(machineId, userId, permission),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ['remote', 'machines', variables.machineId, 'users'],
+      });
+      queryClient.invalidateQueries({ queryKey: ['remote', 'machines'] });
+      queryClient.invalidateQueries({ queryKey: ['remote', 'available-machines'] });
+    },
+  });
+}
+
+export function useRevokeUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ machineId, userId }: { machineId: string; userId: number }) =>
+      remoteApi.revokeUser(machineId, userId),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ['remote', 'machines', variables.machineId, 'users'],
+      });
+      queryClient.invalidateQueries({ queryKey: ['remote', 'machines'] });
+      queryClient.invalidateQueries({ queryKey: ['remote', 'available-machines'] });
+    },
+  });
+}
+
+// ==================== API Key Hooks ====================
+
+export function useApiKeys(tenantId?: number) {
+  return useQuery({
+    queryKey: ['api-keys', tenantId],
+    queryFn: () => remoteApi.listApiKeys(tenantId),
+  });
+}
+
+export function useStoreApiKey() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: StoreApiKeyRequest) => remoteApi.storeApiKey(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+    },
+  });
+}
+
+export function useDeleteApiKey() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ keyId, tenantId }: { keyId: number; tenantId?: number }) =>
+      remoteApi.deleteApiKey(keyId, tenantId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+    },
+  });
+}
+
+export function useUpdateApiKey() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: UpdateApiKeyRequest) => remoteApi.updateApiKey(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+    },
+  });
+}
+
+export function useFetchApiKeyModels() {
+  return useMutation({
+    mutationFn: ({ keyId, tenantId }: { keyId: number; tenantId?: number }) =>
+      remoteApi.fetchApiKeyModels(keyId, tenantId),
+  });
+}
+
+// ==================== Available Machines Hooks ====================
+
+export function useAvailableMachines() {
+  return useQuery({
+    queryKey: ['remote', 'available-machines'],
+    queryFn: () => remoteApi.getAvailableMachines(),
+  });
+}
+
+// ==================== Session Hooks ====================
+
+export function useCreateRemoteSession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: CreateRemoteSessionRequest) => {
+      // Issue #3206: Generate idempotency key for deduplication
+      // Issue #3364: Use generateUUID for browser compatibility
+      const idempotencyKey = generateUUID();
+      return remoteApi.createSession(data, idempotencyKey);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    },
+  });
+}
+
+export function useRemoteSession(sessionId: string | null) {
+  return useQuery({
+    queryKey: ['remote', 'sessions', sessionId],
+    queryFn: () => remoteApi.getSession(sessionId ?? ''),
+    enabled: !!sessionId,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      // Paused sessions don't need frequent polling
+      if (data && (data as Record<string, unknown>).status === 'paused') return 30000;
+      return sessionId ? 3000 : false;
+    },
+  });
+}
+
+export function useSendMessage() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionId, content }: { sessionId: string; content: string }) =>
+      remoteApi.sendMessage(sessionId, content),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['remote', 'sessions', variables.sessionId] });
+    },
+  });
+}
+
+export function useStopRemoteSession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (sessionId: string) => remoteApi.stopSession(sessionId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    },
+  });
+}
+
+export function usePauseRemoteSession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (sessionId: string) => remoteApi.pauseSession(sessionId),
+    onMutate: async (sessionId) => {
+      await queryClient.cancelQueries({ queryKey: ['remote', 'sessions', sessionId] });
+      const previous = queryClient.getQueryData(['remote', 'sessions', sessionId]);
+      queryClient.setQueryData(['remote', 'sessions', sessionId], (old: unknown) =>
+        old ? { ...old, status: 'paused' } : old
+      );
+      return { previous, sessionId };
+    },
+    onError: (_err, sessionId, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['remote', 'sessions', sessionId], context.previous);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    },
+  });
+}
+
+export function useResumeRemoteSession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (sessionId: string) => remoteApi.resumeSession(sessionId),
+    onMutate: async (sessionId) => {
+      await queryClient.cancelQueries({ queryKey: ['remote', 'sessions', sessionId] });
+      const previous = queryClient.getQueryData(['remote', 'sessions', sessionId]);
+      queryClient.setQueryData(['remote', 'sessions', sessionId], (old: unknown) =>
+        old ? { ...old, status: 'active' } : old
+      );
+      return { previous, sessionId };
+    },
+    onError: (_err, sessionId, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['remote', 'sessions', sessionId], context.previous);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    },
+  });
+}
+
+// ==================== Run Timeline Hooks ====================
+// These back the persisted provenance timeline. The API returns
+// { disabled: true } when the backend feature flag is off; callers should
+// treat that as "render nothing" rather than an error.
+
+export function useRunEvents(sessionId: string | null) {
+  return useQuery({
+    queryKey: ['remote', 'run-timeline', sessionId],
+    queryFn: () => remoteApi.getRunEvents(sessionId ?? ''),
+    enabled: !!sessionId,
+    // Poll while a session is live so the timeline streams new events.
+    refetchInterval: (query) => {
+      const data = query.state.data as { disabled?: boolean } | undefined;
+      if (data?.disabled) return false;
+      const run = (data as { run?: { status?: string } } | undefined)?.run;
+      const terminal = run && ['completed', 'stopped', 'error'].includes(run.status ?? '');
+      return terminal ? false : 5000;
+    },
+  });
+}
+
+export function useRunApprovals(sessionId: string | null) {
+  return useQuery({
+    queryKey: ['remote', 'run-timeline', sessionId, 'approvals'],
+    queryFn: () => remoteApi.getRunApprovals(sessionId ?? ''),
+    enabled: !!sessionId,
+    refetchInterval: (query) => {
+      const data = query.state.data as { disabled?: boolean } | undefined;
+      return data?.disabled ? false : 10000;
+    },
+  });
+}
+
+// ==================== External Issuer Hooks (Issue #3500) ====================
+
+export function useExternalIssuers() {
+  return useQuery({
+    queryKey: ['external-issuers'],
+    queryFn: () => remoteApi.listExternalIssuers(),
+  });
+}
+
+export function useExternalIssuer(issuerPk: number) {
+  return useQuery({
+    queryKey: ['external-issuers', issuerPk],
+    queryFn: () => remoteApi.getExternalIssuer(issuerPk),
+    enabled: !!issuerPk,
+  });
+}
+
+export function useCreateExternalIssuer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: import('@/api').CreateExternalIssuerRequest) =>
+      remoteApi.createExternalIssuer(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+    },
+  });
+}
+
+export function useUpdateExternalIssuer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      issuerPk,
+      data,
+    }: {
+      issuerPk: number;
+      data: import('@/api').UpdateExternalIssuerRequest;
+    }) => remoteApi.updateExternalIssuer(issuerPk, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+    },
+  });
+}
+
+export function useDeleteExternalIssuer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (issuerPk: number) => remoteApi.deleteExternalIssuer(issuerPk),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+      queryClient.invalidateQueries({ queryKey: ['external-identity-mappings'] });
+    },
+  });
+}
+
+export function useUpdateExternalIssuerModels() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ issuerPk, allowedModels }: { issuerPk: number; allowedModels: string[] }) =>
+      remoteApi.updateExternalIssuerModels(issuerPk, allowedModels),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+    },
+  });
+}
+
+export function useExternalIdentityMappings(issuerId?: string) {
+  return useQuery({
+    queryKey: ['external-identity-mappings', issuerId],
+    queryFn: () => remoteApi.listExternalIdentityMappings(issuerId),
+    enabled: !!issuerId,
+  });
+}
+
+export function useCreateExternalIdentityMapping() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: import('@/api').CreateExternalIdentityMappingRequest) =>
+      remoteApi.createExternalIdentityMapping(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-identity-mappings'] });
+    },
+  });
+}
+
+export function useDeleteExternalIdentityMapping() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (mappingId: number) => remoteApi.deleteExternalIdentityMapping(mappingId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-identity-mappings'] });
+    },
+  });
+}
