@@ -266,25 +266,25 @@ def _try_ldap_login(
                 "default_tenant_id"
             )
 
-            # Check if user already linked (stable id first, legacy DN second).
+            # Resolve identity. Check BOTH the stable id and the legacy DN so a
+            # conflict (two identities pointing at different local users) is
+            # always detected, not only when the stable id is missing.
             provider_user_id = sso_user.provider_user_id
             user_dn = sso_user.raw_data.get("user_dn")
             user_id = sso_manager.get_user_by_sso_identity(provider_name, provider_user_id)
-            if not user_id and user_dn and user_dn != provider_user_id:
+            legacy_uid = None
+            needs_rekey = False
+            if user_dn and user_dn != provider_user_id:
                 legacy_uid = sso_manager.get_user_by_sso_identity(provider_name, user_dn)
-                if legacy_uid:
-                    # Rekey legacy DN identity to the stable id under a single
-                    # transaction; refuse if the new id is taken by someone else.
-                    if sso_manager.rekey_identity(
-                        provider_name, user_dn, provider_user_id, int(legacy_uid), sso_user.to_dict()
-                    ):
-                        user_id = int(legacy_uid)
-                    else:
-                        logger.warning(
-                            "LDAP login conflict: stable id %s already owned by another user",
-                            provider_user_id,
-                        )
-                        return None, None, {"code": 403, "error": "identity_conflict"}
+                if legacy_uid and user_id and int(legacy_uid) != int(user_id):
+                    logger.warning(
+                        "LDAP login conflict: stable id and legacy DN map to different users"
+                    )
+                    return None, None, {"code": 403, "error": "identity_conflict"}
+                if not user_id and legacy_uid:
+                    user_id = int(legacy_uid)
+                    # Defer the actual DB write until after the account gates.
+                    needs_rekey = True
 
             email_linked = False
             email_linking_enabled = False
@@ -347,6 +347,19 @@ def _try_ldap_login(
             ):
                 logger.warning("LDAP login refused: account belongs to another tenant")
                 return None, None, {"code": 403, "error": "tenant_mismatch"}
+
+            # Only now - after account/tenant gates pass - rekey the legacy DN
+            # identity to the stable id. Never mutate an identity row for a
+            # disabled, deleted or cross-tenant login attempt.
+            if needs_rekey and user_dn:
+                if not sso_manager.rekey_identity(
+                    provider_name, user_dn, provider_user_id, int(user_id), sso_user.to_dict()
+                ):
+                    logger.warning(
+                        "LDAP login conflict: stable id %s already owned by another user",
+                        provider_user_id,
+                    )
+                    return None, None, {"code": 403, "error": "identity_conflict"}
 
             # Bind the stable identity (if it wasn't already via rekey/email).
             sso_manager.link_identity(

@@ -664,6 +664,23 @@ class LdapOrgSyncService:
                     user_dn = entry.entry_dn
                     username = str(entry[username_attr].value) if entry[username_attr] else None
                     if not username:
+                        # A directory entry we cannot identify must abort the
+                        # snapshot; silently skipping it would feed the
+                        # reconcile phase a false "user missing" signal.
+                        snapshot_complete = False
+                        msg = f"LDAP user entry {user_dn} has no {username_attr}"
+                        logger.warning(msg)
+                        if warnings is not None:
+                            warnings.append(msg)
+                        if errors is not None:
+                            errors.append(
+                                _FetchError(
+                                    dn=user_dn,
+                                    error_type="missing_username",
+                                    message=msg,
+                                    is_critical=True,
+                                )
+                            )
                         continue
 
                     email = str(entry["mail"].value) if "mail" in entry and entry["mail"] else None
@@ -938,6 +955,15 @@ class LdapOrgSyncService:
             if existing_user_id is not None
             else None
         )
+
+        # I2: never resurrect a soft-deleted local account via directory sync.
+        # The caller keeps this user's identities in the "seen" set, so it will
+        # not be deactivated as "missing" either.
+        if existing_user and existing_user.get("deleted_at"):
+            result.warnings.append(
+                f"Skipped LDAP user {user.dn}: local account is soft-deleted"
+            )
+            return None, False, False, False
 
         if existing_user and existing_user.get("tenant_id") not in (None, tenant_id):
             result.warnings.append(

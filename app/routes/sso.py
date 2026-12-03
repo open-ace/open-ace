@@ -1615,9 +1615,13 @@ def _is_local_user_refusable(user_id: int | None) -> bool:
     """Pure decision helper: True when the local account may proceed with a
     login/binding, False when it is missing, soft-deleted or deactivated.
 
-    Fail-closed: a missing row returns False (Issue #3505 review I2). Shared by
-    SSO and LDAP login paths so both enforce the same soft-delete/disabled gate
-    before any identity binding.
+    Fail-closed: a missing row returns False (Issue #3505 review I2). Used by
+    the LDAP login and org-sync paths before any identity binding.
+
+    NOTE: distinct from ``_refuse_disabled_sso_user`` below, which returns None
+    (proceed) for ``user_id=None`` because the SSO flow treats a missing id as
+    the normal first-login / auto-provision path. Callers that have ALREADY
+    resolved a user id (LDAP) must use this stricter helper instead.
     """
     if not user_id:
         return False

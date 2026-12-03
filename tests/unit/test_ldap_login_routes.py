@@ -191,6 +191,31 @@ class TestTryLdapLoginSemantics:
         ]
         mgr.rekey_identity.return_value = False  # taken by another user
 
+        with _patch_manager(mgr), patch(
+            "app.routes.sso._is_local_user_refusable", return_value=True
+        ), patch(
+            "app.repositories.user_repo.UserRepository.get_user_by_id",
+            return_value={"id": 7, "is_active": True, "tenant_id": 1},
+        ):
+            user, token, error = auth_module._try_ldap_login("alice", "pw")
+        assert error and error["code"] == 403
+        assert error["error"] == "identity_conflict"
+
+    def test_stable_and_legacy_point_to_different_users_is_conflict(self):
+        """I1: conflict detected even when the stable id already resolves."""
+        mgr = MagicMock()
+        mgr.list_providers.return_value = [
+            {"name": "ad", "provider_type": "ldap", "is_active": True}
+        ]
+        provider = _provider()
+        sso_user = _sso_user()
+        provider.authenticate_user.return_value = _auth_result(sso_user)
+        mgr.get_provider.return_value = provider
+        mgr.get_user_by_sso_identity.side_effect = [
+            42,  # stable id resolves to user 42
+            99,  # legacy DN resolves to a DIFFERENT user
+        ]
+
         with _patch_manager(mgr):
             user, token, error = auth_module._try_ldap_login("alice", "pw")
         assert error and error["code"] == 403

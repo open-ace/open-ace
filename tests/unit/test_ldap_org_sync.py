@@ -120,6 +120,40 @@ class TestPagedSearch:
 class TestSnapshotGate:
     """B1: an incomplete snapshot performs zero writes and returns FAILED."""
 
+    def test_entry_without_username_marks_snapshot_incomplete(self):
+        """B1: a user entry missing its username must fail the snapshot, not
+        be silently skipped and later deactivated by reconcile."""
+        from app.services.ldap_org_sync import _FetchError as FE
+
+        svc = _service()
+        entry = MagicMock()
+        entry.entry_dn = "cn=nouser,dc=example,dc=com"
+        # entry[username_attr] is falsey -> no username
+        entry.__getitem__.return_value = None
+        entry.__contains__.return_value = False
+
+        conn = MagicMock()
+        conn.result = {"result": 0, "controls": {}}
+        conn.entries = [entry]
+
+        provider = MagicMock()
+        provider.identity_attr = "dn"
+        provider.config.extra_params = {}
+        provider.username_attr = "sAMAccountName"
+        provider.resolve_provider_user_id.return_value = entry.entry_dn
+
+        warnings: list[str] = []
+        errors: list[FE] = []
+        # First call = groups (empty), second call = users (the bad entry)
+        with patch.object(
+            svc, "_paged_ldap_search", side_effect=[iter([]), iter([entry])]
+        ):
+            groups, users, complete = svc._fetch_directory_snapshot(
+                provider, warnings=warnings, errors=errors
+            )
+        assert complete is False
+        assert any(e.error_type == "missing_username" for e in errors)
+
     def _mock_ldap_provider(self, svc):
         from app.modules.sso.ldap import LDAPProvider
         from app.modules.sso.provider import SSOProviderConfig
@@ -263,6 +297,27 @@ class TestStableIdentityRekey:
         uid, *_ = svc._resolve_local_user(user, "ad", 1, result)
         assert uid is None
         assert result.conflicts
+        svc.sso_manager.link_identity.assert_not_called()
+
+    def test_soft_deleted_user_is_not_resurrected(self):
+        """I2: sync must not reactivate a soft-deleted local account."""
+        svc = _service()
+        result = _result()
+        stable = str(uuid.uuid4())
+        user = self._user(stable)
+
+        svc.sso_manager.get_identity_row.side_effect = [
+            {"user_id": 42, "provider_user_id": stable},
+            {"user_id": 42, "provider_user_id": user.dn},
+        ]
+        svc.user_repo.get_user_by_id.return_value = {
+            "id": 42, "tenant_id": 1, "is_active": False, "deleted_at": "2026-01-01T00:00:00"
+        }
+        svc.user_repo.get_user_by_email.return_value = None
+
+        uid, *_ = svc._resolve_local_user(user, "ad", 1, result)
+        assert uid is None
+        svc.user_repo.update_user.assert_not_called()
         svc.sso_manager.link_identity.assert_not_called()
 
 
