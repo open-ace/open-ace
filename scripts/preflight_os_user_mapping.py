@@ -88,7 +88,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Cannot read user mappings: {exc}", file=sys.stderr)
         return 2
 
-    service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT") or os.environ.get("OPENACE_SYSTEM_ACCOUNT")
+    service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT") or os.environ.get(
+        "OPENACE_SYSTEM_ACCOUNT"
+    )
     findings = collect_findings(rows, service_account=service_account)
 
     if args.json:
