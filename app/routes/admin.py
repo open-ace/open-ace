@@ -80,7 +80,8 @@ def _reserved_system_account_error(system_account: str) -> tuple[str, str] | Non
         return None
     finding = findings[0]
     return (
-        f"{finding.message} " "Set OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation."
+        f"{finding.message} " "Set OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation.",
+        finding.code,
     )
 
 

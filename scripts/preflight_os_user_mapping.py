@@ -26,15 +26,14 @@ import sys
 from pathlib import Path
 
 # Import the shared validator from the application package (single source of
-# truth). When invoked standalone during install, add the package root.
+# truth). When invoked standalone during install, add the package root first.
+# isort: off  (the sys.path setup below must stay ABOVE this import)
 package_root = str(Path(__file__).resolve().parent.parent)
 if package_root not in sys.path:
     sys.path.insert(0, package_root)
+from app.services.os_user_mapping_preflight import collect_findings  # noqa: E402
 
-from app.services.os_user_mapping_preflight import (  # noqa: E402
-    MappingFinding,
-    collect_findings,
-)
+# isort: on
 
 
 def _is_os_user_level(config_path: str | os.PathLike[str]) -> bool:
