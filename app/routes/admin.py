@@ -71,24 +71,17 @@ def _reserved_system_account_error(system_account: str) -> str | None:
         # Never turn a validation-only check into an availability outage.
         return None
 
-    try:
-        import pwd
+    # Reuse the same validation as the installer preflight so the API, the
+    # startup warning and the CLI cannot disagree (Issue #3516 review P2-9).
+    from app.services.os_user_mapping_preflight import validate_mapping
 
-        pw = pwd.getpwnam(system_account)
-    except (ImportError, KeyError):
-        return (
-            f"System account '{system_account}' does not exist on this host. "
-            "Create a regular account (UID >= 1000) before mapping, or set "
-            "OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation."
-        )
-    if pw.pw_uid == 0 or pw.pw_uid < 1000:
-        return (
-            f"System account '{system_account}' has reserved UID {pw.pw_uid}; "
-            "os_user workspaces require a regular account (UID >= 1000). "
-            "Create one and update the mapping, or set "
-            "OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation."
-        )
-    return None
+    findings = validate_mapping("admin", system_account)
+    if not findings:
+        return None
+    finding = findings[0]
+    return (
+        f"{finding.message} " "Set OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation."
+    )
 
 
 def get_client_info():
