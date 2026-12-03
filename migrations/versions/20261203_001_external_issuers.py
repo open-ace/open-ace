@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261203_001_external_issuers"
-down_revision = "20260921_001_external_identity_nonces"
+down_revision = "20260926_002_daily_messages_user_lookup_indexes"
 branch_labels = None
 depends_on = None
 
