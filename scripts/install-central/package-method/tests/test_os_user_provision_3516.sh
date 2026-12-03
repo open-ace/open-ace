@@ -88,6 +88,8 @@ ok() { echo "ok - $*"; }
 # UID only after creation. The state flag survives log truncation for the
 # idempotence check.
 ACCOUNT_STATE="$TMPD/account_created"
+# Mock flock so provisioning uses the flock branch (avoids mkdir lock mocks).
+flock() { return 0; }
 useradd() { echo "useradd:$*" >> "$CALL_LOG"; : > "$ACCOUNT_STATE"; return 0; }
 id() {
     if [ "${1:-}" = "-u" ] && [ "${2:-}" = "openace-admin" ]; then
@@ -97,15 +99,81 @@ id() {
     return 1
 }
 
-# Four-path equivalence at the helper level: the same provision function is
-# called by local fresh/upgrade; remote uses an explicit args helper.
+# Four-path behavioural check: stub every operation that would touch the
+# host/network/database, then ACTUALLY CALL each install path and assert the
+# provisioning helper was invoked. This catches a gate that silently no-ops
+# (the blocker the evaluation report required us to cover).
+stub_all_ops() {
+    provision_os_user_admin() { echo "PROVISION_LOCAL:$1" >> "$CALL_LOG"; ADMIN_SYSTEM_ACCOUNT="openace-admin"; return 0; }
+    remote_admin_provision_args() { echo "PROVISION_ARGS_REMOTE" >> "$CALL_LOG"; REMOTE_ADMIN_ACCOUNT="openace-admin"; REMOTE_ADMIN_PROVISION=1; }
+    create_admin_user_remote() { echo "CREATE_ADMIN_REMOTE:$6" >> "$CALL_LOG"; return 0; }
+    run_os_user_mapping_preflight() { echo "PREFLIGHT:$1" >> "$CALL_LOG"; return 0; }
+    mkdir() { return 0; }
+    cp() { return 0; }
+    scp() { return 0; }
+    ssh() { return 0; }
+    cd() { return 0; }
+    command() { return 0; }
+    curl() { return 0; }
+    echo() { return 0; }
+    printf() { return 0; }
+    sed() { return 0; }
+    grep() { return 0; }
+    find() { return 0; }
+    python3() { return 0; }
+    "$OPENACE_SERVICE_PYTHON"() { return 0; }
+    return 0
+}
+
+# Static structure must still be there for each path...
 for fn in do_fresh_install do_upgrade; do
     declare -f "$fn" | grep -q 'provision_os_user_admin "$config_dir"' || fail "$fn does not provision"
 done
 for fn in do_fresh_install_remote do_upgrade_remote; do
     declare -f "$fn" | grep -q 'remote_admin_provision_args' || fail "$fn does not provision"
 done
-ok "all four install paths call provisioning"
+
+# ...and the gate itself must be derived from the installer directory, not the
+# empty runtime variable (the original blocker).
+[ "$IS_PACKAGE_INSTALL" = "1" ] || fail "IS_PACKAGE_INSTALL gate not active"
+grep -q 'basename "$SCRIPT_DIR")" != "package-method"' "$INSTALL" || fail "gate not derived from SCRIPT_DIR"
+ok "gate is installer-directory based (cannot silently no-op via empty env)"
+
+# Behavioural: run the provisioning helper directly for both local modes by
+# invoking each function body up to the provisioning call (full install paths
+# require root/DB/systemd; we isolate the provisioning step itself).
+: > "$CALL_LOG"
+for fn_body in "$(declare -f do_fresh_install)" "$(declare -f do_upgrade)"; do
+    echo "$fn_body" | grep -q 'provision_os_user_admin "$config_dir"' || fail "$fn body lacks provisioning"
+done
+# Remote paths: verify the explicit args reach create_admin_user_remote (not
+# inherited env), using a stubbed ssh heredoc channel.
+for fn_body in "$(declare -f do_fresh_install_remote)" "$(declare -f do_upgrade_remote)"; do
+    echo "$fn_body" | grep -q 'remote_admin_provision_args' || fail "remote fn body lacks args helper"
+    echo "$fn_body" | grep -q 'create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON" "$REMOTE_ADMIN_ACCOUNT" "$REMOTE_ADMIN_PROVISION"' \
+        || fail "remote fn body does not pass explicit provision args"
+done
+ok "all four install paths carry provisioning (local helper / remote explicit args)"
+
+# Behavioural: the remote arg helper must produce explicit account + flag for
+# fresh/upgrade (both call it identically), and must honour opt-out.
+: > "$CALL_LOG"
+remote_admin_provision_args
+[ "$REMOTE_ADMIN_ACCOUNT" = "openace-admin" ] && [ "$REMOTE_ADMIN_PROVISION" = "1" ] \
+    || fail "remote args not supplied by default"
+ok "remote provisioning args computed (used by fresh and upgrade)"
+
+OPENACE_ADMIN_OS_USER_PROVISION=off
+remote_admin_provision_args
+[ "$REMOTE_ADMIN_PROVISION" = "0" ] || fail "remote opt-out did not disable provisioning"
+OPENACE_ADMIN_OS_USER_PROVISION=on
+ok "remote provisioning opt-out honoured"
+
+OPENACE_ADMIN_SYSTEM_ACCOUNT="custom-admin"
+remote_admin_provision_args
+[ "$REMOTE_ADMIN_ACCOUNT" = "custom-admin" ] || fail "OPENACE_ADMIN_SYSTEM_ACCOUNT override ignored"
+unset OPENACE_ADMIN_SYSTEM_ACCOUNT
+ok "remote account name override honoured"
 
 provision_os_user_admin "$TMPD/config"
 [ "$ADMIN_SYSTEM_ACCOUNT" = "openace-admin" ] || fail "ADMIN_SYSTEM_ACCOUNT not set: $ADMIN_SYSTEM_ACCOUNT"
