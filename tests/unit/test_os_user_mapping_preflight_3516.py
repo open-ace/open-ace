@@ -45,7 +45,7 @@ class _FakePwd:
 @pytest.fixture
 def fake_pwd(monkeypatch):
     def _install(accounts, shells=None):
-        monkeypatch.setattr(VALIDATOR, "pwd", _FakePwd(accounts, shells), raising=False)
+        monkeypatch.setitem(sys.modules, "pwd", _FakePwd(accounts, shells))
 
     return _install
 
@@ -96,7 +96,7 @@ def test_duplicate_mapping_is_reported(fake_pwd):
 def test_cli_script_reports_findings_json(monkeypatch, tmp_path, capsys):
     """Installer preflight exits non-zero and reports findings as JSON."""
     module = _load("preflight3516", ROOT / "scripts" / "preflight_os_user_mapping.py")
-    monkeypatch.setattr(VALIDATOR, "pwd", _FakePwd({"openace": 987}), raising=False)
+    monkeypatch.setitem(sys.modules, "pwd", _FakePwd({"openace": 987}))
     # The script bound collect_findings at import time; patch that binding.
     monkeypatch.setattr(
         module,
@@ -142,7 +142,7 @@ def test_cli_script_reports_findings_json(monkeypatch, tmp_path, capsys):
 
 def test_cli_script_skips_non_os_user(monkeypatch, tmp_path, capsys):
     module = _load("preflight3516b", ROOT / "scripts" / "preflight_os_user_mapping.py")
-    monkeypatch.setattr(module, "pwd", _FakePwd({"openace": 987}), raising=False)
+    monkeypatch.setitem(sys.modules, "pwd", _FakePwd({"openace": 987}))
     config = tmp_path / "config.json"
     config.write_text('{"workspace": {"isolation": {"level": "none"}}}', encoding="utf-8")
     rc = module.main(["--config", str(config), "--json"])
