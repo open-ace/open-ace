@@ -91,6 +91,20 @@ def test_without_flag_does_not_replace_reserved_mapping(init_db, monkeypatch):
     assert fake.existing.get("_updates", []) == []
 
 
+def test_missing_account_mapping_is_replaced_on_linux(init_db, monkeypatch):
+    """A mapping to a deleted account must be replaced (Issue #3516)."""
+    module, fake = init_db
+    fake.existing["admin"] = {"id": 1, "system_account": "stale-user"}
+    fake_pwd = _FakePwd({})
+    monkeypatch.setitem(sys.modules, "pwd", fake_pwd)  # emulate Linux pwd module
+
+    ok, _ = module.create_default_admin(
+        system_account="openace-admin", replace_reserved_mapping=True
+    )
+    assert ok
+    assert fake.existing["_updates"] == ["openace-admin"]
+
+
 def test_null_mapping_is_filled_without_flag(init_db, monkeypatch):
     module, fake = init_db
     fake.existing["admin"] = {"id": 1, "system_account": None}
