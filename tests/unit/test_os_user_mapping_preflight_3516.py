@@ -37,13 +37,16 @@ class _FakePwd:
     def getpwnam(self, name):
         if name not in self.accounts:
             raise KeyError(name)
-        return SimpleNamespace(pw_uid=self.accounts[name], pw_shell=self.shells.get(name, "/bin/bash"))
+        return SimpleNamespace(
+            pw_uid=self.accounts[name], pw_shell=self.shells.get(name, "/bin/bash")
+        )
 
 
 @pytest.fixture
 def fake_pwd(monkeypatch):
     def _install(accounts, shells=None):
         monkeypatch.setattr(VALIDATOR, "pwd", _FakePwd(accounts, shells), raising=False)
+
     return _install
 
 
@@ -96,7 +99,8 @@ def test_cli_script_reports_findings_json(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(VALIDATOR, "pwd", _FakePwd({"openace": 987}), raising=False)
     # The script bound collect_findings at import time; patch that binding.
     monkeypatch.setattr(
-        module, "collect_findings",
+        module,
+        "collect_findings",
         lambda rows, service_account=None: VALIDATOR.collect_findings(
             rows, service_account=service_account
         ),
