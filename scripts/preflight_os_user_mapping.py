@@ -31,7 +31,10 @@ package_root = str(Path(__file__).resolve().parent.parent)
 if package_root not in sys.path:
     sys.path.insert(0, package_root)
 
-from app.services.os_user_mapping_preflight import MappingFinding, collect_findings  # noqa: E402
+from app.services.os_user_mapping_preflight import (  # noqa: E402
+    MappingFinding,
+    collect_findings,
+)
 
 
 def _is_os_user_level(config_path: str | os.PathLike[str]) -> bool:
