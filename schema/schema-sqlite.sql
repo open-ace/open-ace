@@ -575,10 +575,35 @@ CREATE TABLE encryption_keys (
  last_used_at TIMESTAMP
 );
 
+CREATE TABLE external_identity_mappings (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ issuer_id text NOT NULL,
+ external_org text NOT NULL,
+ external_user text NOT NULL,
+ external_login text NOT NULL,
+ tenant_id integer NOT NULL,
+ user_id integer NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+ updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE external_identity_nonces (
  issuer text NOT NULL,
  nonce text NOT NULL,
  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE external_issuers (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ issuer_id text NOT NULL,
+ audience text NOT NULL,
+ secret_hash text NOT NULL,
+ allowed_providers text,
+ allowed_models text,
+ max_ttl_seconds integer DEFAULT 900 NOT NULL,
+ enabled INTEGER DEFAULT 1 NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+ updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 CREATE TABLE feishu_settings (
@@ -1953,7 +1978,13 @@ CREATE INDEX idx_encryption_keys_status ON encryption_keys (status);
 
 CREATE INDEX idx_events_workflow_created ON workflow_events (workflow_id, created_at);
 
+CREATE INDEX idx_external_identity_mappings_issuer ON external_identity_mappings (issuer_id);
+
+CREATE INDEX idx_external_identity_mappings_tenant_user ON external_identity_mappings (tenant_id, user_id);
+
 CREATE INDEX idx_external_identity_nonces_expires ON external_identity_nonces (expires_at);
+
+CREATE INDEX idx_external_issuers_enabled ON external_issuers (enabled);
 
 CREATE INDEX idx_filter_rules_enabled ON content_filter_rules (is_enabled);
 
@@ -2340,6 +2371,10 @@ CREATE UNIQUE INDEX ix_anomaly_status_type_hash_tenant ON anomaly_status (anomal
 CREATE UNIQUE INDEX policy_decisions_decision_id_key ON policy_decisions (decision_id);
 
 CREATE UNIQUE INDEX policy_rules_rule_key_version_key ON policy_rules (rule_key, version);
+
+CREATE UNIQUE INDEX uq_external_identity_mappings ON external_identity_mappings (issuer_id, external_org, external_user, external_login);
+
+CREATE UNIQUE INDEX uq_external_issuers_issuer_id ON external_issuers (issuer_id);
 
 CREATE UNIQUE INDEX uq_projects_path ON projects (tenant_id, path) WHERE (is_active IS TRUE);
 

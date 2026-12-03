@@ -223,6 +223,13 @@ const navSections: NavSection[] = [
         adminOnly: true,
       },
       {
+        id: 'external-issuers',
+        label: 'externalIssuerManagement',
+        icon: 'bi-person-badge',
+        path: '/manage/settings/external-issuers',
+        adminOnly: true,
+      },
+      {
         id: 'ai-agent',
         label: 'aiAgentSettings',
         icon: 'bi-robot',

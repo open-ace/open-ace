@@ -112,6 +112,15 @@ export {
   useResumeRemoteSession,
   useRunEvents,
   useRunApprovals,
+  useExternalIssuers,
+  useExternalIssuer,
+  useCreateExternalIssuer,
+  useUpdateExternalIssuer,
+  useDeleteExternalIssuer,
+  useUpdateExternalIssuerModels,
+  useExternalIdentityMappings,
+  useCreateExternalIdentityMapping,
+  useDeleteExternalIdentityMapping,
 } from './useRemote';
 
 export {

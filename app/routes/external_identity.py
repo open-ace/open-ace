@@ -16,7 +16,7 @@ from app.modules.workspace.external_identity import (
     IDENTIFIER,
     DelegationDenied,
     ReplayStore,
-    load_policy,
+    load_policy_with_fallback,
     verify_signed_request,
 )
 
@@ -55,14 +55,14 @@ def _lookups():
 
 @external_identity_bp.route("/integrations/external/capabilities", methods=["POST"])
 def capabilities():
-    path = os.environ.get("OPENACE_EXTERNAL_IDENTITY_POLICY_FILE")
-    if not path:
-        return jsonify({"error_code": "not_found"}), 404
     raw, denied = _guarded_body()
     if denied is not None:
         return denied
     try:
-        policy = load_policy(path)
+        # Issue #3500: Use database-first policy loading with file fallback
+        policy = load_policy_with_fallback()
+        if not policy[0]:  # Empty issuers dict
+            return jsonify({"error_code": "not_found"}), 404
         replay, account_lookup, tenant_lookup = _lookups()
         result = verify_signed_request(
             policy, request.headers, raw, replay, account_lookup, tenant_lookup
@@ -101,14 +101,16 @@ def capabilities():
 def token():
     from app.modules.workspace.external_identity import TOKEN_PATH
 
-    path = os.environ.get("OPENACE_EXTERNAL_IDENTITY_POLICY_FILE")
-    if not path or os.environ.get("OPENACE_EXTERNAL_TOKEN_ENABLED") != "1":
+    if os.environ.get("OPENACE_EXTERNAL_TOKEN_ENABLED") != "1":
         return jsonify({"error_code": "not_found"}), 404
     raw, denied = _guarded_body()
     if denied is not None:
         return denied
     try:
-        policy = load_policy(path)
+        # Issue #3500: Use database-first policy loading with file fallback
+        policy = load_policy_with_fallback()
+        if not policy[0]:  # Empty issuers dict
+            return jsonify({"error_code": "not_found"}), 404
         replay, account_lookup, tenant_lookup = _lookups()
         result = verify_signed_request(
             policy,

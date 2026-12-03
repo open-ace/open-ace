@@ -136,6 +136,13 @@ class AuditAction(Enum):
 
     # External identity actions (operator-registered issuers)
     EXTERNAL_TOKEN_ISSUED = "external_token_issued"
+    # Issue #3500: External issuer policy management
+    EXTERNAL_ISSUER_CREATE = "external_issuer_create"
+    EXTERNAL_ISSUER_UPDATE = "external_issuer_update"
+    EXTERNAL_ISSUER_DELETE = "external_issuer_delete"
+    EXTERNAL_ISSUER_MODELS_UPDATE = "external_issuer_models_update"
+    EXTERNAL_IDENTITY_MAPPING_CREATE = "external_identity_mapping_create"
+    EXTERNAL_IDENTITY_MAPPING_DELETE = "external_identity_mapping_delete"
 
     # Usage report actions (Issue #1891)
     USAGE_REPORT_ACCEPTED = "usage_report_accepted"
@@ -1144,6 +1151,37 @@ def get_action_categories() -> dict[str, dict[str, Any]]:
                     "value": "external_token_issued",
                     "label": "External Token Issued",
                     "i18n_key": "actionExternalTokenIssued",
+                },
+                # Issue #3500: External issuer policy management
+                {
+                    "value": "external_issuer_create",
+                    "label": "External Issuer Create",
+                    "i18n_key": "actionExternalIssuerCreate",
+                },
+                {
+                    "value": "external_issuer_update",
+                    "label": "External Issuer Update",
+                    "i18n_key": "actionExternalIssuerUpdate",
+                },
+                {
+                    "value": "external_issuer_delete",
+                    "label": "External Issuer Delete",
+                    "i18n_key": "actionExternalIssuerDelete",
+                },
+                {
+                    "value": "external_issuer_models_update",
+                    "label": "External Issuer Models Update",
+                    "i18n_key": "actionExternalIssuerModelsUpdate",
+                },
+                {
+                    "value": "external_identity_mapping_create",
+                    "label": "External Identity Mapping Create",
+                    "i18n_key": "actionExternalIdentityMappingCreate",
+                },
+                {
+                    "value": "external_identity_mapping_delete",
+                    "label": "External Identity Mapping Delete",
+                    "i18n_key": "actionExternalIdentityMappingDelete",
                 },
             ],
         },

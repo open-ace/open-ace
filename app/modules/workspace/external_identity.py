@@ -4,15 +4,21 @@ Explicit mappings never create users, match emails, or confer administrator role
 The capability probe reports what the deployment allows; the token exchange
 issues a short-lived scoped proxy token for the mapped user. The signature is
 scoped to the exact method, audience and body bytes.
+
+Issue #3500: Added database-backed policy loading with file fallback.
 """
 
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
 import stat
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 _UNKNOWN_ISSUER_SECRET = secrets.token_bytes(32)
 # L1 hardening: verify_signed_request must run the keyed comparison for
@@ -146,6 +152,153 @@ def load_policy(path):
             raise ValueError("Ambiguous identity mapping")
         mappings[key] = (row["tenant_id"], row["user_id"])
     return issuers, mappings, audiences, exchanges
+
+
+def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
+    """Load policy from database (Issue #3500).
+
+    Returns the same tuple format as load_policy, or None if no database config exists.
+
+    Security note: The secret_hash column stores a Fernet-encrypted HMAC key
+    (prefixed ``enc:v1:``) so the raw key is never persisted in plaintext.
+    Legacy plaintext values remain readable for deployments created by early
+    builds of this feature.
+    """
+    from app.repositories.external_issuer_repo import (
+        ExternalIdentityMappingRepository,
+        ExternalIssuerRepository,
+    )
+
+    issuer_repo = ExternalIssuerRepository()
+    mapping_repo = ExternalIdentityMappingRepository()
+    table_has_rows = False
+
+    try:
+        # Check the whole table, not just enabled rows: "rows exist but all
+        # disabled/invalid" must NOT fall back to the stale file policy.
+        all_db_issuers = issuer_repo.list_all()
+        table_has_rows = bool(all_db_issuers)
+        if not all_db_issuers:
+            return None  # No database configuration at all: file fallback is OK.
+        db_issuers = [i for i in all_db_issuers if i.enabled]
+
+        issuers: dict[str, bytes] = {}
+        audiences: dict[str, str] = {}
+        exchanges: dict[str, dict[str, Any]] = {}
+        mappings: dict[tuple, tuple] = {}
+
+        for issuer in db_issuers:
+            # Decrypt the at-rest key; legacy plaintext is accepted as-is.
+            from app.utils.external_issuer_crypto import decrypt_issuer_secret
+
+            # Apply the same identifier validation as the file policy so a
+            # malformed DB row cannot widen the trust boundary.
+            if not IDENTIFIER.fullmatch(issuer.issuer_id) or not IDENTIFIER.fullmatch(
+                issuer.audience
+            ):
+                continue
+            secret = decrypt_issuer_secret(issuer.secret_hash)
+            key = secret.encode("utf-8")
+            if len(key) < 32:
+                continue  # Skip invalid secrets
+
+            try:
+                providers = json.loads(issuer.allowed_providers) if issuer.allowed_providers else []
+                models = json.loads(issuer.allowed_models) if issuer.allowed_models else []
+            except (TypeError, ValueError):
+                continue  # Skip issuer with corrupted JSON policy
+            # Mirror file-policy rules so a malformed DB row cannot widen
+            # the trust boundary (e.g. oversized TTL or non-string models).
+            if not isinstance(providers, list) or not isinstance(models, list):
+                continue
+            if any(not isinstance(p, str) or not IDENTIFIER.fullmatch(p) for p in providers):
+                continue
+            if any(not isinstance(m, str) or not 1 <= len(m) <= 191 for m in models):
+                continue
+            max_ttl = issuer.max_ttl_seconds
+            if (
+                not isinstance(max_ttl, int)
+                or isinstance(max_ttl, bool)
+                or not 1 <= max_ttl <= 3600
+            ):
+                continue
+
+            issuers[issuer.issuer_id] = key
+            audiences[issuer.issuer_id] = issuer.audience
+
+            exchanges[issuer.issuer_id] = {
+                "providers": set(providers),
+                "models": models,
+                "max_ttl_seconds": max_ttl,
+            }
+
+            # Load mappings for this issuer
+            for mapping in mapping_repo.list_by_issuer(issuer.issuer_id):
+                # Mirror file-policy validation: skip malformed rows instead of
+                # letting a bad DB record weaken the trust boundary.
+                if any(
+                    not isinstance(getattr(mapping, f), str)
+                    or not 1 <= len(getattr(mapping, f)) <= 191
+                    or any(ord(c) < 32 for c in getattr(mapping, f))
+                    for f in ("external_org", "external_user", "external_login")
+                ):
+                    continue
+                if not isinstance(mapping.tenant_id, int) or mapping.tenant_id <= 0:
+                    continue
+                if not isinstance(mapping.user_id, int) or mapping.user_id <= 0:
+                    continue
+                mapping_key = (
+                    mapping.issuer_id,
+                    mapping.external_org,
+                    mapping.external_user,
+                    mapping.external_login,
+                )
+                mappings[mapping_key] = (mapping.tenant_id, mapping.user_id)
+
+        if not issuers:
+            # Rows existed but every one was rejected (bad identifier, broken
+            # ciphertext, invalid policy). Returning None would silently fall
+            # back to the stale file policy and re-enable revoked issuers, so
+            # fail closed with an empty policy instead.
+            logger.error(
+                "External issuer DB policy has rows but none are valid; "
+                "refusing to fall back to the file policy (fail-closed)"
+            )
+            return {}, {}, {}, {}
+
+        return issuers, mappings, audiences, exchanges
+    except Exception:
+        # If the DB table already had issuers, a failure while decoding them
+        # (e.g. invalid encryption-key config) must fail closed — falling back
+        # to the file policy could re-enable a revoked issuer. Only fall back
+        # when we never saw any DB configuration.
+        logger.exception("Failed to load external issuer policy from database")
+        if table_has_rows:
+            return {}, {}, {}, {}
+        return None
+
+
+def load_policy_with_fallback(path: str | None = None) -> tuple[dict, dict, dict, dict]:
+    """Load policy with database-first fallback to file (Issue #3500).
+
+    Priority:
+    1. Database (if configured and has data)
+    2. File (if path provided and database empty)
+
+    This maintains backward compatibility while enabling runtime management.
+    """
+    # Try database first
+    db_policy = _load_policy_from_db()
+    if db_policy is not None:
+        return db_policy
+
+    # Fall back to file
+    file_path = path or os.environ.get("OPENACE_EXTERNAL_IDENTITY_POLICY_FILE")
+    if file_path:
+        return load_policy(file_path)
+
+    # Return empty policy if neither source is available
+    return {}, {}, {}, {}
 
 
 def signature(secret, issuer, timestamp, nonce, body, *, method="POST", path=PATH, audience):

@@ -93,6 +93,64 @@ export interface ApiKeyModelsResponse {
   message?: string;
 }
 
+// ==================== External Issuer Types (Issue #3500) ====================
+
+export interface ExternalIssuer {
+  id: number;
+  issuer_id: string;
+  audience: string;
+  allowed_providers: string[];
+  allowed_models: string[];
+  max_ttl_seconds: number;
+  enabled: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ExternalIdentityMapping {
+  id: number;
+  issuer_id: string;
+  external_org: string;
+  external_user: string;
+  external_login: string;
+  tenant_id: number;
+  user_id: number;
+}
+
+export interface ExternalIssuerDetail extends ExternalIssuer {
+  mappings: ExternalIdentityMapping[];
+}
+
+export interface CreateExternalIssuerRequest {
+  issuer_id: string;
+  audience: string;
+  secret: string;
+  allowed_providers?: string[];
+  allowed_models?: string[];
+  max_ttl_seconds?: number;
+  enabled?: boolean;
+}
+
+export interface UpdateExternalIssuerRequest {
+  audience?: string;
+  secret?: string;
+  allowed_providers?: string[];
+  allowed_models?: string[];
+  max_ttl_seconds?: number;
+  enabled?: boolean;
+}
+
+export interface CreateExternalIdentityMappingRequest {
+  issuer_id: string;
+  external_org: string;
+  external_user: string;
+  external_login: string;
+  tenant_id: number;
+  user_id: number;
+}
+
+// ==================== End External Issuer Types ====================
+
 export interface StoreApiKeyRequest {
   provider: string;
   key_name: string;
@@ -510,5 +568,61 @@ export const remoteApi = {
 
   getRunApprovals(sessionId: string): Promise<RunApprovalsResponse> {
     return apiClient.get(`/api/remote/sessions/${sessionId}/approvals`);
+  },
+
+  // ==================== External Issuer Management (Issue #3500) ====================
+
+  listExternalIssuers(): Promise<{ success: boolean; issuers: ExternalIssuer[] }> {
+    return apiClient.get('/api/admin/external-issuers');
+  },
+
+  getExternalIssuer(issuerPk: number): Promise<{ success: boolean; issuer: ExternalIssuerDetail }> {
+    return apiClient.get(`/api/admin/external-issuers/${issuerPk}`);
+  },
+
+  createExternalIssuer(
+    data: CreateExternalIssuerRequest
+  ): Promise<{ success: boolean; issuer: ExternalIssuer }> {
+    return apiClient.post('/api/admin/external-issuers', data);
+  },
+
+  updateExternalIssuer(
+    issuerPk: number,
+    data: UpdateExternalIssuerRequest
+  ): Promise<{ success: boolean; issuer: ExternalIssuer }> {
+    return apiClient.put(`/api/admin/external-issuers/${issuerPk}`, data);
+  },
+
+  deleteExternalIssuer(issuerPk: number): Promise<{ success: boolean }> {
+    return apiClient.delete(`/api/admin/external-issuers/${issuerPk}`);
+  },
+
+  updateExternalIssuerModels(
+    issuerPk: number,
+    allowedModels: string[]
+  ): Promise<{
+    success: boolean;
+    issuer: { id: number; issuer_id: string; allowed_models: string[] };
+  }> {
+    return apiClient.put(`/api/admin/external-issuers/${issuerPk}/models`, {
+      allowed_models: allowedModels,
+    });
+  },
+
+  listExternalIdentityMappings(
+    issuerId?: string
+  ): Promise<{ success: boolean; mappings: ExternalIdentityMapping[] }> {
+    const query = issuerId ? `?issuer_id=${encodeURIComponent(issuerId)}` : '';
+    return apiClient.get(`/api/admin/external-identity-mappings${query}`);
+  },
+
+  createExternalIdentityMapping(
+    data: CreateExternalIdentityMappingRequest
+  ): Promise<{ success: boolean; mapping: ExternalIdentityMapping }> {
+    return apiClient.post('/api/admin/external-identity-mappings', data);
+  },
+
+  deleteExternalIdentityMapping(mappingId: number): Promise<{ success: boolean }> {
+    return apiClient.delete(`/api/admin/external-identity-mappings/${mappingId}`);
   },
 };

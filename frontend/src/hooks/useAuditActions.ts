@@ -333,6 +333,43 @@ export const AUDIT_ACTION_OPTIONS_FALLBACK: AuditActionItem[] = [
     category: 'external_identity',
     i18n_key: 'actionExternalTokenIssued',
   },
+  // Issue #3500: External issuer policy management
+  {
+    value: 'external_issuer_create',
+    label: 'External Issuer Create',
+    category: 'external_identity',
+    i18n_key: 'actionExternalIssuerCreate',
+  },
+  {
+    value: 'external_issuer_update',
+    label: 'External Issuer Update',
+    category: 'external_identity',
+    i18n_key: 'actionExternalIssuerUpdate',
+  },
+  {
+    value: 'external_issuer_delete',
+    label: 'External Issuer Delete',
+    category: 'external_identity',
+    i18n_key: 'actionExternalIssuerDelete',
+  },
+  {
+    value: 'external_issuer_models_update',
+    label: 'External Issuer Models Update',
+    category: 'external_identity',
+    i18n_key: 'actionExternalIssuerModelsUpdate',
+  },
+  {
+    value: 'external_identity_mapping_create',
+    label: 'External Identity Mapping Create',
+    category: 'external_identity',
+    i18n_key: 'actionExternalIdentityMappingCreate',
+  },
+  {
+    value: 'external_identity_mapping_delete',
+    label: 'External Identity Mapping Delete',
+    category: 'external_identity',
+    i18n_key: 'actionExternalIdentityMappingDelete',
+  },
   // URL Token Security
   {
     value: 'query_session_token_rejected',

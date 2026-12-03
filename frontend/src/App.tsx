@@ -173,6 +173,12 @@ const EncryptionKeyManagement = lazy(() =>
     default: m.EncryptionKeyManagement,
   }))
 );
+// Issue #3500: External issuer policy management
+const ExternalIssuerManagement = lazy(() =>
+  import('@/components/features/management/ExternalIssuerManagement').then((m) => ({
+    default: m.ExternalIssuerManagement,
+  }))
+);
 // model-gateway (removable)
 const ModelGatewayConfig = lazy(() =>
   import('@/components/features/management/ModelGatewayConfig').then((m) => ({
@@ -490,6 +496,7 @@ const ManageRoutes: React.FC = () => {
           <Route path="settings/branding" element={<BrandingSettings />} />
           <Route path="settings/api-keys" element={<APIKeyManagement />} />
           <Route path="settings/encryption-keys" element={<EncryptionKeyManagement />} />
+          <Route path="settings/external-issuers" element={<ExternalIssuerManagement />} />
           <Route path="settings/ai-agent" element={<AiAgentSettings />} />
           <Route path="settings/notification-integration" element={<NotificationIntegration />} />
           <Route
