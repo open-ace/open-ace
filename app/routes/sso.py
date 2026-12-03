@@ -586,6 +586,29 @@ def register_provider():
     if provider_type == "saml":
         if not client_id:
             return jsonify({"error": "client_id is required as the SAML SP entity ID"}), 400
+    elif provider_type == "ldap":
+        # LDAP providers have different requirements:
+        # - server_url in extra_params
+        # - base_dn in extra_params
+        # - bind_dn (optional) in extra_params
+        # - bind_password stored in client_secret
+        extra_params = data.get("extra_params", {})
+        if not extra_params.get("server_url"):
+            return (
+                jsonify({"error": "server_url is required in extra_params for LDAP providers"}),
+                400,
+            )
+        if not extra_params.get("base_dn"):
+            return jsonify({"error": "base_dn is required in extra_params for LDAP providers"}), 400
+        # Transport security: refuse cleartext binds and contradictory TLS
+        # combinations unless explicitly opted in (Issue #3505 review P2).
+        from app.modules.sso.ldap import LDAPProvider
+
+        transport_error = LDAPProvider.validate_transport(extra_params)
+        if transport_error:
+            return jsonify({"error": transport_error}), 400
+        # bind_password for service account searches (optional but recommended)
+        # Stored in client_secret for consistency with other providers
     elif not client_id or not client_secret:
         return jsonify({"error": "client_id and client_secret are required"}), 400
 
@@ -771,6 +794,16 @@ def update_provider(provider_name: str):
         new_config["issuer_url"] = data["issuer_url"]
     if "extra_params" in data:
         new_config["extra_params"] = data["extra_params"]
+
+    # Transport security check for LDAP providers on update too (Issue #3505).
+    provider_type = existing.get("provider_type") or new_config.get("provider_type")
+    if provider_type == "ldap":
+        from app.modules.sso.ldap import LDAPProvider
+
+        update_extra = new_config.get("extra_params") or {}
+        transport_error = LDAPProvider.validate_transport(update_extra)
+        if transport_error:
+            return jsonify({"error": transport_error}), 400
 
     # Update provider
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -1116,6 +1149,7 @@ def test_provider_connection(provider_name: str):
             all_passed = False
 
         # Test token_url for OAuth/OIDC. SAML validates its IdP certificate instead.
+        # LDAP tests connection directly.
         token_url = config.get("token_url", "")
         if provider_type == "saml":
             idp_cert = (
@@ -1136,6 +1170,50 @@ def test_provider_connection(provider_name: str):
                 }
             )
             if not cert_ok:
+                all_passed = False
+        elif provider_type == "ldap":
+            # Test LDAP connection
+            from app.modules.sso.ldap import LDAPProvider
+
+            provider = get_sso_manager().get_provider(provider_name)
+            if provider and isinstance(provider, LDAPProvider):
+                ldap_ok, ldap_error = provider.test_connection()
+                results.append(
+                    {
+                        "check": "ldap_connection",
+                        "success": ldap_ok,
+                        "error": ldap_error,
+                    }
+                )
+                if not ldap_ok:
+                    all_passed = False
+
+                # Check base_dn configuration
+                base_dn = extra_params.get("base_dn", "")
+                if base_dn:
+                    results.append(
+                        {
+                            "check": "base_dn",
+                            "success": True,
+                        }
+                    )
+                else:
+                    results.append(
+                        {
+                            "check": "base_dn",
+                            "success": False,
+                            "error": "Base DN not configured",
+                        }
+                    )
+                    all_passed = False
+            else:
+                results.append(
+                    {
+                        "check": "ldap_connection",
+                        "success": False,
+                        "error": "Failed to load LDAP provider",
+                    }
+                )
                 all_passed = False
         elif token_url:
             url_result = _test_url_accessible(token_url)
@@ -1531,6 +1609,24 @@ def _allow_email_linking(provider_name: str) -> bool:
     if provider is None:
         return False
     return bool(provider.config.extra_params.get("allow_email_linking"))
+
+
+def _is_local_user_refusable(user_id: int | None) -> bool:
+    """Pure decision helper: True when the local account may proceed with a
+    login/binding, False when it is missing, soft-deleted or deactivated.
+
+    Fail-closed: a missing row returns False (Issue #3505 review I2). Used by
+    the LDAP login and org-sync paths before any identity binding.
+
+    NOTE: distinct from ``_refuse_disabled_sso_user`` below, which returns None
+    (proceed) for ``user_id=None`` because the SSO flow treats a missing id as
+    the normal first-login / auto-provision path. Callers that have ALREADY
+    resolved a user id (LDAP) must use this stricter helper instead.
+    """
+    if not user_id:
+        return False
+    user = UserRepository().get_user_by_id(user_id)
+    return bool(user and user.get("is_active", True) and not user.get("deleted_at"))
 
 
 def _refuse_disabled_sso_user(
@@ -2375,13 +2471,22 @@ class _AutoProvisionDenied(Exception):
     pass
 
 
-def _create_user_from_sso(sso_user, provider_name: str) -> int | None:
+# Sentinel distinguishing "caller did not supply a tenant" from an explicit
+# None (which the allow-policy path uses for global/admin accounts).
+_UNSET = object()
+
+
+def _create_user_from_sso(sso_user, provider_name: str, tenant_id=_UNSET) -> int | None:
     """
     Create a local user from SSO user info.
 
     Args:
         sso_user: SSO user info.
         provider_name: SSO provider name.
+        tenant_id: Optional explicit tenant binding. When supplied (even as
+            None) it takes highest priority over provider/request resolution.
+            Used by the LDAP login path so it reuses the same auto-provision
+            policy as SSO (Issue #3505 review B4).
 
     Returns:
         Optional[int]: New user ID or None.
@@ -2404,22 +2509,29 @@ def _create_user_from_sso(sso_user, provider_name: str) -> int | None:
     # generation to avoid unnecessary DB queries when creation is denied.
 
     provider = get_sso_manager().get_provider(provider_name)
-    tenant_id = None
 
-    # Priority 1: Try provider configuration default_tenant_id
-    if provider and provider.config:
-        # Try extra_params first (where default_tenant_id is typically configured)
-        if provider.config.extra_params:
-            tenant_id = provider.config.extra_params.get("default_tenant_id")
-        # Fall back to provider's tenant_id if not in extra_params
-        if not tenant_id:
-            tenant_id = provider.config.tenant_id
+    if tenant_id is not _UNSET:
+        # Explicit tenant supplied by the caller (e.g. LDAP login resolved the
+        # provider's tenant) - highest priority, bypass provider/request lookup.
+        tenant_id = int(tenant_id) if tenant_id is not None else None
+    else:
+        tenant_id = None
+        # Priority 1: Try provider configuration default_tenant_id
+        if provider and provider.config:
+            # Try extra_params first (where default_tenant_id is typically configured)
+            if provider.config.extra_params:
+                tenant_id = provider.config.extra_params.get("default_tenant_id")
+            # Fall back to provider's tenant_id if not in extra_params
+            if not tenant_id:
+                tenant_id = provider.config.tenant_id
 
-    # Priority 2: Try request tenant context from authenticated session
-    if tenant_id is None:
-        request_tenant_id = getattr(g, "tenant_id", None) or getattr(g, "user", {}).get("tenant_id")
-        if request_tenant_id:
-            tenant_id = int(request_tenant_id)
+        # Priority 2: Try request tenant context from authenticated session
+        if tenant_id is None:
+            request_tenant_id = getattr(g, "tenant_id", None) or getattr(g, "user", {}).get(
+                "tenant_id"
+            )
+            if request_tenant_id:
+                tenant_id = int(request_tenant_id)
 
     # Priority 3: Check policy for missing tenant_id
     if tenant_id is None:

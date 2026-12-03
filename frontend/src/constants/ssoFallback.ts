@@ -16,6 +16,8 @@ import type { PredefinedProvider } from '@/api';
 export const DEFAULT_ICONS: Record<string, string> = {
   oauth2: 'bi-key',
   oidc: 'bi-shield-lock',
+  saml: 'bi-shield-lock',
+  ldap: 'bi-person-badge',
 };
 
 /**
@@ -28,6 +30,7 @@ export const PROVIDER_ICONS: Record<string, string> = {
   github: 'bi-github',
   okta: 'bi-shield-lock',
   auth0: 'bi-shield-lock',
+  ldap: 'bi-person-badge',
 };
 
 /**
@@ -66,6 +69,12 @@ export const FALLBACK_PREDEFINED_PROVIDERS: PredefinedProvider[] = [
     type: 'oidc',
     display_name: 'Auth0',
     icon: 'bi-shield-lock',
+  },
+  {
+    name: 'ldap',
+    type: 'ldap',
+    display_name: 'LDAP / Active Directory',
+    icon: 'bi-person-badge',
   },
 ];
 
@@ -114,7 +123,7 @@ export function validatePredefinedProvider(provider: unknown): PredefinedProvide
   }
 
   // type must be valid if provided
-  const validTypes = ['oauth2', 'oidc'];
+  const validTypes = ['oauth2', 'oidc', 'saml', 'ldap'];
   const type = typeof p.type === 'string' && validTypes.includes(p.type) ? p.type : 'oidc';
 
   // display_name fallback to name

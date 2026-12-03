@@ -21,8 +21,12 @@ from app.services.auth_service import (
     AuthService,
     ChangePasswordError,
     _check_change_password_lockout,
+    _check_login_lockout,
     _clear_change_password_failures,
+    _clear_failed_logins,
+    _get_session_timeout_hours,
     _record_change_password_failure,
+    _record_failed_login,
 )
 
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
@@ -192,6 +196,495 @@ def api_login():
     )
 
     return jsonify({"error": token_or_error}), 401
+
+
+def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | None, dict | None]:
+    """Try to authenticate against configured LDAP providers.
+
+    Returns a three-tuple ``(user_data, session_token, error)``:
+      * ``(None, None, None)``            -> no provider matched (caller may
+        try local auth); not a credential failure.
+      * ``(None, None, {"code": 401})``   -> provider matched but credentials
+        invalid; counts toward the login-failure lockout.
+      * ``(None, None, {"code": 403})``   -> credentials valid but policy
+        denied (disabled/soft-deleted account, cross-tenant, auto-provision
+        disabled). MUST NOT count toward lockout.
+      * ``(data, token, None)``           -> success.
+    """
+    from app.modules.sso.ldap import LDAPProvider
+    from app.modules.sso.manager import SSOManager
+
+    try:
+        sso_manager = SSOManager()
+    except Exception as e:
+        logger.warning(f"Failed to get SSO manager for LDAP login: {e}")
+        return None, None, None
+
+    # Find enabled LDAP providers
+    providers = sso_manager.list_providers()
+    ldap_providers = [
+        p for p in providers if p.get("provider_type") == "ldap" and p.get("is_active")
+    ]
+
+    if not ldap_providers:
+        return None, None, None
+
+    matched_provider = False
+
+    # Try each LDAP provider
+    for provider_info in ldap_providers:
+        provider_name = provider_info.get("name")
+        if not provider_name:
+            continue
+
+        try:
+            provider = sso_manager.get_provider(provider_name)
+            if not provider or not isinstance(provider, LDAPProvider):
+                continue
+
+            # Attempt LDAP authentication
+            result = provider.authenticate_user(username, password)
+
+            if not result.success:
+                # A reachable provider that rejects the credentials is a real
+                # failed login. Remember it so the endpoint can count it.
+                if result.error in (
+                    "invalid_credentials",
+                    "user_not_found",
+                    "ldap_error",
+                    "authentication_failed",
+                ):
+                    matched_provider = True
+                logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
+                continue
+
+            matched_provider = True
+            sso_user = result.user
+            if not sso_user:
+                continue
+
+            # Provider-bound tenant: a public endpoint has no request tenant,
+            # so the tenant comes only from the provider's own configuration.
+            provider_tenant_id = provider.config.tenant_id or provider.config.extra_params.get(
+                "default_tenant_id"
+            )
+
+            # Resolve identity. Check BOTH the stable id and the legacy DN so a
+            # conflict (two identities pointing at different local users) is
+            # always detected, not only when the stable id is missing.
+            provider_user_id = sso_user.provider_user_id
+            user_dn = sso_user.raw_data.get("user_dn")
+            user_id = sso_manager.get_user_by_sso_identity(provider_name, provider_user_id)
+            legacy_uid = None
+            needs_rekey = False
+            if user_dn and user_dn != provider_user_id:
+                legacy_uid = sso_manager.get_user_by_sso_identity(provider_name, user_dn)
+                if legacy_uid and user_id and int(legacy_uid) != int(user_id):
+                    logger.warning(
+                        "LDAP login conflict: stable id and legacy DN map to different users"
+                    )
+                    return None, None, {"code": 403, "error": "identity_conflict"}
+                if not user_id and legacy_uid:
+                    user_id = int(legacy_uid)
+                    # Defer the actual DB write until after the account gates.
+                    needs_rekey = True
+
+            email_linked = False
+            email_linking_enabled = False
+
+            # If not linked, optionally match by email (opt-in, tenant-scoped).
+            if not user_id and sso_user.email:
+                from app.routes.sso import _allow_email_linking
+
+                email_linking_enabled = _allow_email_linking(provider_name)
+                if email_linking_enabled:
+                    existing_user = user_repo.get_user_by_email(
+                        sso_user.email, include_deleted=False
+                    )
+                    if existing_user:
+                        if provider_tenant_id is not None and existing_user.get(
+                            "tenant_id"
+                        ) not in (
+                            None,
+                            int(provider_tenant_id),
+                        ):
+                            logger.warning(
+                                "LDAP email match refused: user belongs to another tenant"
+                            )
+                            return None, None, {"code": 403, "error": "tenant_mismatch"}
+                        user_id = existing_user.get("id")
+                        email_linked = True
+
+            if not user_id:
+                # Provisioning reuses the SSO path so auto_provision_users
+                # policy and auditing are identical (Issue #3505 review B4).
+                from app.routes.sso import _AutoProvisionDenied, _create_user_from_sso
+
+                try:
+                    user_id = _create_user_from_sso(
+                        sso_user, provider_name, tenant_id=provider_tenant_id
+                    )
+                except _AutoProvisionDenied:
+                    logger.warning(
+                        "LDAP login refused: auto-provision disabled for provider %s", provider_name
+                    )
+                    return None, None, {"code": 403, "error": "auto_provision_disabled"}
+
+            if not user_id:
+                logger.warning(f"Failed to create user from LDAP for {username}")
+                continue
+
+            # Soft-delete / disabled gate BEFORE binding the identity.
+            from app.routes.sso import _is_local_user_refusable
+
+            if not _is_local_user_refusable(user_id):
+                logger.warning(f"LDAP login refused for disabled/deleted account: {username}")
+                return None, None, {"code": 403, "error": "account_disabled"}
+
+            # Tenant boundary BEFORE binding the identity (Issue #3505 I5):
+            # never attach a provider identity to an account in another tenant.
+            user_data = user_repo.get_user_by_id(user_id)
+            if not user_data:
+                continue
+            if provider_tenant_id is not None and user_data.get("tenant_id") not in (
+                None,
+                int(provider_tenant_id),
+            ):
+                logger.warning("LDAP login refused: account belongs to another tenant")
+                return None, None, {"code": 403, "error": "tenant_mismatch"}
+
+            # Only now - after account/tenant gates pass - rekey the legacy DN
+            # identity to the stable id. Never mutate an identity row for a
+            # disabled, deleted or cross-tenant login attempt.
+            if needs_rekey and user_dn:
+                if not sso_manager.rekey_identity(
+                    provider_name, user_dn, provider_user_id, int(user_id), sso_user.to_dict()
+                ):
+                    logger.warning(
+                        "LDAP login conflict: stable id %s already owned by another user",
+                        provider_user_id,
+                    )
+                    return None, None, {"code": 403, "error": "identity_conflict"}
+
+            # Bind the stable identity (if it wasn't already via rekey/email).
+            sso_manager.link_identity(
+                user_id=user_id,
+                provider_name=provider_name,
+                provider_user_id=provider_user_id,
+                provider_data={**sso_user.to_dict(), "synced_by": "ldap_login"},
+            )
+
+            # Apply group-to-role mapping
+            member_of = sso_user.raw_data.get("member_of", [])
+            if member_of and provider.group_mapping_enabled:
+                _apply_ldap_group_mapping(user_id, member_of, provider, user_data.get("role"))
+                _apply_ldap_group_team_mapping(
+                    user_id,
+                    member_of,
+                    provider,
+                    int(provider_tenant_id) if provider_tenant_id else None,
+                )
+
+            # Create session
+            token = _create_session_for_user(user_id)
+            if not token:
+                continue
+
+            logger.info(f"User logged in via LDAP ({provider_name}): {username}")
+            return {
+                "id": user_data["id"],
+                "username": user_data["username"],
+                "email": user_data.get("email"),
+                "role": user_data["role"],
+                "must_change_password": bool(user_data.get("must_change_password")),
+                "avatar_url": user_data.get("avatar_url"),
+                "_ldap_meta": {
+                    "provider": provider_name,
+                    "method": "ldap",
+                    "email_linked": email_linked,
+                    "email_linking_enabled": email_linking_enabled,
+                },
+            }, token
+
+        except Exception as e:
+            logger.warning(f"LDAP login error via {provider_name}: {e}")
+            continue
+
+    if matched_provider:
+        return None, None, {"code": 401, "error": "invalid_credentials"}
+    return None, None, None
+
+
+def _apply_ldap_group_team_mapping(
+    user_id: int,
+    member_of: list[str],
+    provider,
+    provider_tenant_id: int | None,
+) -> None:
+    """Add team memberships from LDAP group-to-team mappings.
+
+    Only adds (never removes) memberships and only for teams that are known to
+    belong to the provider's tenant. This closes the login-side gap where
+    ``map_groups_to_teams`` existed but was never called (Issue #3505 P2).
+    """
+    from app.repositories.database import Database
+
+    team_ids = provider.map_groups_to_teams(member_of)
+    if not team_ids:
+        return
+
+    db = Database()
+    for team_id in team_ids:
+        try:
+            row = db.fetch_one("SELECT settings FROM teams WHERE team_id = ?", (team_id,))
+            if not row:
+                logger.warning("LDAP team mapping skipped: team %s not found", team_id)
+                continue
+            settings = row.get("settings")
+            if isinstance(settings, str):
+                import json
+
+                settings = json.loads(settings or "{}")
+            if not isinstance(settings, dict):
+                continue
+            expected_source = f"ldap_{provider.name}"
+            if settings.get("sync_source") != expected_source:
+                logger.warning(
+                    "LDAP team mapping skipped: team %s is not LDAP-managed by %s",
+                    team_id,
+                    provider.name,
+                )
+                continue
+            if provider_tenant_id is not None and settings.get("tenant_id") not in (
+                None,
+                provider_tenant_id,
+            ):
+                logger.warning(
+                    "LDAP team mapping skipped: team %s belongs to another tenant", team_id
+                )
+                continue
+
+            existing = db.fetch_one(
+                "SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?",
+                (team_id, user_id),
+            )
+            if existing:
+                continue
+            local_user = user_repo.get_user_by_id(user_id)
+            db.execute(
+                """
+                INSERT INTO team_members (team_id, user_id, username, role, joined_at)
+                VALUES (?, ?, ?, 'member', CURRENT_TIMESTAMP)
+                """,
+                (team_id, user_id, (local_user or {}).get("username") or ""),
+            )
+            audit_logger.log_action(
+                action=AuditAction.USER_UPDATE,
+                user_id=user_id,
+                resource_type="team",
+                resource_id=str(team_id),
+                details={"source": "ldap_group_team_mapping", "provider": provider.name},
+            )
+        except Exception as e:
+            logger.warning(f"Failed to apply LDAP team mapping for {team_id}: {e}")
+
+
+def _apply_ldap_group_mapping(
+    user_id: int,
+    member_of: list[str],
+    provider,
+    current_role: str | None,
+) -> None:
+    """Apply LDAP group-to-role mapping to a user.
+
+    Args:
+        user_id: User ID.
+        member_of: List of group DNs the user belongs to.
+        provider: LDAP provider instance.
+        current_role: User's current role.
+    """
+    mapped_role = provider.map_groups_to_role(member_of, current_role)
+    if mapped_role and mapped_role != current_role:
+        try:
+            user_repo.update_user(user_id=user_id, role=mapped_role)
+            logger.info(
+                f"Applied LDAP group mapping: user {user_id} role changed "
+                f"from {current_role} to {mapped_role}"
+            )
+            # Audit the role change
+            audit_logger.log_action(
+                action=AuditAction.USER_ROLE_CHANGE,
+                user_id=user_id,
+                resource_type="user",
+                resource_id=str(user_id),
+                details={
+                    "source": "ldap_group_mapping",
+                    "provider": provider.name,
+                    "old_role": current_role,
+                    "new_role": mapped_role,
+                },
+            )
+        except Exception as e:
+            logger.warning(f"Failed to apply LDAP group mapping: {e}")
+
+
+def _create_session_for_user(user_id: int) -> str | None:
+    """Create a session for a user.
+
+    Args:
+        user_id: User ID.
+
+    Returns:
+        Session token or None if creation failed.
+    """
+    import secrets
+    from datetime import timedelta
+
+    token = secrets.token_hex(32)
+    timeout_hours = _get_session_timeout_hours()
+    expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=timeout_hours)
+
+    if user_repo.create_session(user_id, token, expires_at):
+        user_repo.update_last_login(user_id)
+        return token
+
+    return None
+
+
+@auth_bp.route("/auth/ldap/login", methods=["POST"])
+@public_endpoint
+def api_ldap_login():
+    """LDAP login endpoint.
+
+    This endpoint is for direct LDAP/Active Directory authentication.
+    It tries all configured LDAP providers in order.
+
+    Request body:
+        username: Username to authenticate
+        password: Password to verify
+
+    Returns:
+        Success with user data and session cookie, or error.
+    """
+    data = request.get_json() or {}
+    username = data.get("username")
+    password = data.get("password")
+
+    if not username or not password:
+        return jsonify({"error": "Username and password required"}), 400
+
+    # Enforce the same lockout policy as local password login (Issue #3505 B3).
+    is_locked, lockout_msg = _check_login_lockout(username)
+    if is_locked:
+        audit_logger.log_action(
+            action=AuditAction.LOGIN_FAILED,
+            username=username,
+            resource_type="session",
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get("User-Agent", ""),
+            success=False,
+            error_message="account_locked",
+            details={"method": "ldap", "denied_reason": "lockout"},
+        )
+        return jsonify({"error": lockout_msg or "Account temporarily locked"}), 403
+
+    # Try LDAP login
+    user, token_or_error, error = _try_ldap_login(username, password)
+
+    if user:
+        # Successful LDAP login clears prior local failures for this name.
+        _clear_failed_logins(username)
+        from app.utils.workspace import ensure_user_workspace
+
+        # Validate avatar
+        user["avatar_url"] = _validate_avatar_url(user["id"], user.get("avatar_url"))
+
+        # Ensure workspace
+        user_id = int(user.get("id", 0))
+        user_data = user_repo.get_user_by_id(user_id)
+
+        try:
+            from app.services.webui_manager import get_webui_manager
+
+            manager = get_webui_manager()
+            multi_user_mode = bool(manager.config.enabled and manager.config.multi_user_mode)
+        except Exception:
+            manager = None
+            multi_user_mode = False
+
+        if user_data:
+            system_account = user_data.get("system_account") or user.get("username")
+            provision_account = (
+                system_account if not multi_user_mode else user_data.get("system_account")
+            )
+            if provision_account:
+                try:
+                    ensure_user_workspace(provision_account, tenant_id=user_data.get("tenant_id"))
+                except Exception as e:
+                    logger.warning(f"Failed to ensure workspace for {provision_account}: {e}")
+
+        timeout_seconds = int(_get_session_timeout_hours() * 3600)
+        # _ldap_meta is an internal transport field, never sent to the client.
+        ldap_meta = user.pop("_ldap_meta", {})
+        response = make_response(jsonify({"success": True, "user": user}))
+        response.set_cookie(
+            "session_token",
+            token_or_error,
+            httponly=True,
+            secure=request.is_secure,
+            samesite="Lax",
+            max_age=timeout_seconds,
+        )
+
+        # Log successful login
+        audit_logger.log_action(
+            action=AuditAction.LOGIN,
+            user_id=user["id"],
+            username=user["username"],
+            resource_type="session",
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get("User-Agent", ""),
+            details={
+                **ldap_meta,
+                "method": "ldap",
+                "email_linked": ldap_meta.get("email_linked", False),
+            },
+        )
+
+        return response
+
+    # Failure handling: only real credential failures count toward lockout.
+    if error and error.get("code") == 403:
+        # Policy denial (disabled account, cross-tenant, auto-provision off):
+        # record the audit but do NOT increment the failure counter.
+        audit_logger.log_action(
+            action=AuditAction.LOGIN_FAILED,
+            username=username,
+            resource_type="session",
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get("User-Agent", ""),
+            success=False,
+            error_message=error.get("error"),
+            details={"method": "ldap", "denied_reason": error.get("error")},
+        )
+        return jsonify({"error": error.get("error", "Access denied")}), 403
+
+    if error and error.get("code") == 401:
+        _record_failed_login(username)
+        audit_logger.log_action(
+            action=AuditAction.LOGIN_FAILED,
+            username=username,
+            resource_type="session",
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get("User-Agent", ""),
+            success=False,
+            error_message="invalid_credentials",
+            details={"method": "ldap"},
+        )
+        return jsonify({"error": "Invalid username or password"}), 401
+
+    # No LDAP provider matched at all - not a credential failure.
+    return jsonify({"error": "Invalid username or password"}), 401
 
 
 @auth_bp.route("/auth/logout", methods=["POST"])

@@ -1,0 +1,640 @@
+"""
+Tests for LDAP provider functionality.
+
+Issue #3505: Active Directory / LDAP integration
+"""
+
+import datetime
+from unittest.mock import MagicMock, call, patch
+
+import pytest
+
+from app.modules.sso.ldap import (
+    LDAP_ATTR_EMAIL,
+    LDAP_ATTR_MEMBER_OF,
+    LDAP_ATTR_USERNAME,
+    LDAP_PORT,
+    LDAPS_PORT,
+    LdapGroupMapping,
+    LDAPProvider,
+)
+from app.modules.sso.provider import SSOAuthResult, SSOProviderConfig, SSOUser
+
+pytestmark = [pytest.mark.issue(3505)]
+
+
+class MockLDAPEntry:
+    """Mock LDAP entry for testing."""
+
+    def __init__(self, dn: str, attributes: dict):
+        self.entry_dn = dn
+        self._attributes = attributes
+
+    def __getitem__(self, key):
+        if key not in self._attributes:
+            raise KeyError(key)
+        return MockLDAPValue(self._attributes[key])
+
+    def __contains__(self, key):
+        return key in self._attributes
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name in self._attributes:
+            return MockLDAPValue(self._attributes[name])
+        raise AttributeError(name)
+
+
+class MockLDAPValue:
+    """Mock LDAP attribute value."""
+
+    def __init__(self, value):
+        if isinstance(value, list):
+            self._values = value
+            self.value = value[0] if value else None
+        else:
+            self._values = [value] if value else []
+            self.value = value
+
+    @property
+    def values(self):
+        return self._values
+
+
+@pytest.fixture
+def ldap_config():
+    """Basic LDAP provider configuration."""
+    return SSOProviderConfig(
+        name="test_ldap",
+        provider_type="ldap",
+        client_id="",
+        client_secret="bind_password",
+        authorization_url="",
+        token_url="",
+        extra_params={
+            "server_url": "ldap://ldap.example.com",
+            "base_dn": "dc=example,dc=com",
+            "bind_dn": "cn=admin,dc=example,dc=com",
+            "username_attr": "sAMAccountName",
+            "use_ssl": False,
+            "verify_cert": True,
+            "group_mappings": [
+                {
+                    "group_dn": "cn=admins,ou=groups,dc=example,dc=com",
+                    "target_type": "role",
+                    "target_value": "tenant_admin",
+                    "priority": 10,
+                },
+                {
+                    "group_dn": "cn=users,ou=groups,dc=example,dc=com",
+                    "target_type": "team",
+                    "target_value": "team-123",
+                    "priority": 5,
+                },
+            ],
+        },
+    )
+
+
+@pytest.fixture
+def ldap_provider(ldap_config):
+    """Create an LDAP provider instance."""
+    return LDAPProvider(ldap_config)
+
+
+class TestLDAPProviderProperties:
+    """Test LDAP provider property accessors."""
+
+    def test_server_url(self, ldap_provider):
+        assert ldap_provider.server_url == "ldap://ldap.example.com"
+
+    def test_base_dn(self, ldap_provider):
+        assert ldap_provider.base_dn == "dc=example,dc=com"
+
+    def test_bind_dn(self, ldap_provider):
+        assert ldap_provider.bind_dn == "cn=admin,dc=example,dc=com"
+
+    def test_bind_password(self, ldap_provider):
+        assert ldap_provider.bind_password == "bind_password"
+
+    def test_username_attr(self, ldap_provider):
+        assert ldap_provider.username_attr == "sAMAccountName"
+
+    def test_use_ssl_default_for_ldap_url(self, ldap_provider):
+        # ldap:// URL defaults to no SSL
+        assert ldap_provider.use_ssl is False
+
+    def test_use_ssl_default_for_ldaps_url(self):
+        config = SSOProviderConfig(
+            name="test_ldaps",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        # ldaps:// URL defaults to SSL
+        assert provider.use_ssl is True
+
+    def test_verify_cert_default(self, ldap_provider):
+        assert ldap_provider.verify_cert is True
+
+    def test_timeout_default(self, ldap_provider):
+        assert ldap_provider.timeout == 30
+
+    def test_group_mapping_enabled_default(self, ldap_provider):
+        assert ldap_provider.group_mapping_enabled is True
+
+
+class TestLDAPGroupMappings:
+    """Test LDAP group-to-role/team mappings."""
+
+    def test_get_group_mappings(self, ldap_provider):
+        mappings = ldap_provider.get_group_mappings()
+
+        assert len(mappings) == 2
+
+        # Sorted by priority (highest first)
+        assert mappings[0].group_dn == "cn=admins,ou=groups,dc=example,dc=com"
+        assert mappings[0].target_type == "role"
+        assert mappings[0].target_value == "tenant_admin"
+        assert mappings[0].priority == 10
+
+        assert mappings[1].group_dn == "cn=users,ou=groups,dc=example,dc=com"
+        assert mappings[1].target_type == "team"
+        assert mappings[1].target_value == "team-123"
+
+    def test_get_group_mappings_empty(self):
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        mappings = provider.get_group_mappings()
+        assert mappings == []
+
+    def test_map_groups_to_role(self, ldap_provider):
+        member_of = [
+            "cn=admins,ou=groups,dc=example,dc=com",
+            "cn=users,ou=groups,dc=example,dc=com",
+        ]
+
+        # Non-admin user cannot get admin role via group mapping (privilege escalation prevention)
+        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        assert role is None  # Blocked because tenant_admin is an admin role
+
+    def test_map_groups_to_role_non_admin_role(self, ldap_provider):
+        """Non-admin role can be assigned to non-admin user."""
+        # Create a config with a non-admin role mapping
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="bind_password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=managers,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",  # Non-admin role
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        member_of = ["cn=managers,ou=groups,dc=example,dc=com"]
+        role = provider.map_groups_to_role(member_of, current_role="user")
+        assert role == "manager"  # Non-admin role is allowed
+
+    def test_map_groups_to_role_no_match(self, ldap_provider):
+        member_of = ["cn=other,ou=groups,dc=example,dc=com"]
+        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        assert role is None
+
+    def test_map_groups_to_role_prevents_privilege_escalation(self, ldap_provider):
+        """Non-admin user cannot get admin role via group mapping."""
+        # Mapping for tenant_admin role
+        member_of = ["cn=admins,ou=groups,dc=example,dc=com"]
+
+        # Current role is user (not admin)
+        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
+
+        # Should refuse to grant admin role
+        assert role is None
+
+    def test_map_groups_to_role_allows_admin_to_admin(self, ldap_provider):
+        """Admin user can get admin role via group mapping."""
+        member_of = ["cn=admins,ou=groups,dc=example,dc=com"]
+
+        # Current role is already tenant_admin
+        role = ldap_provider.map_groups_to_role(member_of, current_role="tenant_admin")
+
+        # Should allow
+        assert role == "tenant_admin"
+
+    def test_map_groups_to_teams(self, ldap_provider):
+        member_of = [
+            "cn=admins,ou=groups,dc=example,dc=com",
+            "cn=users,ou=groups,dc=example,dc=com",
+        ]
+
+        teams = ldap_provider.map_groups_to_teams(member_of)
+        assert teams == ["team-123"]
+
+
+class TestLDAPBuildServer:
+    """Test LDAP server building."""
+
+    def test_build_server_ldap_url(self, ldap_provider):
+        with patch("ldap3.Server") as mock_server:
+            ldap_provider._build_server()
+
+            mock_server.assert_called_once()
+            # ldap3.Server is called with positional args, not kwargs
+            call_args = mock_server.call_args[0]
+            assert call_args[0] == "ldap.example.com"  # host is first positional arg
+
+    def test_build_server_ldaps_url(self):
+        config = SSOProviderConfig(
+            name="test_ldaps",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com:636",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        with patch("ldap3.Server") as mock_server:
+            provider._build_server()
+
+            call_kwargs = mock_server.call_args[1]
+            assert call_kwargs["use_ssl"] is True
+            assert call_kwargs["port"] == LDAPS_PORT
+
+    def test_build_server_with_ca_cert(self):
+        config = SSOProviderConfig(
+            name="test_ldaps",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "ca_cert_path": "/path/to/ca.crt",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        with patch("ldap3.Server") as _mock_server, patch("ldap3.Tls") as mock_tls:
+            provider._build_server()
+
+            mock_tls.assert_called()
+            tls_call_kwargs = mock_tls.call_args[1]
+            assert tls_call_kwargs["ca_certs_file"] == "/path/to/ca.crt"
+
+
+class TestLDAPAuthentication:
+    """Test LDAP user authentication."""
+
+    def test_authenticate_user_not_configured(self):
+        """Test authentication when LDAP is not configured."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={},  # Missing server_url and base_dn
+        )
+        provider = LDAPProvider(config)
+
+        result = provider.authenticate_user("testuser", "password")
+
+        assert result.success is False
+        assert result.error == "ldap_not_configured"
+
+    def test_authenticate_user_ldap3_not_installed(self, ldap_provider):
+        """Test authentication when ldap3 is not installed."""
+        with patch.dict("sys.modules", {"ldap3": None}):
+            result = ldap_provider.authenticate_user("testuser", "password")
+
+            assert result.success is False
+            assert result.error == "ldap_not_configured"
+
+    def test_authenticate_user_success(self, ldap_provider):
+        """Test successful LDAP authentication."""
+        mock_connection = MagicMock()
+        mock_entry = MockLDAPEntry(
+            "cn=testuser,ou=users,dc=example,dc=com",
+            {
+                "sAMAccountName": ["testuser"],
+                "mail": ["test@example.com"],
+                "displayName": ["Test User"],
+                "givenName": ["Test"],
+                "sn": ["User"],
+                "memberOf": ["cn=users,ou=groups,dc=example,dc=com"],
+            },
+        )
+        mock_connection.entries = [mock_entry]
+        mock_connection.unbind = MagicMock()
+
+        with patch("ldap3.Server") as mock_server, patch("ldap3.Connection") as mock_conn_class:
+
+            mock_server.return_value = MagicMock()
+            mock_conn_class.return_value = mock_connection
+
+            result = ldap_provider.authenticate_user("testuser", "password")
+
+            assert result.success is True
+            assert result.user is not None
+            assert result.user.username == "testuser"
+            assert result.user.email == "test@example.com"
+            assert result.user.name == "Test User"
+
+    def test_authenticate_user_invalid_credentials(self, ldap_provider):
+        """Test LDAP authentication with invalid credentials."""
+        import ldap3
+
+        with patch("ldap3.Server") as mock_server, patch("ldap3.Connection") as mock_conn_class:
+
+            mock_server.return_value = MagicMock()
+            # When bind fails with invalid credentials during search
+            mock_conn_class.side_effect = ldap3.core.exceptions.LDAPInvalidCredentialsResult()
+
+            result = ldap_provider.authenticate_user("testuser", "wrongpassword")
+
+            # With search_bind_mode enabled, a bind failure returns user_not_found
+            # because we can't search for the user
+            assert result.success is False
+            assert result.error in ["user_not_found", "invalid_credentials"]
+
+
+class TestLDAPBuildSSOUser:
+    """Test building SSOUser from LDAP attributes."""
+
+    def test_build_sso_user_with_all_attributes(self, ldap_provider):
+        user_dn = "cn=testuser,ou=users,dc=example,dc=com"
+        entry = MockLDAPEntry(
+            user_dn,
+            {
+                "sAMAccountName": ["testuser"],
+                "mail": ["test@example.com"],
+                "displayName": ["Test User"],
+                "givenName": ["Test"],
+                "sn": ["User"],
+                "memberOf": ["cn=users,ou=groups,dc=example,dc=com"],
+            },
+        )
+
+        user = ldap_provider._build_sso_user("testuser", entry, user_dn)
+
+        assert user.provider == "test_ldap"
+        assert user.provider_user_id == user_dn
+        assert user.username == "testuser"
+        assert user.email == "test@example.com"
+        assert user.name == "Test User"
+        assert user.first_name == "Test"
+        assert user.last_name == "User"
+        assert user.email_verified is True
+        assert user.raw_data["user_dn"] == user_dn
+        assert user.raw_data["member_of"] == ["cn=users,ou=groups,dc=example,dc=com"]
+
+    def test_build_sso_user_with_minimal_attributes(self, ldap_provider):
+        user_dn = "cn=testuser,ou=users,dc=example,dc=com"
+        entry = MockLDAPEntry(user_dn, {})
+
+        user = ldap_provider._build_sso_user("testuser", entry, user_dn)
+
+        assert user.username == "testuser"
+        assert user.email is None
+        assert user.name == "testuser"  # Falls back to username
+
+
+class TestLDAPTestConnection:
+    """Test LDAP connection testing."""
+
+    def test_test_connection_success(self, ldap_provider):
+        """Test successful connection test."""
+        mock_connection = MagicMock()
+        mock_connection.search = MagicMock()
+        mock_connection.unbind = MagicMock()
+
+        with patch("ldap3.Server") as mock_server, patch("ldap3.Connection") as mock_conn_class:
+
+            mock_server.return_value = MagicMock()
+            mock_conn_class.return_value = mock_connection
+
+            success, error = ldap_provider.test_connection()
+
+            assert success is True
+            assert error is None
+
+    def test_test_connection_missing_config(self):
+        """Test connection test with missing configuration."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={},  # Missing server_url and base_dn
+        )
+        provider = LDAPProvider(config)
+
+        success, error = provider.test_connection()
+
+        assert success is False
+        assert "must be configured" in error
+
+
+class TestLDAPProviderOAuthMethods:
+    """Test that OAuth methods raise NotImplementedError."""
+
+    def test_get_authorization_url_raises(self, ldap_provider):
+        with pytest.raises(NotImplementedError):
+            ldap_provider.get_authorization_url("state")
+
+    def test_exchange_code_raises(self, ldap_provider):
+        with pytest.raises(NotImplementedError):
+            ldap_provider.exchange_code("code")
+
+    def test_get_user_info_raises(self, ldap_provider):
+        with pytest.raises(NotImplementedError):
+            ldap_provider.get_user_info("token")
+
+    def test_refresh_token_raises(self, ldap_provider):
+        with pytest.raises(NotImplementedError):
+            ldap_provider.refresh_token("refresh")
+
+
+class TestLDAPStableIdentity:
+    """Issue #3505 review I1: stable identity attributes (objectGUID)."""
+
+    def test_identity_attr_defaults_to_dn(self, ldap_provider):
+        assert ldap_provider.identity_attr == "dn"
+
+    def test_identity_attr_configurable(self):
+        import uuid
+
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "identity_attr": "objectGUID",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.identity_attr == "objectGUID"
+
+        # bytes objectGUID (AD uses little-endian) -> canonical GUID text
+        guid = uuid.uuid4()
+        entry = MockLDAPEntry("cn=u,dc=example,dc=com", {"objectGUID": guid.bytes_le})
+        resolved = provider.resolve_provider_user_id(entry, entry.entry_dn, "objectGUID")
+        assert resolved == str(guid)
+
+        # {GUID} text -> normalised lowercase GUID
+        entry2 = MockLDAPEntry(
+            "cn=u,dc=example,dc=com", {"objectGUID": "{" + str(guid).upper() + "}"}
+        )
+        assert provider.resolve_provider_user_id(entry2, entry2.entry_dn, "objectGUID") == str(guid)
+
+        # missing attribute -> DN fallback
+        entry3 = MockLDAPEntry("cn=u,dc=example,dc=com", {})
+        assert (
+            provider.resolve_provider_user_id(entry3, entry3.entry_dn, "objectGUID")
+            == entry3.entry_dn
+        )
+
+
+class TestLDAPTransportSecurity:
+    """Issue #3505 review P2: StartTLS and plaintext-bind validation."""
+
+    def test_validate_transport_rejects_plaintext_by_default(self):
+        err = LDAPProvider.validate_transport(
+            {"server_url": "ldap://ldap.example.com", "base_dn": "dc=example,dc=com"}
+        )
+        assert err is not None
+        assert "cleartext" in err
+
+    def test_validate_transport_allows_explicit_plaintext(self):
+        err = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "allow_plaintext_bind": True,
+            }
+        )
+        assert err is None
+
+    def test_validate_transport_allows_start_tls(self):
+        err = LDAPProvider.validate_transport(
+            {"server_url": "ldap://ldap.example.com", "start_tls": True}
+        )
+        assert err is None
+
+    def test_validate_transport_rejects_start_tls_with_ldaps(self):
+        err = LDAPProvider.validate_transport(
+            {"server_url": "ldaps://ldap.example.com", "start_tls": True}
+        )
+        assert err is not None
+        assert "start_tls" in err
+
+    def test_start_tls_property(self):
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": True,
+            },
+        )
+        assert LDAPProvider(config).start_tls is True
+
+
+class TestLDAPIPv6Url:
+    """Issue #3505 review P2: IPv6 literals must not be split by ':'."""
+
+    def test_build_server_ipv6_literal(self):
+        config = SSOProviderConfig(
+            name="ad6",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://[::1]:3890",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        with patch("ldap3.Server") as mock_server:
+            provider._build_server()
+            call_args = mock_server.call_args[0]
+            assert call_args[0] == "::1"
+            assert mock_server.call_args[1]["port"] == 3890
+
+
+class TestLDAPRoleWhitelist:
+    """Issue #3505 review P2: invalid role mappings must be filtered."""
+
+    def test_invalid_role_mapping_is_dropped(self, ldap_provider):
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=bad,dc=x", "target_type": "role", "target_value": "superuser"},
+                    {"group_dn": "cn=good,dc=x", "target_type": "role", "target_value": "manager"},
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        roles = {m.target_value for m in provider.get_group_mappings() if m.target_type == "role"}
+        assert roles == {"manager"}
+        assert "superuser" not in roles

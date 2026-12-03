@@ -394,6 +394,12 @@ class DataFetchScheduler:
         except Exception as e:
             logger.warning(f"DingTalk org sync failed: {e}")
 
+        # Optionally synchronize LDAP/AD org structure.
+        try:
+            self._maybe_sync_ldap_org()
+        except Exception as e:
+            logger.warning(f"LDAP org sync failed: {e}")
+
         # Record execution
         duration_ms = int((time.time() - start_time) * 1000)
         client.record_run(status, duration_ms, error_message)
@@ -637,6 +643,23 @@ class DataFetchScheduler:
                 )
         except Exception:
             logger.exception("Scheduled DingTalk org sync failed")
+
+    def _maybe_sync_ldap_org(self):
+        """Synchronize LDAP/AD org data when auto-sync is enabled."""
+        try:
+            from app.services.ldap_org_sync import LdapOrgSyncService
+
+            result = LdapOrgSyncService().maybe_sync_from_scheduler()
+            if result:
+                logger.info(
+                    "Scheduled LDAP org sync completed: provider=%s tenant=%s groups=%s users=%s",
+                    result.provider_name,
+                    result.tenant_id,
+                    result.groups_seen,
+                    result.users_seen,
+                )
+        except Exception:
+            logger.exception("Scheduled LDAP org sync failed")
 
 
 # Global scheduler instance

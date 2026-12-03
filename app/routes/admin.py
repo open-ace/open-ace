@@ -2031,3 +2031,93 @@ def api_release_dingtalk_sync_lock():
     except Exception as e:
         logger.exception("Failed to release DingTalk org-sync lock: %s", e)
         return jsonify({"error": "Failed to release DingTalk org-sync lock"}), 500
+
+
+@admin_bp.route("/admin/ldap/<provider_name>/sync", methods=["POST"])
+@admin_required
+def api_sync_ldap_org(provider_name: str):
+    """Manually trigger an LDAP organization sync for the specified provider.
+
+    Args:
+        provider_name: Name of the LDAP provider to sync.
+
+    The body's ``tenant_id`` used to be taken on trust. Because a sync creates
+    and updates users and teams in the target tenant, that was a cross-tenant
+    *write*: a tenant admin could name somebody else's tenant and reshape its
+    org tree. enforce_requested_tenant_scope also handles the int coercion and
+    the 400 that used to be done by hand here.
+    """
+    data = request.get_json(silent=True) or {}
+    tenant_id, denial = enforce_requested_tenant_scope(data.get("tenant_id"))
+    if denial is not None:
+        return denial
+
+    try:
+        from app.services.ldap_org_sync import (
+            LdapOrgSyncService,
+            SyncAlreadyRunningError,
+            SyncStatus,
+        )
+
+        service = LdapOrgSyncService()
+
+        # Tenant ownership: a tenant admin may only sync an LDAP provider that
+        # belongs to their own tenant. Platform admins are exempt (Issue #3505).
+        from app.auth.permissions import is_platform_admin_role
+
+        role = getattr(g, "user_role", None) or (getattr(g, "user", None) or {}).get("role")
+        if not is_platform_admin_role(role):
+            allowed = {
+                p.get("name")
+                for p in service.sso_manager.list_providers(tenant_id=getattr(g, "tenant_id", None))
+            }
+            if provider_name not in allowed:
+                return jsonify({"error": "LDAP provider not found in tenant"}), 404
+
+        result = service.sync_org(provider_name=provider_name, tenant_id=tenant_id)
+        success = result.status == SyncStatus.SUCCESS
+        response = {"success": success, "result": result.to_dict()}
+        if result.status == SyncStatus.FAILED:
+            return jsonify(response), 500
+        return jsonify(response)
+    except SyncAlreadyRunningError:
+        return jsonify({"error": "An LDAP org sync is already running for this provider"}), 409
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.exception("Failed to sync LDAP org: %s", e)
+        return jsonify({"error": "Failed to sync LDAP org", "detail": str(e)}), 500
+
+
+@admin_bp.route("/admin/ldap/<provider_name>/sync/lock-state", methods=["GET"])
+@admin_required
+def api_ldap_sync_lock_state(provider_name: str):
+    """Inspect the LDAP org-sync advisory lock (holder pid + hold time)."""
+    from app.services.ldap_org_sync import LdapOrgSyncService
+
+    try:
+        return jsonify(
+            _org_sync_lock_state_payload(
+                f"ldap_{provider_name}", LdapOrgSyncService.lock_key_for_provider(provider_name)
+            )
+        )
+    except Exception as e:
+        logger.exception("Failed to inspect LDAP org-sync lock: %s", e)
+        return jsonify({"error": "Failed to inspect LDAP org-sync lock"}), 500
+
+
+@admin_bp.route("/admin/ldap/<provider_name>/sync/release-lock", methods=["POST"])
+@admin_required
+def api_release_ldap_sync_lock(provider_name: str):
+    """Forcefully release a stuck LDAP org-sync advisory lock."""
+    from app.services.ldap_org_sync import LdapOrgSyncService
+
+    try:
+        return jsonify(
+            _release_org_sync_lock_payload(
+                f"ldap_{provider_name}", LdapOrgSyncService.lock_key_for_provider(provider_name)
+            )
+        )
+    except Exception as e:
+        logger.exception("Failed to release LDAP org-sync lock: %s", e)
+        return jsonify({"error": "Failed to release LDAP org-sync lock"}), 500

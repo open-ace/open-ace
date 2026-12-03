@@ -21,16 +21,17 @@ describe('SSO Fallback Constants', () => {
       expect(providerNames).toContain('github');
       expect(providerNames).toContain('okta');
       expect(providerNames).toContain('auth0');
+      expect(providerNames).toContain('ldap');
     });
 
-    it('should have 5 providers total', () => {
-      expect(FALLBACK_PREDEFINED_PROVIDERS.length).toBe(5);
+    it('should have 6 providers total', () => {
+      expect(FALLBACK_PREDEFINED_PROVIDERS.length).toBe(6);
     });
 
     it('should have all required fields for each provider', () => {
       FALLBACK_PREDEFINED_PROVIDERS.forEach((provider) => {
         expect(provider.name).toBeTruthy();
-        expect(provider.type).toMatch(/^(oauth2|oidc)$/);
+        expect(provider.type).toMatch(/^(oauth2|oidc|ldap)$/);
         expect(provider.display_name).toBeTruthy();
         expect(provider.icon).toBeTruthy();
       });
@@ -58,6 +59,7 @@ describe('SSO Fallback Constants', () => {
       expect(getProviderIcon('github')).toBe('bi-github');
       expect(getProviderIcon('okta')).toBe('bi-shield-lock');
       expect(getProviderIcon('auth0')).toBe('bi-shield-lock');
+      expect(getProviderIcon('ldap')).toBe('bi-person-badge');
     });
 
     it('should be case-insensitive', () => {
@@ -68,6 +70,7 @@ describe('SSO Fallback Constants', () => {
     it('should return type-based default for unknown providers', () => {
       expect(getProviderIcon('unknown', 'oidc')).toBe('bi-shield-lock');
       expect(getProviderIcon('unknown', 'oauth2')).toBe('bi-key');
+      expect(getProviderIcon('unknown', 'ldap')).toBe('bi-person-badge');
     });
 
     it('should return bi-key as ultimate fallback', () => {

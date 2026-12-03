@@ -5,7 +5,7 @@
 import { apiClient } from './client';
 
 // Types
-export type ProviderType = 'oauth2' | 'oidc' | 'saml';
+export type ProviderType = 'oauth2' | 'oidc' | 'saml' | 'ldap';
 
 export interface SSOProvider {
   name: string;
