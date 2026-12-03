@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Package installs under `os_user` isolation now provision a dedicated regular host account (UID >= 1000) for the default `admin` and update its mapping, instead of leaving it mapped to the reserved service account (Issue #3516). Installer preflight rejects invalid mappings; `OPENACE_ADMIN_OS_USER_PROVISION=off` opts out, and `OPENACE_ADMIN_SYSTEM_ACCOUNT` overrides the account name. The admin API now rejects reserved accounts with 400 in package + `os_user` mode (`OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1` restores legacy behaviour); the web UI shows the actionable isolation error instead of a generic auth failure.
+
 ## [v2.1.1] - 2026-09-30
 
 ### Security
