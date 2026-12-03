@@ -27,6 +27,51 @@ def _env_flag(name: str, default: bool) -> bool:
     return value.strip().lower() not in {"0", "false", "no", "off"}
 
 
+def _current_uid(name: str) -> int | None:
+    """Return the host UID of ``name`` without creating anything (Issue #3516).
+
+    ``None`` means the account does not exist or the platform has no ``pwd``
+    module (e.g. Windows test hosts). Callers must treat ``None`` conservatively:
+    only the installer's explicit replace flag may change an existing mapping.
+    """
+    if not name:
+        return None
+    try:
+        import pwd
+
+        return int(pwd.getpwnam(name).pw_uid)
+    except (ImportError, KeyError, OSError, ValueError, AttributeError):
+        return None
+
+
+def _mapping_needs_replacement(current_account: str | None) -> bool:
+    """Whether an existing admin mapping points at a reserved/missing account.
+
+    A mapping is replaceable only when it resolves to a UID below the regular
+    account floor (``1000``) or cannot be resolved at all. A UID >= 1000 mapping
+    is a deliberate choice (another regular host account) and is never touched.
+    """
+    if not current_account:
+        return True
+    try:
+        import pwd
+
+        has_pwd = True
+    except ImportError:
+        has_pwd = False
+    uid = _current_uid(current_account)
+    if uid is None:
+        if has_pwd:
+            # On Linux a mapping to a deleted/never-created account is invalid
+            # and must be replaced (Issue #3516, "UID<1000 or missing").
+            return True
+        # Hosts without pwd (Windows): fall back to the installer-provided
+        # service account declaration rather than guessing from the UID.
+        service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT")
+        return bool(service_account and current_account == service_account)
+    return uid < 1000
+
+
 def create_default_tenant(
     name: str = "Default",
     slug: str = "default",
@@ -108,8 +153,14 @@ def create_default_admin(
     email: str = "admin@localhost",
     system_account: str | None = None,
     tenant_id: int = 1,
+    replace_reserved_mapping: bool = False,
 ) -> tuple[bool, bool]:
     """Create a default admin user with forced password change on first login.
+
+    ``replace_reserved_mapping`` (Issue #3516) is the installer-only opt-in that
+    allows upgrading an existing admin whose mapping points at the reserved
+    service account. A deliberately chosen regular account (UID >= 1000) is
+    never overwritten.
 
     Returns:
         Tuple[bool, bool]: (success, is_new_user)
@@ -122,19 +173,41 @@ def create_default_admin(
     # Check if admin already exists
     existing = db.get_user_by_username(username)
     if existing:
-        # Update system_account if provided and current value is NULL or different
-        # Note: Only system_account is updated; other fields (email, tenant_id) are not modified
-        # as they are typically set during initial creation and should not be changed by reinstall
-        if system_account and existing.get("system_account") != system_account:
+        current = existing.get("system_account")
+        if system_account and current != system_account:
             # Validate system_account parameter
             if not system_account.strip():
                 print("Warning: system_account is empty string, skipping update")
                 return (True, False)
-            try:
-                db.update_user(existing["id"], system_account=system_account)
-                print(f"Updated system_account for '{username}' to '{system_account}'")
-            except Exception as e:
-                print(f"Warning: Failed to update system_account for '{username}': {e}")
+            if replace_reserved_mapping:
+                if _mapping_needs_replacement(current):
+                    try:
+                        db.update_user(existing["id"], system_account=system_account)
+                        print(
+                            f"Updated reserved system_account for '{username}' "
+                            f"from '{current}' to '{system_account}'"
+                        )
+                    except Exception as e:
+                        print(f"Warning: Failed to update system_account for '{username}': {e}")
+                else:
+                    print(
+                        f"Keeping custom system_account '{current}' for '{username}' "
+                        "(UID >= 1000; not a reserved service account)"
+                    )
+            elif current is None:
+                # A NULL mapping is not a reserved-account mistake; fill it
+                # from the installer-provided value as before, so upgrades of
+                # legacy databases keep working without the new flag.
+                try:
+                    db.update_user(existing["id"], system_account=system_account)
+                    print(f"Updated system_account for '{username}' to '{system_account}'")
+                except Exception as e:
+                    print(f"Warning: Failed to update system_account for '{username}': {e}")
+            else:
+                print(
+                    f"Keeping custom system_account '{current}' for '{username}' "
+                    "(set OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1 to replace reserved accounts)"
+                )
         print(f"Admin user '{username}' already exists")
         return (True, False)
 
@@ -175,18 +248,29 @@ def main():
     """Main function to create default tenant and admin user."""
     print("Initializing default tenant and admin user...")
 
-    # Get system_account from command line argument or environment variable
+    # Get system_account from command line argument or environment variable.
+    # Issue #3516: the installer passes a dedicated regular account in
+    # OPENACE_ADMIN_SYSTEM_ACCOUNT; OPENACE_SYSTEM_ACCOUNT remains the service
+    # account name and is only a fallback for legacy invocations.
     system_account = None
     if len(sys.argv) > 1:
         system_account = sys.argv[1]
+    elif os.environ.get("OPENACE_ADMIN_SYSTEM_ACCOUNT"):
+        system_account = os.environ.get("OPENACE_ADMIN_SYSTEM_ACCOUNT")
     elif os.environ.get("OPENACE_SYSTEM_ACCOUNT"):
         system_account = os.environ.get("OPENACE_SYSTEM_ACCOUNT")
+
+    replace_reserved = _env_flag("OPENACE_ADMIN_MAPPING_REPLACE_RESERVED", False)
 
     # Create default tenant first (id=1)
     create_default_tenant()
 
     # Create default admin user with tenant_id=1
-    success, is_new_user = create_default_admin(system_account=system_account, tenant_id=1)
+    success, is_new_user = create_default_admin(
+        system_account=system_account,
+        tenant_id=1,
+        replace_reserved_mapping=replace_reserved,
+    )
 
     # Only show default password message when a new user was actually created
     if is_new_user:

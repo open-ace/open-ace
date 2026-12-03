@@ -348,9 +348,15 @@ export const Workspace: React.FC = () => {
             } else {
               // Log the error when API returns success: false
               console.error('[Workspace] getUserWebUIUrl failed:', userWebUIResponse.error);
-              // In multi-user mode, token is required - show error to user
+              // Issue #3516: surface the isolation gate's actionable message
+              // (e.g. reserved_system_account) instead of a generic auth error.
               if (workspaceConfig.multi_user_mode) {
-                setError('WebUI authentication failed. Please refresh the page.');
+                const actionable = userWebUIResponse.error?.trim();
+                setError(
+                  actionable
+                    ? `${actionable} Please update the account mapping and refresh.`
+                    : 'WebUI authentication failed. Please refresh the page.'
+                );
               }
             }
           } catch (error) {

@@ -5,6 +5,7 @@ API routes for admin operations.
 """
 
 import logging
+import os
 import secrets
 import string
 from typing import Any, cast
@@ -39,6 +40,49 @@ audit_logger = AuditLogger()
 def hash_password(password: str) -> str:
     """Hash a password using bcrypt."""
     return cast("str", bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode())
+
+
+def _reserved_system_account_error(system_account: str) -> tuple[str, str] | None:
+    """Issue #3516: reject reserved host accounts in package + os_user mode.
+
+    Validation only — this never creates accounts (Issue #3130). The gate is
+    limited to os_user under the package install method, and can be disabled
+    by ``OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1`` for legacy automation.
+    Returns an error message, or ``None`` when the mapping is acceptable.
+    """
+    if os.environ.get("OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT", "").strip() == "1":
+        return None
+    try:
+        import platform
+
+        from app.services.workspace_isolation_config import install_method
+
+        if str(install_method()).strip().lower() != "package":
+            return None
+        from app.repositories.database import CONFIG_DIR
+        from app.services.workspace_isolation_config import validate_config_file
+
+        isolation = validate_config_file(
+            os.path.join(CONFIG_DIR, "config.json"), platform.system().lower()
+        )
+        if isolation is None or isolation.level != "os_user":
+            return None
+    except Exception:
+        # Never turn a validation-only check into an availability outage.
+        return None
+
+    # Reuse the same validation as the installer preflight so the API, the
+    # startup warning and the CLI cannot disagree (Issue #3516 review P2-9).
+    from app.services.os_user_mapping_preflight import validate_mapping
+
+    findings = validate_mapping("admin", system_account)
+    if not findings:
+        return None
+    finding = findings[0]
+    return (
+        f"{finding.message} " "Set OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation.",
+        finding.code,
+    )
 
 
 def get_client_info():
@@ -369,6 +413,10 @@ def api_create_user():
     system_account = data.get("system_account")
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
+    if system_account:
+        reserved = _reserved_system_account_error(system_account)
+        if reserved:
+            return jsonify({"error": reserved[0], "error_code": reserved[1]}), 400
     user_id = user_repo.create_user(
         username,
         email,
@@ -469,6 +517,10 @@ def api_update_user(user_id):
     system_account = data.get("system_account")
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
+    if system_account:
+        reserved = _reserved_system_account_error(system_account)
+        if reserved:
+            return jsonify({"error": reserved[0], "error_code": reserved[1]}), 400
     # Issue #3396 review: a minimal tenant move ({"tenant_id": N} with NO
     # system_account field) must still run the enroll/drop bookkeeping below
     # — otherwise the move silently skips BOTH the new-tenant enrollment and
@@ -960,6 +1012,10 @@ def api_restore_user(user_id):
     system_account = data.get("system_account")
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
+    if system_account:
+        reserved = _reserved_system_account_error(system_account)
+        if reserved:
+            return jsonify({"error": reserved[0], "error_code": reserved[1]}), 400
 
     # Check tenant quota before restoring
     from app.services.tenant_service import TenantService

@@ -31,6 +31,25 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # LEVEL 3 up = package_root (where server.py, cli.py are)
 SOURCE_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
+# Issue #3516: reliable installer-identity flag. OPENACE_INSTALL_METHOD is
+# only written into the systemd unit at install time, so it is empty inside
+# the installer process itself; never use it as an installer-side gate.
+IS_PACKAGE_INSTALL=1
+if [ "$(basename "$SCRIPT_DIR")" != "package-method" ]; then
+    IS_PACKAGE_INSTALL=0
+    # P2-5: do not silently disable provisioning when the script is invoked
+    # through a symlink/copy from another directory.
+    printf '%s\n' "WARNING: installer directory is not 'package-method'; admin os_user provisioning will be skipped." >&2
+fi
+# Export for child processes (preflight / init_db) while keeping the systemd
+# unit's own OPENACE_INSTALL_METHOD writing logic unchanged.
+export OPENACE_INSTALL_METHOD=package
+# Default admin's dedicated regular (UID >= 1000) workspace account. Off by
+# explicit opt-out only: a default package install must produce a usable
+# workspace mapping under os_user isolation.
+OPENACE_ADMIN_OS_USER_PROVISION="${OPENACE_ADMIN_OS_USER_PROVISION:-on}"
+ADMIN_SYSTEM_ACCOUNT=""
+
 # Validate SOURCE_DIR - must contain server.py or cli.py
 validate_source_dir() {
     if [ ! -f "$SOURCE_DIR/server.py" ] && [ ! -f "$SOURCE_DIR/cli.py" ]; then
@@ -5857,6 +5876,127 @@ run_min_revision_check() {
     return "$rc"
 }
 
+# Issue #3516: package installs under os_user must map the default admin to a
+# dedicated REGULAR host account (UID >= 1000). The service account created by
+# `useradd -r` is reserved and is rejected by the isolation gate. This helper
+# never uses `-r`, never changes an existing account's UID, and is skipped by
+# explicit opt-out or when isolation is not os_user.
+provision_os_user_admin() {
+    local config_dir="$1"
+    ADMIN_SYSTEM_ACCOUNT=""
+
+    if [ "$IS_PACKAGE_INSTALL" != "1" ]; then
+        return 0
+    fi
+    case "${OPENACE_ADMIN_OS_USER_PROVISION:-on}" in
+        off | 0 | false | no)
+            print_info "Admin os_user account provisioning disabled by OPENACE_ADMIN_OS_USER_PROVISION; preflight will report the required mapping."
+            return 0
+            ;;
+    esac
+
+    # Reads the effective isolation level. Fresh installs default to os_user
+    # (WORKSPACE_MULTI_USER_MODE=true); upgrades honour an existing config.
+    local level="os_user"
+    if [ -n "$config_dir" ] && [ -f "$config_dir/config.json" ]; then
+        local detected=""
+        if detected=$("$OPENACE_SERVICE_PYTHON" -c 'import json,sys; w=json.load(open(sys.argv[1])).get("workspace") or {}; i=w.get("isolation") or {}; print(i.get("level","") if isinstance(i,dict) else i)' "$config_dir/config.json" 2>/dev/null); then
+            [ -n "$detected" ] && level="$detected"
+        fi
+    fi
+    if [ "$level" != "os_user" ]; then
+        return 0
+    fi
+
+    local account="${OPENACE_ADMIN_SYSTEM_ACCOUNT:-openace-admin}"
+    if ! printf '%s' "$account" | grep -Eq '^[a-z_][a-z0-9_-]*$'; then
+        print_error "Invalid OPENACE_ADMIN_SYSTEM_ACCOUNT name: $account"
+        return 1
+    fi
+    if [ "$account" = "root" ] || [ "$account" = "openace" ]; then
+        print_error "Admin workspace account must be a dedicated regular account, not '$account'."
+        return 1
+    fi
+
+    mkdir -p "$config_dir"
+    local lock_path="$config_dir/.openace-admin-os-user.lock"
+    local lock_dir="${lock_path}.d"
+    local lock_fd=0
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$lock_path"
+        flock 9
+        lock_fd=9
+    else
+        local waited=0
+        until mkdir "$lock_dir" 2>/dev/null; do
+            waited=$((waited + 1))
+            if [ "$waited" -ge 50 ]; then
+                print_error "Timed out acquiring admin account provisioning lock."
+                return 1
+            fi
+            sleep 0.2
+        done
+    fi
+
+    local uid=""
+    uid="$(id -u "$account" 2>/dev/null || true)"
+    local rc=0
+    if [ -z "$uid" ]; then
+        if command -v useradd >/dev/null 2>&1; then
+            useradd -m -s /bin/bash "$account" || rc=$?
+        elif command -v adduser >/dev/null 2>&1; then
+            adduser --disabled-password --gecos "Open ACE Workspace Admin" --shell /bin/bash "$account" || rc=$?
+        else
+            print_error "Cannot create admin workspace account: useradd/adduser not found."
+            rc=1
+        fi
+        if [ "$rc" -ne 0 ]; then
+            print_error "Failed to create admin workspace account '$account'. Create it manually (UID >= 1000, /bin/bash) or set OPENACE_ADMIN_SYSTEM_ACCOUNT."
+        else
+            print_success "Created admin workspace account '$account' (UID: $(id -u "$account"))"
+        fi
+    fi
+
+    if [ "$rc" -eq 0 ]; then
+        uid="$(id -u "$account" 2>/dev/null || true)"
+        if [ -z "$uid" ] || [ "$uid" -lt 1000 ]; then
+            print_error "Admin workspace account '$account' has reserved UID '$uid'. It must be a regular account (UID >= 1000)."
+            rc=1
+        else
+            ADMIN_SYSTEM_ACCOUNT="$account"
+        fi
+    fi
+
+    if [ "$lock_fd" -eq 9 ]; then
+        flock -u 9 2>/dev/null || true
+        exec 9>&-
+    else
+        rmdir "$lock_dir" 2>/dev/null || true
+    fi
+    return "$rc"
+}
+
+# Install-time read-only check: fail the install if os_user mappings are still
+# invalid after init_db, instead of leaving a broken workspace behind.
+run_os_user_mapping_preflight() {
+    local target_path="$1"
+    local config_dir="$2"
+    if [ ! -f "$target_path/scripts/preflight_os_user_mapping.py" ]; then
+        return 0
+    fi
+    local rc=0
+    if [ -n "$config_dir" ]; then
+        ( cd "$target_path" && "$OPENACE_SERVICE_PYTHON" scripts/preflight_os_user_mapping.py --config "$config_dir/config.json" ) || rc=$?
+    else
+        ( cd "$target_path" && "$OPENACE_SERVICE_PYTHON" scripts/preflight_os_user_mapping.py ) || rc=$?
+    fi
+    if [ "$rc" -ne 0 ]; then
+        print_error "os_user workspace mapping preflight failed. Map each user to a regular host account (UID >= 1000) before starting the service."
+        return 1
+    fi
+    return 0
+}
+
 do_fresh_install() {
     local target_path="$1"
     local config_dir="$2"
@@ -6165,16 +6305,29 @@ do_fresh_install() {
         cd - > /dev/null
     fi
 
+    # Issue #3516: supply a dedicated regular account for the default admin
+    # before init_db writes the mapping (whole flag is installer-local).
+    if ! provision_os_user_admin "$config_dir"; then
+        exit 1
+    fi
+
     # Create default admin user
     print_info "Creating default admin user..."
     if [ -f "$target_path/scripts/init_db.py" ]; then
-        # Run init_db.py as the install user to ensure it can access installed packages
-        # Pass install_user as system_account for multi-user workspace mode
+        # Run init_db.py as the install user to ensure it can access installed packages.
+        # OPENACE_SYSTEM_ACCOUNT stays the service account; the dedicated
+        # workspace account is passed separately and only replaces reserved
+        # mappings (Issue #3516).
+        # Issue #3516: export the mapping variables in a subshell so both
+        # runuser and su branches of run_py_as_service_user inherit them.
+        export OPENACE_SYSTEM_ACCOUNT="$install_user"
+        export OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1
+        [ -n "$ADMIN_SYSTEM_ACCOUNT" ] && export OPENACE_ADMIN_SYSTEM_ACCOUNT="$ADMIN_SYSTEM_ACCOUNT"
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
             # Running as root, but need to run as install_user to access their pip packages
             cd "$target_path"
-            if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
-                print_success "Default admin user created (system_account=$install_user)"
+            if ( cd "$target_path" && run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
+                print_success "Default admin user created (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
             fi
@@ -6182,13 +6335,14 @@ do_fresh_install() {
         else
             # Running as the target user already
             cd "$target_path"
-            if OPENACE_SYSTEM_ACCOUNT="$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
-                print_success "Default admin user created (system_account=$install_user)"
+            if "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
+                print_success "Default admin user created (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
             fi
             cd - > /dev/null
         fi
+        run_os_user_mapping_preflight "$target_path" "$config_dir" || exit 1
     else
         print_warning "init_db.py not found, skipping default user creation"
     fi
@@ -6615,16 +6769,29 @@ with open('$config_dir/config.json', 'w') as f:
         print_warning "Alembic not found, skipping database migrations"
     fi
 
+    # Issue #3516: supply a dedicated regular account before init_db so an
+    # existing reserved service-account mapping can be safely replaced.
+    if ! provision_os_user_admin "$config_dir"; then
+        exit 1
+    fi
+
     # Create default admin user AFTER migrations (init_db.py queries tables created by migrations)
     print_info "Ensuring default admin user exists..."
     if [ -f "$target_path/scripts/init_db.py" ]; then
-        # Run init_db.py as the install user to ensure it can access installed packages
-        # Pass install_user as system_account for multi-user workspace mode
+        # Run init_db.py as the install user to ensure it can access installed packages.
+        # OPENACE_SYSTEM_ACCOUNT stays the service account; the dedicated
+        # workspace account is passed separately and only replaces reserved
+        # mappings (Issue #3516).
+        # Issue #3516: export the mapping variables in a subshell so both
+        # runuser and su branches of run_py_as_service_user inherit them.
+        export OPENACE_SYSTEM_ACCOUNT="$install_user"
+        export OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1
+        [ -n "$ADMIN_SYSTEM_ACCOUNT" ] && export OPENACE_ADMIN_SYSTEM_ACCOUNT="$ADMIN_SYSTEM_ACCOUNT"
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
             # Running as root, but need to run as install_user to access their pip packages
             cd "$target_path"
-            if ( cd "$target_path" && OPENACE_SYSTEM_ACCOUNT="$install_user" run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
-                print_success "Default admin user ready (system_account=$install_user)"
+            if ( cd "$target_path" && run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
+                print_success "Default admin user ready (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
             fi
@@ -6632,13 +6799,14 @@ with open('$config_dir/config.json', 'w') as f:
         else
             # Running as the target user already
             cd "$target_path"
-            if OPENACE_SYSTEM_ACCOUNT="$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
-                print_success "Default admin user ready (system_account=$install_user)"
+            if "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
+                print_success "Default admin user ready (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
             fi
             cd - > /dev/null
         fi
+        run_os_user_mapping_preflight "$target_path" "$config_dir" || exit 1
     else
         print_warning "init_db.py not found, skipping default user creation"
     fi
@@ -6855,9 +7023,12 @@ REMOTE_DB_MIGRATE
 
 create_admin_user_remote() {
     local remote="$1" target="$2" user="$3" py="$4" deploy_user="$5"
-    ssh "$remote" bash -s -- "$target" "$user" "$py" "$deploy_user" <<'REMOTE_INIT_DB'
+    # Issue #3516: extra args are explicit — ssh heredoc does not inherit the
+    # local installer's env (OPENACE_INSTALL_METHOD is empty on the remote).
+    local admin_account="${6:-}" provision="${7:-0}"
+    ssh "$remote" bash -s -- "$target" "$user" "$py" "$deploy_user" "$admin_account" "$provision" <<'REMOTE_INIT_DB'
 set -e
-target="$1"; user="$2"; PY="$3"; deploy_user="$4"
+target="$1"; user="$2"; PY="$3"; deploy_user="$4"; admin_account="$5"; provision="$6"
 
 sq() { printf "'"; printf '%s' "$1" | sed "s/'/'\\''/g"; printf "'"; }
 run_as_svc() {
@@ -6874,18 +7045,86 @@ run_as_svc() {
     fi
 }
 
+# Provision a dedicated regular account on the remote host (Issue #3516).
+# flock + in-lock re-check prevents concurrent installs from racing.
+if [ "$provision" = "1" ] && [ -n "$admin_account" ]; then
+    lock_dir="$HOME/.open-ace/.openace-admin-os-user.lock.d"
+    mkdir -p "$HOME/.open-ace"
+    waited=0
+    until mkdir "$lock_dir" 2>/dev/null; do
+        waited=$((waited + 1))
+        if [ "$waited" -ge 50 ]; then
+            echo 'Error: timed out acquiring admin account provisioning lock on remote host' >&2
+            exit 1
+        fi
+        sleep 0.2
+    done
+    uid="$(id -u "$admin_account" 2>/dev/null || true)"
+    if [ -z "$uid" ]; then
+        if command -v useradd >/dev/null 2>&1; then
+            useradd -m -s /bin/bash "$admin_account"
+        elif command -v adduser >/dev/null 2>&1; then
+            adduser --disabled-password --gecos "Open ACE Workspace Admin" --shell /bin/bash "$admin_account"
+        else
+            echo 'Error: cannot create admin workspace account (useradd/adduser missing)' >&2
+            exit 1
+        fi
+        echo "Created admin workspace account '$admin_account' (UID: $(id -u "$admin_account"))"
+    fi
+    uid="$(id -u "$admin_account" 2>/dev/null || true)"
+    rmdir "$lock_dir" 2>/dev/null || true
+    if [ -z "$uid" ] || [ "$uid" -lt 1000 ]; then
+        echo "Error: admin workspace account '$admin_account' has reserved UID '$uid'; need UID >= 1000" >&2
+        exit 1
+    fi
+fi
+
 cd "$target"
 if [ -f 'scripts/init_db.py' ]; then
-    # `env` keeps OPENACE_SYSTEM_ACCOUNT intact in all three run_as_svc branches.
-    if run_as_svc env "OPENACE_SYSTEM_ACCOUNT=$deploy_user" "$PY" scripts/init_db.py; then
-        echo "Default admin user ready (system_account=$deploy_user)"
+    # Issue #3516: export mapping variables so every run_as_svc branch
+    # (runuser / su / direct) inherits them without word splitting.
+    export OPENACE_SYSTEM_ACCOUNT="$deploy_user"
+    export OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1
+    [ -n "$admin_account" ] && export OPENACE_ADMIN_SYSTEM_ACCOUNT="$admin_account"
+    if run_as_svc "$PY" scripts/init_db.py; then
+        echo "Default admin user ready (system_account=${admin_account:-$deploy_user})"
     else
         echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
+    fi
+    # Install-time read-only gate: fail instead of leaving a broken workspace.
+    # Pass the service account's config path so non-os_user remotes are skipped
+    # instead of being false-positive failures (review P2-7).
+    if [ -f 'scripts/preflight_os_user_mapping.py' ]; then
+        remote_cfg="$HOME/.open-ace/config.json"
+        if [ -n "$user" ] && [ "$(id -u)" -eq 0 ]; then
+            remote_cfg="$(getent passwd "$user" | cut -d: -f6)/.open-ace/config.json"
+        fi
+        if ! run_as_svc "$PY" scripts/preflight_os_user_mapping.py --config "$remote_cfg"; then
+            echo 'Error: os_user mapping preflight failed on remote host' >&2
+            exit 1
+        fi
     fi
 else
     echo 'Warning: init_db.py not found, skipping default user creation'
 fi
 REMOTE_INIT_DB
+}
+
+# Issue #3516: compute the two explicit args for create_admin_user_remote().
+# Remote heredoc cannot inherit local env, so the account and provision flag
+# are passed as positional parameters.
+remote_admin_provision_args() {
+    REMOTE_ADMIN_ACCOUNT=""
+    REMOTE_ADMIN_PROVISION=0
+    if [ "$IS_PACKAGE_INSTALL" = "1" ]; then
+        case "${OPENACE_ADMIN_OS_USER_PROVISION:-on}" in
+            off | 0 | false | no) ;;
+            *)
+                REMOTE_ADMIN_ACCOUNT="${OPENACE_ADMIN_SYSTEM_ACCOUNT:-openace-admin}"
+                REMOTE_ADMIN_PROVISION=1
+                ;;
+        esac
+    fi
 }
 
 do_fresh_install_remote() {
@@ -6940,7 +7179,8 @@ do_fresh_install_remote() {
     # Note: For PostgreSQL with existing schema, alembic upgrade was already done above
     # Only need to handle SQLite here (SQLite schema already stamped above)
 
-    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON"
+    remote_admin_provision_args
+    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON" "$REMOTE_ADMIN_ACCOUNT" "$REMOTE_ADMIN_PROVISION"
 
     print_success "Fresh remote installation completed"
 }
@@ -7034,7 +7274,8 @@ do_upgrade_remote() {
         exit 1
     }
 
-    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON"
+    remote_admin_provision_args
+    create_admin_user_remote "$remote" "$target_path" "$DEPLOY_USER" "$OPENACE_REMOTE_PYTHON" "$REMOTE_ADMIN_ACCOUNT" "$REMOTE_ADMIN_PROVISION"
 
     print_success "Remote upgrade completed"
     print_info "Backup saved to: $backup_dir on $DEPLOY_HOST"

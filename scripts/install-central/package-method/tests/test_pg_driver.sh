@@ -65,7 +65,8 @@ checks = {
         and 'run_as_svc "$PY" scripts/check_min_revision.py' in s
         and 'run_as_svc "$PY" -m alembic upgrade head' in s
         and 'run_as_svc "$PY" scripts/verify_schema_integrity.py' in s
-        and 'run_as_svc env "OPENACE_SYSTEM_ACCOUNT=$deploy_user"' in s,
+        and 'export OPENACE_SYSTEM_ACCOUNT="$deploy_user"' in s
+        and 'run_as_svc "$PY" scripts/init_db.py' in s,
     "no direct remote python DB execution": not [
         l for l in s[s.index('do_fresh_install_remote() {'):].splitlines()
         if 'OPENACE_REMOTE_PYTHON' in l

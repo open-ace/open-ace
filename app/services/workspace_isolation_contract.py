@@ -1202,8 +1202,26 @@ def evaluate_isolation_requirement(
         )
     launch_ok, launch_reason = manager.supports_per_user_launch(system_account)
     if not launch_ok:
+        # Issue #3516: keep the reason code stable but make the message
+        # actionable. Package + os_user installs can hit a reserved service
+        # account or a stale mapping after an upgrade.
+        remediation = {
+            "reserved_system_account": (
+                " The account has a reserved UID (< 1000). Re-run the installer "
+                "or map this user to a dedicated regular account (UID >= 1000)."
+            ),
+            "identity_account_missing": (
+                " The mapped account does not exist on this host. Create a regular "
+                "account (UID >= 1000) or update the user's system_account mapping."
+            ),
+            "privileged_system_account": (
+                " The mapped account is privileged. Map this user to a regular "
+                "account (UID >= 1000)."
+            ),
+        }.get(launch_reason or "", "")
         return IsolationReason(
             "per_user_launch_unavailable",
-            f"Cannot launch the WebUI under system account '{system_account}' ({launch_reason}).",
+            f"Cannot launch the WebUI under system account '{system_account}' "
+            f"({launch_reason}).{remediation}",
         )
     return None

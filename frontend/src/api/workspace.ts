@@ -24,6 +24,10 @@ export interface UserWebUIResponse {
   multi_user_mode: boolean;
   openace_url?: string;
   error?: string;
+  // Issue #3516: structured reasons from the isolation gate, so the UI can
+  // show the actionable message instead of a generic auth failure.
+  error_code?: string;
+  reasons?: { code: string; message: string }[];
 }
 
 export interface WebUIInstance {
