@@ -18,10 +18,7 @@ SECRET = "s" * 48
 
 @pytest.fixture
 def crypto():
-    from app.utils.external_issuer_crypto import (
-        decrypt_issuer_secret,
-        encrypt_issuer_secret,
-    )
+    from app.utils.external_issuer_crypto import decrypt_issuer_secret, encrypt_issuer_secret
 
     with patch("app.utils.external_issuer_crypto._encryptor", None):
         yield encrypt_issuer_secret, decrypt_issuer_secret

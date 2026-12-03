@@ -13,11 +13,11 @@ from flask import Blueprint, g, jsonify, request
 
 from app.auth.decorators import platform_admin_required
 from app.modules.governance.audit_logger import AuditAction, AuditLogger
-from app.utils.external_issuer_crypto import encrypt_issuer_secret
 from app.repositories.external_issuer_repo import (
     ExternalIdentityMappingRepository,
     ExternalIssuerRepository,
 )
+from app.utils.external_issuer_crypto import encrypt_issuer_secret
 
 logger = logging.getLogger(__name__)
 
