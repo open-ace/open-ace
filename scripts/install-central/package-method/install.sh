@@ -6312,14 +6312,15 @@ do_fresh_install() {
         # OPENACE_SYSTEM_ACCOUNT stays the service account; the dedicated
         # workspace account is passed separately and only replaces reserved
         # mappings (Issue #3516).
-        local admin_env="OPENACE_SYSTEM_ACCOUNT=$install_user OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1"
-        if [ -n "$ADMIN_SYSTEM_ACCOUNT" ]; then
-            admin_env="$admin_env OPENACE_ADMIN_SYSTEM_ACCOUNT=$ADMIN_SYSTEM_ACCOUNT"
-        fi
+        # Issue #3516: export the mapping variables in a subshell so both
+        # runuser and su branches of run_py_as_service_user inherit them.
+        export OPENACE_SYSTEM_ACCOUNT="$install_user"
+        export OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1
+        [ -n "$ADMIN_SYSTEM_ACCOUNT" ] && export OPENACE_ADMIN_SYSTEM_ACCOUNT="$ADMIN_SYSTEM_ACCOUNT"
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
             # Running as root, but need to run as install_user to access their pip packages
             cd "$target_path"
-            if ( cd "$target_path" && env $admin_env run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
+            if ( cd "$target_path" && run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
                 print_success "Default admin user created (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
@@ -6328,7 +6329,7 @@ do_fresh_install() {
         else
             # Running as the target user already
             cd "$target_path"
-            if env $admin_env "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
+            if "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
                 print_success "Default admin user created (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
@@ -6775,14 +6776,15 @@ with open('$config_dir/config.json', 'w') as f:
         # OPENACE_SYSTEM_ACCOUNT stays the service account; the dedicated
         # workspace account is passed separately and only replaces reserved
         # mappings (Issue #3516).
-        local admin_env="OPENACE_SYSTEM_ACCOUNT=$install_user OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1"
-        if [ -n "$ADMIN_SYSTEM_ACCOUNT" ]; then
-            admin_env="$admin_env OPENACE_ADMIN_SYSTEM_ACCOUNT=$ADMIN_SYSTEM_ACCOUNT"
-        fi
+        # Issue #3516: export the mapping variables in a subshell so both
+        # runuser and su branches of run_py_as_service_user inherit them.
+        export OPENACE_SYSTEM_ACCOUNT="$install_user"
+        export OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1
+        [ -n "$ADMIN_SYSTEM_ACCOUNT" ] && export OPENACE_ADMIN_SYSTEM_ACCOUNT="$ADMIN_SYSTEM_ACCOUNT"
         if [ "$EUID" -eq 0 ] && [ -n "$install_user" ] && [ "$install_user" != "root" ]; then
             # Running as root, but need to run as install_user to access their pip packages
             cd "$target_path"
-            if ( cd "$target_path" && env $admin_env run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
+            if ( cd "$target_path" && run_py_as_service_user "$install_user" "$OPENACE_SERVICE_PYTHON" scripts/init_db.py ); then
                 print_success "Default admin user ready (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
@@ -6791,7 +6793,7 @@ with open('$config_dir/config.json', 'w') as f:
         else
             # Running as the target user already
             cd "$target_path"
-            if env $admin_env "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
+            if "$OPENACE_SERVICE_PYTHON" scripts/init_db.py; then
                 print_success "Default admin user ready (system_account=${ADMIN_SYSTEM_ACCOUNT:-$install_user})"
             else
                 print_warning "Failed to create default admin user. You may need to run scripts/init_db.py manually."
