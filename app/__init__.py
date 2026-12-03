@@ -713,9 +713,9 @@ def create_app(config=None):
 
                 if not is_test_context():
                     checks["security_mode"]["status"] = "not_explicit"
-                    checks["security_mode"]["reason"] = (
-                        f"Security mode must be explicitly set (current source: {source.value})"
-                    )
+                    checks["security_mode"][
+                        "reason"
+                    ] = f"Security mode must be explicitly set (current source: {source.value})"
                     status_code = 503
 
             # Check for pilot metadata in production mode
