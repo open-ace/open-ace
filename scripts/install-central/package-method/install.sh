@@ -37,6 +37,9 @@ SOURCE_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 IS_PACKAGE_INSTALL=1
 if [ "$(basename "$SCRIPT_DIR")" != "package-method" ]; then
     IS_PACKAGE_INSTALL=0
+    # P2-5: do not silently disable provisioning when the script is invoked
+    # through a symlink/copy from another directory.
+    printf '%s\n' "WARNING: installer directory is not 'package-method'; admin os_user provisioning will be skipped." >&2
 fi
 # Export for child processes (preflight / init_db) while keeping the systemd
 # unit's own OPENACE_INSTALL_METHOD writing logic unchanged.
@@ -5927,7 +5930,10 @@ provision_os_user_admin() {
         local waited=0
         until mkdir "$lock_dir" 2>/dev/null; do
             waited=$((waited + 1))
-            [ "$waited" -ge 50 ] && break
+            if [ "$waited" -ge 50 ]; then
+                print_error "Timed out acquiring admin account provisioning lock."
+                return 1
+            fi
             sleep 0.2
         done
     fi
@@ -7070,19 +7076,25 @@ fi
 
 cd "$target"
 if [ -f 'scripts/init_db.py' ]; then
-    # `env` keeps all account variables intact in every run_as_svc branch.
-    admin_env="OPENACE_SYSTEM_ACCOUNT=$deploy_user OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1"
-    if [ -n "$admin_account" ]; then
-        admin_env="$admin_env OPENACE_ADMIN_SYSTEM_ACCOUNT=$admin_account"
-    fi
-    if run_as_svc env $admin_env "$PY" scripts/init_db.py; then
+    # Issue #3516: export mapping variables so every run_as_svc branch
+    # (runuser / su / direct) inherits them without word splitting.
+    export OPENACE_SYSTEM_ACCOUNT="$deploy_user"
+    export OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1
+    [ -n "$admin_account" ] && export OPENACE_ADMIN_SYSTEM_ACCOUNT="$admin_account"
+    if run_as_svc "$PY" scripts/init_db.py; then
         echo "Default admin user ready (system_account=${admin_account:-$deploy_user})"
     else
         echo 'Warning: Failed to create default admin user. You may need to run scripts/init_db.py manually.'
     fi
     # Install-time read-only gate: fail instead of leaving a broken workspace.
+    # Pass the service account's config path so non-os_user remotes are skipped
+    # instead of being false-positive failures (review P2-7).
     if [ -f 'scripts/preflight_os_user_mapping.py' ]; then
-        if ! run_as_svc "$PY" scripts/preflight_os_user_mapping.py; then
+        remote_cfg="$HOME/.open-ace/config.json"
+        if [ -n "$user" ] && [ "$(id -u)" -eq 0 ]; then
+            remote_cfg="$(getent passwd "$user" | cut -d: -f6)/.open-ace/config.json"
+        fi
+        if ! run_as_svc "$PY" scripts/preflight_os_user_mapping.py --config "$remote_cfg"; then
             echo 'Error: os_user mapping preflight failed on remote host' >&2
             exit 1
         fi
