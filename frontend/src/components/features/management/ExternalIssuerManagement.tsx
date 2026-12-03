@@ -20,8 +20,10 @@ import {
   useExternalIdentityMappings,
   useCreateExternalIdentityMapping,
   useDeleteExternalIdentityMapping,
+  usePageRefresh,
   useLanguage,
 } from '@/hooks';
+import { createMatcherConfig } from '@/utils';
 import { t } from '@/i18n';
 import type { Language } from '@/types';
 import {
@@ -398,7 +400,13 @@ export const ExternalIssuerManagement: React.FC = () => {
   const [isEdit, setIsEdit] = useState(false);
 
   // Hooks
-  const { data: issuersData, isLoading, error, refetch } = useExternalIssuers();
+  const { data: issuersData, isLoading, error } = useExternalIssuers();
+  const pageRefresh = usePageRefresh({
+    page: '/manage/settings/external-issuers',
+    refreshKey: createMatcherConfig([['external-issuers']], 'prefix'),
+    interval: 0,
+    enabled: false,
+  });
   const { data: mappingsData } = useExternalIdentityMappings(selectedIssuer?.issuer_id);
   const createIssuer = useCreateExternalIssuer();
   const updateIssuer = useUpdateExternalIssuer();
@@ -480,7 +488,13 @@ export const ExternalIssuerManagement: React.FC = () => {
       <div className="d-flex justify-content-between align-items-center mb-4">
         <h2>{t('externalIssuerManagement', language)}</h2>
         <div className="d-flex gap-2">
-          <PageRefreshControl onRefresh={() => refetch()} />
+          <PageRefreshControl
+            refresh={pageRefresh}
+            compact={true}
+            showAutoRefreshToggle={false}
+            showIntervalSelector={false}
+            showLastRefreshTime={true}
+          />
           <Button variant="primary" onClick={handleCreateIssuer}>
             <i className="bi bi-plus-lg me-1" />
             {t('addIssuer', language)}
