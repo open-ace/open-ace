@@ -129,7 +129,7 @@ def test_cli_script_reports_findings_json(monkeypatch, tmp_path, capsys):
         def _convert_sql(sql):
             return sql
 
-    sys.modules["shared"] = SimpleNamespace(db=FakeDB)
+    monkeypatch.setitem(sys.modules, "shared", SimpleNamespace(db=FakeDB))
     monkeypatch.setenv("OPENACE_SERVICE_ACCOUNT", "openace")
     config = tmp_path / "config.json"
     config.write_text('{"workspace": {"isolation": {"level": "os_user"}}}', encoding="utf-8")
