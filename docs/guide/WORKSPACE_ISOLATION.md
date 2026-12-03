@@ -125,6 +125,16 @@ The default; no `isolation` block is the same as `{"level": "none", "backend": "
   wrapper and its sudoers rule and writes the block above. Each user needs an existing system account
   (uid ≥ 1000) set as their `system_account` in Open ACE.
 
+  The installer additionally creates a dedicated regular account (`openace-admin`, UID ≥ 1000,
+  overridable with `OPENACE_ADMIN_SYSTEM_ACCOUNT`) for the default `admin` user and maps it to that
+  account (Issue #3516). The service account created with `useradd -r` is reserved (UID < 1000) and
+  is never used as a workspace identity. Set `OPENACE_ADMIN_OS_USER_PROVISION=off` to skip account
+  provisioning; you must then create a regular account yourself and update `admin`'s mapping before
+  the workspace starts. An install-time preflight (`scripts/preflight_os_user_mapping.py`) fails the
+  install on invalid mappings. The web admin UI only validates mappings — it never creates host
+  accounts (Issue #3130); with `os_user` + package it rejects reserved accounts with a 400 unless
+  `OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1` is set for legacy automation.
+
 Reference: [capabilities §5](../contracts/WORKSPACE_ISOLATION_CAPABILITIES.md#5-multi-user-deployment-requirements).
 
 ### 3.3 `bwrap` (level `os_user`, confined)
@@ -379,6 +389,14 @@ backend(§4)。
 - **包安装:** 以启用多用户工作区的方式运行安装脚本(`WORKSPACE_MULTI_USER_MODE=true`,这是安装脚本自己的
   输入)。它会安装 `openace-webui-launch` wrapper 及其 sudoers 规则,并写入上面的配置块。每个用户都需要一个
   已存在的系统账户(uid ≥ 1000),并在 Open ACE 中设为其 `system_account`。
+
+  安装脚本还会为默认 `admin` 用户额外创建一个专用普通账户(`openace-admin`,UID ≥ 1000,可用
+  `OPENACE_ADMIN_SYSTEM_ACCOUNT` 覆盖),并把 admin 映射到该账户(Issue #3516)。用 `useradd -r` 创建的
+  服务账户属于系统保留账户(UID < 1000),不会被用作工作区身份。设置
+  `OPENACE_ADMIN_OS_USER_PROVISION=off` 可关闭自动供给;此时必须自行创建普通账户并更新 admin 映射,
+  工作区才能启动。安装期预检(`scripts/preflight_os_user_mapping.py`)会在映射非法时让安装失败。
+  Web 管理界面只做校验,不会创建宿主机账户(Issue #3130);在 `os_user` + 包安装下,保留账户会被 400
+  拒绝,遗留自动化可设置 `OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1`。
 
 参考:[能力契约 §5](../contracts/WORKSPACE_ISOLATION_CAPABILITIES.md#5-多用户模式部署要求)。
 
