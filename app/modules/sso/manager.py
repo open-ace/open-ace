@@ -769,6 +769,99 @@ class SSOManager:
 
         return row["user_id"] if row else None
 
+    def get_identity_row(
+        self, provider_name: str, provider_user_id: str
+    ) -> dict[str, Any] | None:
+        """Return the full sso_identities row for an identity, if present."""
+        row = self.db.fetch_one(
+            """
+            SELECT id, user_id, provider_name, provider_user_id, provider_data
+            FROM sso_identities
+            WHERE provider_name = ? AND provider_user_id = ?
+            """,
+            (provider_name, provider_user_id),
+        )
+        return dict(row) if row else None
+
+    def delete_identity_row(self, provider_name: str, provider_user_id: str) -> bool:
+        """Delete an identity row. Used when migrating DN -> stable id."""
+        try:
+            self.db.execute(
+                "DELETE FROM sso_identities WHERE provider_name = ? AND provider_user_id = ?",
+                (provider_name, provider_user_id),
+            )
+            return True
+        except Exception as e:
+            logger.error(f"Failed to delete SSO identity: {e}")
+            return False
+
+    def rekey_identity(
+        self,
+        provider_name: str,
+        old_provider_user_id: str,
+        new_provider_user_id: str,
+        user_id: int,
+        provider_data: dict[str, Any] | None = None,
+    ) -> bool:
+        """Atomically rename an identity's provider_user_id (e.g. DN -> objectGUID).
+
+        Uses a single conditional UPDATE inside one transaction. The update
+        succeeds only when the old row belongs to ``user_id`` AND no row already
+        occupies ``new_provider_user_id``. This makes the DN -> stable-id
+        migration safe against both UNIQUE violations and cross-user hijack.
+
+        Returns True on success, False if the row was missing, already belongs
+        to another user, or the new id is taken by a different identity.
+        """
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        provider_data_json = json.dumps(provider_data) if provider_data is not None else None
+        try:
+            with self.db.connection() as conn:
+                cursor = conn.cursor()
+                sql = self.db._adapt_sql(
+                    """
+                    UPDATE sso_identities
+                    SET provider_user_id = ?,
+                        provider_data = COALESCE(?, provider_data),
+                        last_used_at = ?
+                    WHERE provider_name = ?
+                      AND provider_user_id = ?
+                      AND user_id = ?
+                      AND NOT EXISTS (
+                          SELECT 1 FROM sso_identities x
+                          WHERE x.provider_name = ?
+                            AND x.provider_user_id = ?
+                      )
+                    """
+                )
+                cursor.execute(
+                    sql,
+                    (
+                        new_provider_user_id,
+                        provider_data_json,
+                        now,
+                        provider_name,
+                        old_provider_user_id,
+                        user_id,
+                        provider_name,
+                        new_provider_user_id,
+                    ),
+                )
+                changed = cursor.rowcount
+                conn.commit()
+                if changed:
+                    logger.info(
+                        "Rekeyed SSO identity %s: %s -> %s (user %s)",
+                        provider_name,
+                        old_provider_user_id,
+                        new_provider_user_id,
+                        user_id,
+                    )
+                return bool(changed)
+        except Exception as e:
+            logger.error(f"Failed to rekey SSO identity: {e}")
+            return False
+
     def create_sso_session(
         self,
         user_id: int,

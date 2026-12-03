@@ -494,3 +494,142 @@ class TestLDAPProviderOAuthMethods:
     def test_refresh_token_raises(self, ldap_provider):
         with pytest.raises(NotImplementedError):
             ldap_provider.refresh_token("refresh")
+
+
+class TestLDAPStableIdentity:
+    """Issue #3505 review I1: stable identity attributes (objectGUID)."""
+
+    def test_identity_attr_defaults_to_dn(self, ldap_provider):
+        assert ldap_provider.identity_attr == "dn"
+
+    def test_identity_attr_configurable(self):
+        import uuid
+
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "identity_attr": "objectGUID",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.identity_attr == "objectGUID"
+
+        # bytes objectGUID (AD uses little-endian) -> canonical GUID text
+        guid = uuid.uuid4()
+        entry = MockLDAPEntry("cn=u,dc=example,dc=com", {"objectGUID": guid.bytes_le})
+        resolved = provider.resolve_provider_user_id(entry, entry.entry_dn, "objectGUID")
+        assert resolved == str(guid)
+
+        # {GUID} text -> normalised lowercase GUID
+        entry2 = MockLDAPEntry("cn=u,dc=example,dc=com", {"objectGUID": "{" + str(guid).upper() + "}"})
+        assert provider.resolve_provider_user_id(entry2, entry2.entry_dn, "objectGUID") == str(guid)
+
+        # missing attribute -> DN fallback
+        entry3 = MockLDAPEntry("cn=u,dc=example,dc=com", {})
+        assert provider.resolve_provider_user_id(entry3, entry3.entry_dn, "objectGUID") == entry3.entry_dn
+
+
+class TestLDAPTransportSecurity:
+    """Issue #3505 review P2: StartTLS and plaintext-bind validation."""
+
+    def test_validate_transport_rejects_plaintext_by_default(self):
+        err = LDAPProvider.validate_transport(
+            {"server_url": "ldap://ldap.example.com", "base_dn": "dc=example,dc=com"}
+        )
+        assert err is not None
+        assert "cleartext" in err
+
+    def test_validate_transport_allows_explicit_plaintext(self):
+        err = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "allow_plaintext_bind": True,
+            }
+        )
+        assert err is None
+
+    def test_validate_transport_allows_start_tls(self):
+        err = LDAPProvider.validate_transport(
+            {"server_url": "ldap://ldap.example.com", "start_tls": True}
+        )
+        assert err is None
+
+    def test_validate_transport_rejects_start_tls_with_ldaps(self):
+        err = LDAPProvider.validate_transport(
+            {"server_url": "ldaps://ldap.example.com", "start_tls": True}
+        )
+        assert err is not None
+        assert "start_tls" in err
+
+    def test_start_tls_property(self):
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": True,
+            },
+        )
+        assert LDAPProvider(config).start_tls is True
+
+
+class TestLDAPIPv6Url:
+    """Issue #3505 review P2: IPv6 literals must not be split by ':'."""
+
+    def test_build_server_ipv6_literal(self):
+        config = SSOProviderConfig(
+            name="ad6",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://[::1]:3890",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        with patch("ldap3.Server") as mock_server:
+            provider._build_server()
+            call_args = mock_server.call_args[0]
+            assert call_args[0] == "::1"
+            assert mock_server.call_args[1]["port"] == 3890
+
+
+class TestLDAPRoleWhitelist:
+    """Issue #3505 review P2: invalid role mappings must be filtered."""
+
+    def test_invalid_role_mapping_is_dropped(self, ldap_provider):
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=bad,dc=x", "target_type": "role", "target_value": "superuser"},
+                    {"group_dn": "cn=good,dc=x", "target_type": "role", "target_value": "manager"},
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        roles = {m.target_value for m in provider.get_group_mappings() if m.target_type == "role"}
+        assert roles == {"manager"}
+        assert "superuser" not in roles

@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import logging
 import ssl
+import uuid
 from dataclasses import dataclass
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from app.modules.sso.provider import SSOAuthResult, SSOProvider, SSOProviderConfig, SSOUser
 
@@ -115,6 +117,9 @@ class LDAPProvider(SSOProvider):
                 - group_mappings: List of group-to-role/team mappings
                 - group_mapping_enabled: Enable group mapping (default: True)
                 - search_bind_mode: Use service account for searches (default: True)
+                - start_tls: Upgrade ldap:// connections with StartTLS (default: False)
+                - identity_attr: Stable identifier attribute, e.g. objectGUID (default: dn)
+                - allow_plaintext_bind: Explicitly permit ldap:// without TLS (default: False)
         """
         super().__init__(config)
         self._connection = None
@@ -192,9 +197,129 @@ class LDAPProvider(SSOProvider):
         return bool(self.config.extra_params.get("search_bind_mode", True))
 
     @property
+    def start_tls(self) -> bool:
+        """Whether to upgrade an ldap:// connection with StartTLS."""
+        return bool(self.config.extra_params.get("start_tls", False))
+
+    @property
+    def identity_attr(self) -> str:
+        """Attribute used as the stable provider identity (default: dn).
+
+        AD deployments should set this to ``objectGUID`` so that moving a user
+        between OUs does not break identity (Issue #3505 review I1).
+        """
+        return str(self.config.extra_params.get("identity_attr", "dn"))
+
+    @property
     def timeout(self) -> int:
         """Get LDAP operation timeout in seconds."""
         return int(self.config.extra_params.get("timeout", LDAP_TIMEOUT))
+
+    @staticmethod
+    def validate_transport(config: dict[str, Any]) -> str | None:
+        """Validate transport-security settings in a provider config.
+
+        Returns an error string when the configuration is unsafe/invalid,
+        otherwise None. Used by both provider registration and update.
+
+        - ldap:// (no SSL and no StartTLS) requires explicit opt-in via
+          ``allow_plaintext_bind``; user passwords would otherwise cross the
+          network in cleartext.
+        - start_tls combined with ldaps:// / use_ssl is contradictory.
+        """
+        server_url = str(config.get("server_url", "")).lower()
+        use_ssl = bool(config.get("use_ssl", server_url.startswith("ldaps://")))
+        start_tls = bool(config.get("start_tls", False))
+        allow_plaintext = bool(config.get("allow_plaintext_bind", False))
+
+        if start_tls and (use_ssl or server_url.startswith("ldaps://")):
+            return "start_tls cannot be combined with ldaps:// or use_ssl=true"
+        is_plaintext = server_url.startswith("ldap://") and not use_ssl and not start_tls
+        if is_plaintext and not allow_plaintext:
+            return (
+                "ldap:// without TLS transmits credentials in cleartext; "
+                "enable start_tls, use ldaps://, or set allow_plaintext_bind=true explicitly"
+            )
+        return None
+
+    @staticmethod
+    def resolve_provider_user_id(entry: Any, dn: str, identity_attr: str = "dn") -> str:
+        """Return a stable provider_user_id for a directory entry.
+
+        Handles the three forms returned by ldap3/AD:
+        - 16-byte bytes/bytearray/memoryview objectGUID -> canonical GUID string
+        - ``{GUID}`` or plain GUID text -> normalised lowercase GUID string
+        - missing/unsupported attribute -> fall back to the entry DN
+        """
+        if identity_attr and identity_attr.lower() != "dn":
+            raw: Any = None
+            try:
+                raw = entry[identity_attr].value
+            except (KeyError, AttributeError, IndexError, TypeError):
+                raw = None
+
+            if isinstance(raw, (bytes, bytearray, memoryview)):
+                raw_bytes = bytes(raw)
+                if len(raw_bytes) == 16:
+                    try:
+                        return str(uuid.UUID(bytes_le=raw_bytes))
+                    except (ValueError, TypeError):
+                        pass
+            elif raw is not None:
+                text = str(raw).strip()
+                candidate = text.strip("{}").lower()
+                try:
+                    parsed = uuid.UUID(candidate)
+                    if str(parsed) == candidate:
+                        return candidate
+                except (ValueError, AttributeError):
+                    pass
+        return dn
+
+    def open_connection(
+        self,
+        server: Any,
+        user: str | None = None,
+        password: str | None = None,
+    ) -> Any:
+        """Create and bind an ldap3 connection, optionally with StartTLS.
+
+        StartTLS uses the explicit sequence open -> start_tls -> bind so a
+        failed TLS upgrade never falls back to a plaintext bind.
+        """
+        import ldap3
+
+        if not (self.use_ssl or self.start_tls):
+            return ldap3.Connection(
+                server,
+                user=user,
+                password=password,
+                auto_bind=True,
+                receive_timeout=self.timeout,
+            )
+
+        connection = ldap3.Connection(
+            server,
+            user=user,
+            password=password,
+            auto_bind=ldap3.AUTO_BIND_NONE,
+            receive_timeout=self.timeout,
+        )
+        try:
+            if not connection.open():
+                raise ldap3.core.exceptions.LDAPSocketOpenError("failed to open LDAP socket")
+            if self.start_tls and not self.use_ssl:
+                if not connection.start_tls():
+                    raise ldap3.core.exceptions.LDAPStartTLSError("StartTLS negotiation failed")
+            if not connection.bind():
+                raise ldap3.core.exceptions.LDAPBindError(str(connection.result.get("description")))
+            return connection
+        except Exception:
+            try:
+                connection.unbind()
+            except Exception:
+                pass
+            raise
 
     def get_group_mappings(self) -> list[LdapGroupMapping]:
         """Get group-to-role/team mappings."""
@@ -214,6 +339,17 @@ class LDAPProvider(SSOProvider):
             priority = int(m.get("priority", 0))
 
             if group_dn and target_type and target_value:
+                # Skip role mappings whose target is not a persistable role.
+                # An invalid role would later hit the users.role CHECK
+                # constraint and break user creation with an opaque error.
+                if target_type == "role":
+                    from app.models.user import PERSISTABLE_ROLES
+
+                    if str(target_value) not in PERSISTABLE_ROLES:
+                        logger.warning(
+                            "Ignoring LDAP group mapping to invalid role '%s'", target_value
+                        )
+                        continue
                 mappings.append(
                     LdapGroupMapping(
                         group_dn=str(group_dn),
@@ -320,13 +456,7 @@ class LDAPProvider(SSOProvider):
         connection = None
         try:
             bind_dn = user_dn if user_dn else self._build_user_dn(username)
-            connection = ldap3.Connection(
-                server,
-                user=bind_dn,
-                password=password,
-                auto_bind=True,
-                receive_timeout=self.timeout,
-            )
+            connection = self.open_connection(server, user=bind_dn, password=password)
 
             # Get user attributes if not already fetched
             if user_attrs is None and user_dn:
@@ -341,6 +471,7 @@ class LDAPProvider(SSOProvider):
                         LDAP_ATTR_LAST_NAME,
                         LDAP_ATTR_MEMBER_OF,
                         LDAP_ATTR_CN,
+                        self.identity_attr,
                         "*",
                     ],
                 )
@@ -398,25 +529,24 @@ class LDAPProvider(SSOProvider):
         use_ssl = self.use_ssl
         verify_cert = self.verify_cert
 
-        # Parse URL to get host and port
-        if url.lower().startswith("ldaps://"):
-            host = url[8:].split("/")[0].split(":")[0]
-            port = LDAPS_PORT
-            if ":" in url[8:].split("/")[0]:
-                port = int(url[8:].split("/")[0].split(":")[1])
-            use_ssl = True
-        elif url.lower().startswith("ldap://"):
-            host = url[7:].split("/")[0].split(":")[0]
-            port = LDAP_PORT
-            if ":" in url[7:].split("/")[0]:
-                port = int(url[7:].split("/")[0].split(":")[1])
+        # Parse URL with urlsplit so IPv6 literals (ldap://[::1]:389) are not
+        # split apart by naive ':' handling (Issue #3505 review P2).
+        parsed = urlsplit(url)
+        scheme = parsed.scheme.lower()
+        if scheme in ("ldaps", "ldap"):
+            host = parsed.hostname or ""
+            port = parsed.port or (LDAPS_PORT if scheme == "ldaps" else LDAP_PORT)
+            if scheme == "ldaps":
+                use_ssl = True
         else:
+            # Backwards compatibility: a bare hostname was accepted before.
             host = url
             port = LDAPS_PORT if use_ssl else LDAP_PORT
 
-        # Build TLS configuration
+        # Build TLS configuration. StartTLS also needs a Tls object even though
+        # the socket starts in plaintext; use_ssl handles ldaps:// directly.
         tls = None
-        if use_ssl:
+        if use_ssl or self.start_tls:
             if verify_cert:
                 if self.ca_cert_path:
                     tls = ldap3.Tls(
@@ -463,12 +593,10 @@ class LDAPProvider(SSOProvider):
 
         connection = None
         try:
-            connection = ldap3.Connection(
+            connection = self.open_connection(
                 server,
                 user=self.bind_dn,
                 password=self.bind_password,
-                auto_bind=True,
-                receive_timeout=self.timeout,
             )
 
             # Build search filter
@@ -492,6 +620,7 @@ class LDAPProvider(SSOProvider):
                     LDAP_ATTR_LAST_NAME,
                     LDAP_ATTR_MEMBER_OF,
                     LDAP_ATTR_CN,
+                    self.identity_attr,
                     "*",
                 ],
             )
@@ -569,9 +698,13 @@ class LDAPProvider(SSOProvider):
         if not display_name and (first_name or last_name):
             display_name = f"{first_name or ''} {last_name or ''}".strip()
 
+        # Stable identity: objectGUID when configured, DN as fallback. Keep
+        # the DN in raw_data so the login path can still rekey legacy rows.
+        provider_user_id = self.resolve_provider_user_id(user_attrs, user_dn, self.identity_attr)
+
         return SSOUser(
             provider=self.name,
-            provider_user_id=user_dn,  # Use DN as unique identifier
+            provider_user_id=provider_user_id,
             email=email,
             username=username,
             name=display_name or username,
@@ -580,6 +713,8 @@ class LDAPProvider(SSOProvider):
             email_verified=True,  # LDAP emails are considered verified
             raw_data={
                 "user_dn": user_dn,
+                "provider_user_id": provider_user_id,
+                "identity_attr": self.identity_attr,
                 "member_of": member_of,
                 "source": "ldap",
             },
@@ -686,19 +821,13 @@ class LDAPProvider(SSOProvider):
 
             # Test anonymous or service account bind
             if self.bind_dn and self.bind_password:
-                connection = ldap3.Connection(
+                connection = self.open_connection(
                     server,
                     user=self.bind_dn,
                     password=self.bind_password,
-                    auto_bind=True,
-                    receive_timeout=self.timeout,
                 )
             else:
-                connection = ldap3.Connection(
-                    server,
-                    auto_bind=True,
-                    receive_timeout=self.timeout,
-                )
+                connection = self.open_connection(server)
 
             # Test search on base DN
             connection.search(

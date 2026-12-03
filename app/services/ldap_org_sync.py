@@ -9,10 +9,13 @@ Follows the same pattern as dingtalk_org_sync.py and feishu_org_sync.py.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import re
 import threading
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -26,11 +29,11 @@ from app.repositories.user_repo import UserRepository
 
 logger = logging.getLogger(__name__)
 
-LDAP_PROVIDER_NAME = "ldap"
 LDAP_PLACEHOLDER_EMAIL_DOMAIN = "ldap.local"
 
-# Stable key for the Postgres advisory lock
-_LDAP_SYNC_LOCK_KEY = 77812345678901234
+# Base key for the Postgres advisory lock. Per-provider keys are derived from
+# this base so different providers can sync concurrently (Issue #3505 review).
+_LDAP_SYNC_LOCK_KEY_BASE = 77812345678901234
 
 # Bound on username collision retry
 _USERNAME_MAX_ATTEMPTS = 100
@@ -38,19 +41,21 @@ _USERNAME_MAX_ATTEMPTS = 100
 # Default LDAP page size
 LDAP_PAGE_SIZE = 500
 
+# Hard bound on pages fetched in one snapshot to avoid unbounded loops
+LDAP_MAX_PAGES = 10000
+
 # Default sync interval (minutes)
 DEFAULT_SYNC_INTERVAL_MINUTES = 60
 
 # Default max runtime (seconds)
 DEFAULT_MAX_RUNTIME_SECONDS = 1800
 
+# RFC 2696 paged results response control OID
+_PAGED_RESULTS_CONTROL_OID = "1.2.840.113556.1.4.319"
 
-class LdapApiError(RuntimeError):
-    """Raised when an LDAP operation fails."""
 
-    def __init__(self, message: str):
-        self.message = message
-        super().__init__(f"LDAP error: {message}")
+class SyncAlreadyRunningError(RuntimeError):
+    """Raised when another LDAP org sync holds the advisory lock."""
 
 
 @dataclass
@@ -69,12 +74,25 @@ class LdapUser:
 
     dn: str
     username: str
+    provider_user_id: str = ""  # Stable identity (dn or objectGUID); falls back to dn
     email: str | None = None
     display_name: str | None = None
     first_name: str | None = None
     last_name: str | None = None
     group_dns: list[str] = field(default_factory=list)
     is_active: bool = True
+
+    def identity_values(self) -> set[str]:
+        """Return every identity value this user may be known by.
+
+        Both the stable id and the legacy DN are included so that identity
+        rekeying (dn -> objectGUID) never makes a user look "missing" during
+        the reconcile phase.
+        """
+        values = {self.dn}
+        if self.provider_user_id:
+            values.add(self.provider_user_id)
+        return values
 
 
 class SyncStatus(str, Enum):
@@ -115,6 +133,7 @@ class LdapOrgSyncResult:
     finished_at: str | None = None
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert result to a JSON-friendly dictionary."""
@@ -135,6 +154,7 @@ class LdapOrgSyncResult:
             "finished_at": self.finished_at,
             "warnings": list(self.warnings),
             "errors": list(self.errors),
+            "conflicts": list(self.conflicts),
         }
 
 
@@ -143,9 +163,21 @@ class LdapOrgSyncService:
 
     _sync_lock = threading.Lock()
     _schedule_lock = threading.Lock()
-    _last_scheduled_sync_at: datetime | None = None
-    _sync_started_at: datetime | None = None
-    _DB_SYNC_LOCK_KEY: int = _LDAP_SYNC_LOCK_KEY
+    # Per-provider scheduling state: multiple LDAP providers must not share
+    # a single timestamp (Issue #3505 review P2).
+    _last_scheduled_sync_at: dict[str, datetime] = {}
+    _sync_started_at: dict[str, datetime] = {}
+    _DB_SYNC_LOCK_KEY: int = _LDAP_SYNC_LOCK_KEY_BASE
+
+    @staticmethod
+    def lock_key_for_provider(provider_name: str) -> int:
+        """Derive a stable, collision-resistant single bigint advisory lock key.
+
+        Kept as a single bigint (not the two-int form) so the existing
+        ``split_advisory_key`` helper used by the lock-state/release-lock
+        admin endpoints continues to work.
+        """
+        return int.from_bytes(hashlib.sha256(provider_name.encode()).digest()[:4], "big")
 
     def __init__(
         self,
@@ -192,21 +224,24 @@ class LdapOrgSyncService:
             started_at=datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         )
 
-        with self._acquire_sync_lock():
-            self.__class__._sync_started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        with self._acquire_sync_lock(provider_name):
+            self.__class__._sync_started_at[provider_name] = datetime.now(timezone.utc).replace(
+                tzinfo=None
+            )
             try:
-                self._ensure_supporting_tables()
-
-                # Get the LDAP provider
+                # Get the LDAP provider (read-only). Supporting tables are only
+                # created AFTER the snapshot gate passes so a failed/incomplete
+                # snapshot performs zero data writes (Issue #3505 review B1).
                 provider = self.sso_manager.get_provider(provider_name)
                 if not provider or not isinstance(provider, LDAPProvider):
                     result.status = SyncStatus.FAILED
                     result.errors.append(f"Provider '{provider_name}' is not a valid LDAP provider")
+                    result.finished_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
                     return result
 
-                # Fetch groups and users
+                # Fetch groups and users (LDAP read only)
                 fetch_errors: list[_FetchError] = []
-                groups, users = self._fetch_directory_snapshot(
+                groups, users, snapshot_complete = self._fetch_directory_snapshot(
                     provider,
                     warnings=result.warnings,
                     errors=fetch_errors,
@@ -215,13 +250,28 @@ class LdapOrgSyncService:
                 result.groups_seen = len(groups)
                 result.users_seen = len(users)
 
-                if fetch_errors:
-                    critical_errors = [e for e in fetch_errors if e.is_critical]
-                    if critical_errors or not users:
-                        result.status = SyncStatus.FAILED
-                    else:
-                        result.status = SyncStatus.PARTIAL
+                # Snapshot integrity gate: an incomplete snapshot must never
+                # reach the reconcile phase, otherwise every user past the
+                # first LDAP page would be deactivated.
+                if not snapshot_complete or fetch_errors:
+                    if not fetch_errors:
+                        fetch_errors.append(
+                            _FetchError(
+                                dn="",
+                                error_type="incomplete_snapshot",
+                                message="LDAP directory snapshot incomplete (pagination aborted)",
+                                is_critical=True,
+                            )
+                        )
+                    result.status = SyncStatus.FAILED
                     result.errors = [e.message for e in fetch_errors]
+                    result.finished_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+                    return result
+
+                self._ensure_supporting_tables()
+                # Backfill tenant_id on legacy LDAP-managed teams. This is a
+                # data write, so it must live after the gate above.
+                self._backfill_team_tenant_ids(provider_name, effective_tenant_id)
 
                 # Create/update teams from groups
                 synced_teams_index = self._load_synced_teams(provider_name)
@@ -231,6 +281,7 @@ class LdapOrgSyncService:
                     team_id, created = self._upsert_group_team(
                         group,
                         provider_name,
+                        tenant_id=effective_tenant_id,
                         existing_teams=synced_teams_index,
                     )
                     team_ids_by_group_dn[group.dn] = team_id
@@ -244,7 +295,7 @@ class LdapOrgSyncService:
                 seen_provider_user_ids: set[str] = set()
 
                 for user in users:
-                    seen_provider_user_ids.add(user.dn)
+                    seen_provider_user_ids.update(user.identity_values())
                     user_id, created, linked, updated = self._resolve_local_user(
                         user=user,
                         provider_name=provider_name,
@@ -253,6 +304,10 @@ class LdapOrgSyncService:
                     )
 
                     if user_id is None:
+                        # A conflict entry is skipped entirely; keep every
+                        # identity value as "seen" so reconcile never
+                        # deactivates the disputed account.
+                        seen_provider_user_ids.update(user.identity_values())
                         continue
 
                     if created:
@@ -287,10 +342,16 @@ class LdapOrgSyncService:
                 return result
 
             finally:
-                self.__class__._sync_started_at = None
+                self.__class__._sync_started_at.pop(provider_name, None)
 
     def maybe_sync_from_scheduler(self) -> LdapOrgSyncResult | None:
-        """Run scheduled sync when enabled and interval has elapsed."""
+        """Run scheduled sync when enabled and interval has elapsed.
+
+        The scheduler is a trusted system context with no request tenant, so
+        we enumerate all active providers here. Each provider's tenant is
+        resolved from its own config (org_sync_tenant_id/default_tenant_id)
+        and validated inside sync_org; we never pass a fabricated tenant_id.
+        """
         # Check for enabled LDAP providers with sync configured
         providers = self.sso_manager.list_providers()
         ldap_providers = [
@@ -322,9 +383,8 @@ class LdapOrgSyncService:
                 continue
 
             try:
-                if self._last_scheduled_sync_at and (
-                    now - self._last_scheduled_sync_at
-                ) < timedelta(minutes=interval_minutes):
+                last_at = self.__class__._last_scheduled_sync_at.get(provider_name)
+                if last_at and (now - last_at) < timedelta(minutes=interval_minutes):
                     continue
 
                 result = self.sync_org(
@@ -332,7 +392,7 @@ class LdapOrgSyncService:
                     tenant_id=config.get("org_sync_tenant_id"),
                 )
                 if result.status == SyncStatus.SUCCESS:
-                    self.__class__._last_scheduled_sync_at = now
+                    self.__class__._last_scheduled_sync_at[provider_name] = now
                 results.append(result)
             except Exception as e:
                 logger.exception(f"Scheduled LDAP sync failed for {provider_name}: {e}")
@@ -378,8 +438,14 @@ class LdapOrgSyncService:
         self.collaboration_manager._ensure_tables()
 
     @contextmanager
-    def _acquire_sync_lock(self):
-        """Acquire mutual-exclusion for sync."""
+    def _acquire_sync_lock(self, provider_name: str | None = None):
+        """Acquire mutual-exclusion for sync.
+
+        The advisory lock key is derived from the provider name so different
+        LDAP providers can sync concurrently. It stays a single bigint for
+        compatibility with the lock-state/release-lock admin helpers.
+        """
+        lock_key = self.lock_key_for_provider(provider_name) if provider_name else self._DB_SYNC_LOCK_KEY
         with self._sync_lock:
             conn = None
             if self.db.is_postgresql:
@@ -388,11 +454,13 @@ class LdapOrgSyncService:
                     cur = conn.cursor()
                     cur.execute(
                         "SELECT pg_try_advisory_lock(%s)",
-                        (self._DB_SYNC_LOCK_KEY,),
+                        (lock_key,),
                     )
                     ok = cur.fetchone()["pg_try_advisory_lock"]
                     if not ok:
-                        raise RuntimeError("Another LDAP org sync is already running")
+                        raise SyncAlreadyRunningError(
+                            "Another LDAP org sync is already running"
+                        )
                     try:
                         yield
                     finally:
@@ -400,11 +468,11 @@ class LdapOrgSyncService:
                             unlock_cur = conn.cursor()
                             unlock_cur.execute(
                                 "SELECT pg_advisory_unlock(%s)",
-                                (self._DB_SYNC_LOCK_KEY,),
+                                (lock_key,),
                             )
                         except Exception:
                             logger.warning(
-                                f"Failed to release LDAP sync lock key={self._DB_SYNC_LOCK_KEY}",
+                                f"Failed to release LDAP sync lock key={lock_key}",
                                 exc_info=True,
                             )
                         try:
@@ -417,97 +485,135 @@ class LdapOrgSyncService:
             else:
                 yield
 
+    def _paged_ldap_search(
+        self,
+        connection: Any,
+        search_base: str,
+        search_filter: str,
+        attributes: list[str],
+        errors: list[_FetchError] | None,
+    ) -> Iterator[Any]:
+        """Yield every entry across all LDAP result pages.
+
+        ldap3 2.9.1 does not expose ``Connection.more_pages`` or
+        ``paged_cookies``; the RFC 2696 response cookie lives in
+        ``connection.result['controls'][OID]['value']['cookie']``. Each
+        ``search`` call replaces ``connection.entries``, so entries must be
+        consumed immediately (Issue #3505 review B1).
+        """
+        cookie: str | None = None
+        pages = 0
+        while True:
+            pages += 1
+            if pages > LDAP_MAX_PAGES:
+                if errors is not None:
+                    errors.append(
+                        _FetchError(
+                            dn=search_base,
+                            error_type="pagination_limit",
+                            message="LDAP pagination exceeded MAX_PAGES",
+                            is_critical=True,
+                        )
+                    )
+                return
+            kwargs: dict[str, Any] = {
+                "search_base": search_base,
+                "search_filter": search_filter,
+                "attributes": attributes,
+                "paged_size": LDAP_PAGE_SIZE,
+            }
+            if cookie:
+                kwargs["paged_cookie"] = cookie
+            connection.search(**kwargs)
+            if connection.result.get("result") != 0:
+                if errors is not None:
+                    errors.append(
+                        _FetchError(
+                            dn=search_base,
+                            error_type="search_error",
+                            message=f"LDAP search failed: {connection.result.get('description')}",
+                            is_critical=True,
+                        )
+                    )
+                return
+            yield from connection.entries
+            try:
+                cookie = connection.result["controls"][_PAGED_RESULTS_CONTROL_OID]["value"][
+                    "cookie"
+                ]
+            except (KeyError, TypeError):
+                cookie = None
+            if not cookie:
+                break
+
     def _fetch_directory_snapshot(
         self,
         provider,
         warnings: list[str] | None = None,
         errors: list[_FetchError] | None = None,
-    ) -> tuple[list[LdapGroup], list[LdapUser]]:
-        """Fetch groups and users from LDAP directory."""
+    ) -> tuple[list[LdapGroup], list[LdapUser], bool]:
+        """Fetch a complete groups/users snapshot from LDAP.
+
+        Returns the groups, users and a ``snapshot_complete`` flag. When the
+        flag is False the caller must abort before touching any data.
+        """
         import ldap3
 
         groups: dict[str, LdapGroup] = {}
         users: dict[str, LdapUser] = {}
+        snapshot_complete = True
 
         server_url = provider.server_url
         base_dn = provider.base_dn
 
-        if not server_url or not base_dn:
+        def fail(error_type: str, message: str) -> None:
+            nonlocal snapshot_complete
+            snapshot_complete = False
             if errors is not None:
                 errors.append(
                     _FetchError(
                         dn=base_dn,
-                        error_type="config_error",
-                        message="LDAP server URL or base DN not configured",
+                        error_type=error_type,
+                        message=message,
                         is_critical=True,
                     )
                 )
-            return [], []
 
+        if not server_url or not base_dn:
+            fail("config_error", "LDAP server URL or base DN not configured")
+            return [], [], False
+
+        connection = None
         try:
             server = provider._build_server()
-
-            # Connect with service account
             bind_dn = provider.bind_dn
             bind_password = provider.bind_password
-
             if not bind_dn or not bind_password:
-                if errors is not None:
-                    errors.append(
-                        _FetchError(
-                            dn=base_dn,
-                            error_type="config_error",
-                            message="LDAP bind DN and password required for org sync",
-                            is_critical=True,
-                        )
-                    )
-                return [], []
-
-            connection = ldap3.Connection(
-                server,
-                user=bind_dn,
-                password=bind_password,
-                auto_bind=True,
-                receive_timeout=provider.timeout,
-            )
-
-        except ldap3.core.exceptions.LDAPExceptionError as e:
-            if errors is not None:
-                errors.append(
-                    _FetchError(
-                        dn=base_dn,
-                        error_type="connection_error",
-                        message=f"Failed to connect to LDAP server: {e}",
-                        is_critical=True,
-                    )
-                )
-            return [], []
+                fail("config_error", "LDAP bind DN and password required for org sync")
+                return [], [], False
+            connection = provider.open_connection(server, user=bind_dn, password=bind_password)
+        except Exception as e:
+            fail("connection_error", f"Failed to connect to LDAP server: {e}")
+            return [], [], False
 
         try:
+            identity_attr = provider.identity_attr
             # Get group configuration
             group_base_dn = provider.config.extra_params.get("group_base_dn", base_dn)
             group_filter = provider.config.extra_params.get(
                 "group_filter",
                 "(objectClass=group)",
             )
-            group_name_attr = provider.config.extra_params.get(
-                "group_name_attr",
-                "cn",
-            )
-            group_member_attr = provider.config.extra_params.get(
-                "group_member_attr",
-                "member",
-            )
+            group_name_attr = provider.config.extra_params.get("group_name_attr", "cn")
+            group_member_attr = provider.config.extra_params.get("group_member_attr", "member")
 
-            # Fetch groups
-            connection.search(
-                search_base=group_base_dn,
-                search_filter=group_filter,
-                attributes=[group_name_attr, group_member_attr, "description", "*"],
-                paged_size=LDAP_PAGE_SIZE,
-            )
-
-            for entry in connection.entries:
+            for entry in self._paged_ldap_search(
+                connection,
+                group_base_dn,
+                group_filter,
+                [group_name_attr, group_member_attr, "description", "*"],
+                errors,
+            ):
                 try:
                     group_dn = entry.entry_dn
                     group_name = (
@@ -516,11 +622,9 @@ class LdapOrgSyncService:
                     member_dns = []
                     if entry[group_member_attr]:
                         member_dns = [str(v) for v in entry[group_member_attr].values]
-
                     description = None
                     if "description" in entry and entry["description"]:
                         description = str(entry["description"].value)
-
                     groups[group_dn] = LdapGroup(
                         dn=group_dn,
                         name=group_name,
@@ -532,21 +636,20 @@ class LdapOrgSyncService:
                     logger.warning(msg)
                     if warnings is not None:
                         warnings.append(msg)
+                    snapshot_complete = False
 
             # Get user configuration
             user_base_dn = provider.config.extra_params.get("user_base_dn", base_dn)
-            user_filter = provider.config.extra_params.get(
-                "user_filter",
-                "(objectClass=user)",
-            )
+            user_filter = provider.config.extra_params.get("user_filter", "(objectClass=user)")
             username_attr = provider.username_attr
 
-            # Fetch users
-            connection.search(
-                search_base=user_base_dn,
-                search_filter=user_filter,
-                attributes=[
+            for entry in self._paged_ldap_search(
+                connection,
+                user_base_dn,
+                user_filter,
+                [
                     username_attr,
+                    identity_attr,
                     "mail",
                     "displayName",
                     "givenName",
@@ -555,48 +658,44 @@ class LdapOrgSyncService:
                     "userAccountControl",
                     "*",
                 ],
-                paged_size=LDAP_PAGE_SIZE,
-            )
-
-            for entry in connection.entries:
+                errors,
+            ):
                 try:
                     user_dn = entry.entry_dn
                     username = str(entry[username_attr].value) if entry[username_attr] else None
-
                     if not username:
                         continue
 
-                    email = None
-                    if "mail" in entry and entry["mail"]:
-                        email = str(entry["mail"].value)
-
-                    display_name = None
-                    if "displayName" in entry and entry["displayName"]:
-                        display_name = str(entry["displayName"].value)
-
-                    first_name = None
-                    if "givenName" in entry and entry["givenName"]:
-                        first_name = str(entry["givenName"].value)
-
-                    last_name = None
-                    if "sn" in entry and entry["sn"]:
-                        last_name = str(entry["sn"].value)
-
-                    group_dns = []
-                    if "memberOf" in entry and entry["memberOf"]:
-                        group_dns = [str(v) for v in entry["memberOf"].values]
-
-                    # Check if account is disabled (AD userAccountControl)
+                    email = str(entry["mail"].value) if "mail" in entry and entry["mail"] else None
+                    display_name = (
+                        str(entry["displayName"].value)
+                        if "displayName" in entry and entry["displayName"]
+                        else None
+                    )
+                    first_name = (
+                        str(entry["givenName"].value)
+                        if "givenName" in entry and entry["givenName"]
+                        else None
+                    )
+                    last_name = str(entry["sn"].value) if "sn" in entry and entry["sn"] else None
+                    group_dns = (
+                        [str(v) for v in entry["memberOf"].values]
+                        if "memberOf" in entry and entry["memberOf"]
+                        else []
+                    )
                     is_active = True
                     if "userAccountControl" in entry and entry["userAccountControl"]:
                         uac = int(entry["userAccountControl"].value)
-                        # ACCOUNTDISABLE flag is 0x0002
-                        if uac & 0x0002:
+                        if uac & 0x0002:  # ACCOUNTDISABLE
                             is_active = False
 
+                    provider_user_id = provider.resolve_provider_user_id(
+                        entry, user_dn, identity_attr
+                    )
                     users[user_dn] = LdapUser(
                         dn=user_dn,
                         username=username,
+                        provider_user_id=provider_user_id,
                         email=email,
                         display_name=display_name,
                         first_name=first_name,
@@ -604,35 +703,29 @@ class LdapOrgSyncService:
                         group_dns=group_dns,
                         is_active=is_active,
                     )
-
                 except Exception as e:
                     msg = f"Failed to parse LDAP user entry: {e}"
                     logger.warning(msg)
                     if warnings is not None:
                         warnings.append(msg)
-
-        except ldap3.core.exceptions.LDAPExceptionError as e:
-            if errors is not None:
-                errors.append(
-                    _FetchError(
-                        dn=base_dn,
-                        error_type="search_error",
-                        message=f"LDAP search failed: {e}",
-                        is_critical=True,
-                    )
-                )
+                    # A skipped user must not trigger "missing user" deactivation.
+                    snapshot_complete = False
+        except Exception as e:
+            fail("search_error", f"LDAP search failed: {e}")
         finally:
-            try:
-                connection.unbind()
-            except Exception:
-                pass
+            if connection is not None:
+                try:
+                    connection.unbind()
+                except Exception:
+                    pass
 
-        return list(groups.values()), list(users.values())
+        return list(groups.values()), list(users.values()), snapshot_complete
 
     def _upsert_group_team(
         self,
         group: LdapGroup,
         provider_name: str,
+        tenant_id: int | None = None,
         existing_teams: dict[str, dict[str, Any]] | None = None,
     ) -> tuple[str, bool]:
         """Create or update a local team representing an LDAP group."""
@@ -646,6 +739,9 @@ class LdapOrgSyncService:
             "sync_source": f"ldap_{provider_name}",
             "ldap_group_dn": group.dn,
             "ldap_provider": provider_name,
+            # Tenant ownership is required so group->team mapping can verify
+            # a target team belongs to the provider's tenant (Issue #3505).
+            "tenant_id": tenant_id,
         }
         if group.description:
             settings["ldap_group_description"] = group.description
@@ -677,6 +773,30 @@ class LdapOrgSyncService:
             "settings": settings_json,
         }
         return team_id, True
+
+    def _backfill_team_tenant_ids(self, provider_name: str, tenant_id: int) -> None:
+        """Backfill tenant_id into settings of legacy LDAP-synced teams.
+
+        Teams created before the tenant field was introduced have no
+        ``settings.tenant_id``; without it the login group->team mapping would
+        reject every membership. Must only run after the snapshot gate passes.
+        """
+        synced = self._load_synced_teams(provider_name)
+        for row in synced.values():
+            settings_raw = row.get("settings")
+            try:
+                settings = (
+                    json.loads(settings_raw) if isinstance(settings_raw, str) else settings_raw
+                )
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if not isinstance(settings, dict) or settings.get("tenant_id") is not None:
+                continue
+            settings["tenant_id"] = tenant_id
+            self.db.execute(
+                "UPDATE teams SET settings = ? WHERE team_id = ?",
+                (json.dumps(settings, ensure_ascii=False), row["team_id"]),
+            )
 
     def _load_synced_teams(self, provider_name: str) -> dict[str, dict[str, Any]]:
         """Return existing teams owned by LDAP org sync for a provider."""
@@ -717,6 +837,29 @@ class LdapOrgSyncService:
 
         return synced
 
+    @staticmethod
+    def _placeholder_email(dn: str) -> str:
+        """Build a safe placeholder email from a DN without raising on odd RDNs."""
+        local = ""
+        try:
+            from ldap3.utils.dn import parse_dn
+
+            rdn = parse_dn(dn)
+            if rdn:
+                # parse_dn returns [(attr, value, type), ...]; use the first value
+                local = str(rdn[0][1])
+        except Exception:
+            local = ""
+        if not local:
+            # Last-resort fallback: take text after the first '=', if any.
+            head = dn.split(",")[0] if dn else ""
+            local = head.split("=", 1)[1] if "=" in head else ""
+        # Keep only conservative email-local-part characters.
+        slug = re.sub(r"[^A-Za-z0-9._%-]+", "", local).strip("._")
+        if not slug:
+            slug = uuid.uuid4().hex[:12]
+        return f"{slug}@{LDAP_PLACEHOLDER_EMAIL_DOMAIN}"
+
     def _resolve_local_user(
         self,
         user: LdapUser,
@@ -724,11 +867,67 @@ class LdapOrgSyncService:
         tenant_id: int,
         result: LdapOrgSyncResult,
     ) -> tuple[int | None, bool, bool, bool]:
-        """Resolve or provision a local user for an LDAP user."""
-        existing_user_id = self.sso_manager.get_user_by_sso_identity(
-            provider_name,
-            user.dn,
+        """Resolve or provision a local user, with safe DN -> stable-id rekey.
+
+        Identity resolution is a four-branch decision over the stable id
+        (``user.provider_user_id``) and the legacy DN (``user.dn``):
+
+        * both present, same user  -> already migrated; drop the legacy row
+        * both present, different  -> conflict; skip the entry entirely
+        * only stable id present   -> already migrated; continue
+        * only legacy DN present   -> atomic rekey; on failure skip
+        * neither present          -> create + link
+
+        A skipped entry is recorded in ``result.conflicts`` and its identities
+        are kept in the "seen" set by the caller, so reconcile never
+        deactivates a disputed account (Issue #3505 review I1).
+        """
+        stable_id = user.provider_user_id or user.dn
+        legacy_dn = user.dn
+
+        stable_row = self.sso_manager.get_identity_row(provider_name, stable_id)
+        legacy_row = (
+            self.sso_manager.get_identity_row(provider_name, legacy_dn)
+            if legacy_dn != stable_id
+            else stable_row
         )
+
+        def skip_conflict(reason: str) -> tuple[None, bool, bool, bool]:
+            msg = f"Skipped LDAP user {user.dn}: {reason}"
+            result.conflicts.append(msg)
+            logger.warning(msg)
+            return None, False, False, False
+
+        existing_user_id: int | None = None
+        rekey_provider_data = self._identity_provider_data(user, provider_name, tenant_id)
+
+        if stable_row and legacy_row:
+            stable_uid = int(stable_row["user_id"])
+            legacy_uid = int(legacy_row["user_id"])
+            if stable_uid != legacy_uid:
+                return skip_conflict(
+                    "stable id and legacy DN resolve to different local users"
+                )
+            existing_user_id = stable_uid
+            if legacy_dn != stable_id:
+                # Already migrated: remove the stale DN row so future reconcile
+                # never sees two identities for the same person.
+                self.sso_manager.delete_identity_row(provider_name, legacy_dn)
+        elif stable_row:
+            existing_user_id = int(stable_row["user_id"])
+        elif legacy_row:
+            existing_user_id = int(legacy_row["user_id"])
+            if legacy_dn != stable_id:
+                if not self.sso_manager.rekey_identity(
+                    provider_name,
+                    legacy_dn,
+                    stable_id,
+                    existing_user_id,
+                    rekey_provider_data,
+                ):
+                    return skip_conflict(
+                        "stable id is already owned by another identity (rekey refused)"
+                    )
 
         created = False
         linked = False
@@ -759,10 +958,7 @@ class LdapOrgSyncService:
 
         if existing_user is None:
             username = self._build_username(user)
-            email = (
-                user.email
-                or f"{user.dn.split(',')[0].split('=')[1]}@{LDAP_PLACEHOLDER_EMAIL_DOMAIN}"
-            )
+            email = user.email or self._placeholder_email(user.dn)
 
             existing_user_id = self.user_repo.create_user(
                 username=username,
@@ -791,14 +987,28 @@ class LdapOrgSyncService:
             if self.user_repo.update_user(user_id=existing_user_id, email=user.email):
                 updated = True
 
-        # Update active status
         if existing_user.get("is_active") != user.is_active:
             if self.user_repo.update_user(user_id=existing_user_id, is_active=user.is_active):
                 updated = True
 
-        # Link SSO identity
-        provider_data = {
+        # Link/or refresh the identity under its stable id.
+        self.sso_manager.link_identity(
+            user_id=existing_user_id,
+            provider_name=provider_name,
+            provider_user_id=stable_id,
+            provider_data=rekey_provider_data,
+        )
+        linked = True
+
+        return existing_user_id, created, linked and not created, updated
+
+    def _identity_provider_data(
+        self, user: LdapUser, provider_name: str, tenant_id: int
+    ) -> dict[str, Any]:
+        """Build the provider_data payload stored on an sso_identities row."""
+        return {
             "dn": user.dn,
+            "provider_user_id": user.provider_user_id,
             "username": user.username,
             "email": user.email,
             "display_name": user.display_name,
@@ -807,15 +1017,6 @@ class LdapOrgSyncService:
             "synced_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "tenant_id": tenant_id,
         }
-
-        self.sso_manager.link_identity(
-            user_id=existing_user_id,
-            provider_name=provider_name,
-            provider_user_id=user.dn,
-            provider_data=provider_data,
-        )
-
-        return existing_user_id, created, linked or not created, updated
 
     def _sync_memberships(
         self,
@@ -846,24 +1047,31 @@ class LdapOrgSyncService:
             result.memberships_removed += 1
 
         to_add = expected_memberships - current_memberships
-        for team_id, user_id in sorted(to_add):
-            local_user = self.user_repo.get_user_by_id(user_id)
-            username = str(local_user.get("username") or "") if local_user else ""
-
-            self.db.execute(
-                """
-                INSERT INTO team_members (team_id, user_id, username, role, joined_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (
-                    team_id,
-                    user_id,
-                    username,
-                    "member",
-                    datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
-                ),
+        if to_add:
+            # Batch-load usernames to avoid one SELECT per new member (N+1).
+            user_ids = sorted({user_id for _, user_id in to_add})
+            user_ph = ",".join("?" for _ in user_ids)
+            user_rows = self.db.fetch_all(
+                f"SELECT id, username FROM users WHERE id IN ({user_ph})",
+                tuple(user_ids),
             )
-            result.memberships_added += 1
+            usernames = {int(r["id"]): str(r.get("username") or "") for r in user_rows}
+
+            for team_id, user_id in sorted(to_add):
+                self.db.execute(
+                    """
+                    INSERT INTO team_members (team_id, user_id, username, role, joined_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        team_id,
+                        user_id,
+                        usernames.get(user_id, ""),
+                        "member",
+                        datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
+                    ),
+                )
+                result.memberships_added += 1
 
     def _reconcile_removed_users(
         self,

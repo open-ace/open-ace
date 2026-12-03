@@ -79,7 +79,14 @@ POST /api/sso/providers
 | `username_attr` | No | Attribute for username (default: `sAMAccountName`) |
 | `use_ssl` | No | Use SSL/TLS (default: true for `ldaps://`) |
 | `verify_cert` | No | Verify server certificate (default: true) |
+| `start_tls` | No | Upgrade `ldap://` with StartTLS (default: false). Cannot be combined with `ldaps://`/`use_ssl` |
+| `identity_attr` | No | Stable identity attribute (default: `dn`). AD deployments should set `objectGUID` so OU moves do not break identity |
+| `search_bind_mode` | No | Use the service account for user searches (default: true). When false, direct bind uses `<username_attr>=<username>,<base_dn>` |
+| `allow_email_linking` | No | Opt-in to linking a directory user to an existing local account by matching email (default: false). Leave off unless directory emails are trusted |
+| `allow_plaintext_bind` | No | Explicitly permit `ldap://` without TLS (default: false). Not recommended — credentials cross the network in cleartext |
 | `default_tenant_id` | Recommended | Target tenant for new users |
+
+Role mappings (`target_type: "role"`) only accept persistable roles: `platform_admin`, `tenant_admin`, `manager`, `user`, `readonly`. Mapping a group to an admin role is refused unless the user already holds an admin role. New users are subject to the tenant's `auto_provision_users` policy: if auto-provisioning is disabled, LDAP first login returns `403 auto_provision_disabled`.
 
 #### Test Connection
 
@@ -121,10 +128,13 @@ POST /api/admin/ldap/corporate-ad/sync
 
 ### Security Considerations
 
-- Always use LDAPS in production to protect credentials
+- Always use LDAPS (or `ldap://` with `start_tls: true`) in production to protect credentials. Cleartext `ldap://` binds require the explicit `allow_plaintext_bind: true` opt-in
 - Verify certificates to prevent MITM attacks
 - Use dedicated service account with minimal read permissions
 - Restrict network access to LDAP ports
+- Set `identity_attr` to `objectGUID` in AD so moving a user between OUs does not create a duplicate account or deactivate the old one
+- Keep `allow_email_linking` disabled unless directory-controlled email attributes are trusted; an email match binds the directory identity onto an existing local account
+- Directory sync fails closed: if a full paged snapshot cannot be read, no users are deactivated and the run is marked FAILED with a recorded error
 
 ---
 
@@ -203,7 +213,14 @@ POST /api/sso/providers
 | `username_attr` | 否 | 用户名属性（默认：`sAMAccountName`） |
 | `use_ssl` | 否 | 使用 SSL/TLS（`ldaps://` 默认为 true） |
 | `verify_cert` | 否 | 验证服务器证书（默认为 true） |
+| `start_tls` | 否 | 对 `ldap://` 连接启用 StartTLS 升级（默认 false），不能与 `ldaps://`/`use_ssl` 同时使用 |
+| `identity_attr` | 否 | 稳定标识属性（默认：`dn`）。AD 环境建议设为 `objectGUID`，避免 OU 移动后身份断裂 |
+| `search_bind_mode` | 否 | 是否用服务账户搜索用户（默认 true）；为 false 时直接用 `<username_attr>=<username>,<base_dn>` 绑定 |
+| `allow_email_linking` | 否 | 是否允许按 email 将目录用户关联到已有本地账户（默认 false）。仅在目录 email 可信时开启 |
+| `allow_plaintext_bind` | 否 | 显式允许无 TLS 的 `ldap://` 明文绑定（默认 false），凭据会以明文传输，不推荐 |
 | `default_tenant_id` | 推荐 | 新用户的目标租户 |
+
+角色映射（`target_type: "role"`）只接受可持久化角色：`platform_admin`、`tenant_admin`、`manager`、`user`、`readonly`；将组映射到管理员角色时，仅当用户已具备管理员角色才会生效。新建用户受租户 `auto_provision_users` 策略约束：若租户关闭自动开通，LDAP 首次登录返回 `403 auto_provision_disabled`。
 
 #### 测试连接
 
@@ -245,7 +262,10 @@ POST /api/admin/ldap/corporate-ad/sync
 
 ### 安全考虑
 
-- 生产环境始终使用 LDAPS 以保护凭据
+- 生产环境始终使用 LDAPS（或 `ldap://` 配合 `start_tls: true`）以保护凭据；明文 `ldap://` 绑定需要显式设置 `allow_plaintext_bind: true`
 - 验证证书以防止中间人攻击
 - 使用具有最小读取权限的专用服务账户
 - 限制 LDAP 端口的网络访问
+- AD 环境建议将 `identity_attr` 设为 `objectGUID`，避免用户在 OU 间移动后产生重复账户或误停用旧账户
+- 除非目录 email 属性可信，否则保持 `allow_email_linking` 关闭；email 匹配会将目录身份绑定到已有本地账户
+- 目录同步采用 fail-closed 策略：当无法读取完整分页快照时，不会停用任何用户，同步标记为 FAILED 并记录可审计的错误
