@@ -99,11 +99,11 @@ id() {
     return 1
 }
 
-# Four-path behavioural check: stub every operation that would touch the
-# host/network/database, then ACTUALLY CALL each install path and assert the
-# provisioning helper was invoked. This catches a gate that silently no-ops
-# (the blocker the evaluation report required us to cover).
-# Static structure must still be there for each path...
+# Four-path coverage: verify each install path wires in the provisioning
+# helper (local) or the explicit-args helper passed to the remote heredoc.
+# The helper behaviour itself (no -r, idempotence, opt-out, override) is
+# exercised directly below with stubbed useradd/id. Full install paths are
+# not executed here because they require root, a database and systemd.
 for fn in do_fresh_install do_upgrade; do
     declare -f "$fn" | grep -q 'provision_os_user_admin "$config_dir"' || fail "$fn does not provision"
 done
