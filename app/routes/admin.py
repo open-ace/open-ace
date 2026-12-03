@@ -5,6 +5,7 @@ API routes for admin operations.
 """
 
 import logging
+import os
 import secrets
 import string
 from typing import Any, cast
@@ -39,6 +40,55 @@ audit_logger = AuditLogger()
 def hash_password(password: str) -> str:
     """Hash a password using bcrypt."""
     return cast("str", bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode())
+
+
+def _reserved_system_account_error(system_account: str) -> str | None:
+    """Issue #3516: reject reserved host accounts in package + os_user mode.
+
+    Validation only — this never creates accounts (Issue #3130). The gate is
+    limited to os_user under the package install method, and can be disabled
+    by ``OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1`` for legacy automation.
+    Returns an error message, or ``None`` when the mapping is acceptable.
+    """
+    if os.environ.get("OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT", "").strip() == "1":
+        return None
+    try:
+        import platform
+
+        from app.services.workspace_isolation_config import install_method
+
+        if str(install_method()).strip().lower() != "package":
+            return None
+        from app.repositories.database import CONFIG_DIR
+        from app.services.workspace_isolation_config import validate_config_file
+
+        isolation = validate_config_file(
+            os.path.join(CONFIG_DIR, "config.json"), platform.system().lower()
+        )
+        if isolation is None or isolation.level != "os_user":
+            return None
+    except Exception:
+        # Never turn a validation-only check into an availability outage.
+        return None
+
+    try:
+        import pwd
+
+        pw = pwd.getpwnam(system_account)
+    except (ImportError, KeyError):
+        return (
+            f"System account '{system_account}' does not exist on this host. "
+            "Create a regular account (UID >= 1000) before mapping, or set "
+            "OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation."
+        )
+    if pw.pw_uid == 0 or pw.pw_uid < 1000:
+        return (
+            f"System account '{system_account}' has reserved UID {pw.pw_uid}; "
+            "os_user workspaces require a regular account (UID >= 1000). "
+            "Create one and update the mapping, or set "
+            "OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1 for legacy automation."
+        )
+    return None
 
 
 def get_client_info():
@@ -369,6 +419,10 @@ def api_create_user():
     system_account = data.get("system_account")
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
+    if system_account:
+        reserved_error = _reserved_system_account_error(system_account)
+        if reserved_error:
+            return jsonify({"error": reserved_error, "error_code": "reserved_system_account"}), 400
     user_id = user_repo.create_user(
         username,
         email,
@@ -469,6 +523,10 @@ def api_update_user(user_id):
     system_account = data.get("system_account")
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
+    if system_account:
+        reserved_error = _reserved_system_account_error(system_account)
+        if reserved_error:
+            return jsonify({"error": reserved_error, "error_code": "reserved_system_account"}), 400
     # Issue #3396 review: a minimal tenant move ({"tenant_id": N} with NO
     # system_account field) must still run the enroll/drop bookkeeping below
     # — otherwise the move silently skips BOTH the new-tenant enrollment and
@@ -960,6 +1018,10 @@ def api_restore_user(user_id):
     system_account = data.get("system_account")
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
+    if system_account:
+        reserved_error = _reserved_system_account_error(system_account)
+        if reserved_error:
+            return jsonify({"error": reserved_error, "error_code": "reserved_system_account"}), 400
 
     # Check tenant quota before restoring
     from app.services.tenant_service import TenantService
