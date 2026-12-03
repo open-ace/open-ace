@@ -377,13 +377,8 @@ export function useUpdateExternalIssuerModels() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      issuerPk,
-      allowedModels,
-    }: {
-      issuerPk: number;
-      allowedModels: string[];
-    }) => remoteApi.updateExternalIssuerModels(issuerPk, allowedModels),
+    mutationFn: ({ issuerPk, allowedModels }: { issuerPk: number; allowedModels: string[] }) =>
+      remoteApi.updateExternalIssuerModels(issuerPk, allowedModels),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
     },

@@ -1152,6 +1152,37 @@ def get_action_categories() -> dict[str, dict[str, Any]]:
                     "label": "External Token Issued",
                     "i18n_key": "actionExternalTokenIssued",
                 },
+                # Issue #3500: External issuer policy management
+                {
+                    "value": "external_issuer_create",
+                    "label": "External Issuer Create",
+                    "i18n_key": "actionExternalIssuerCreate",
+                },
+                {
+                    "value": "external_issuer_update",
+                    "label": "External Issuer Update",
+                    "i18n_key": "actionExternalIssuerUpdate",
+                },
+                {
+                    "value": "external_issuer_delete",
+                    "label": "External Issuer Delete",
+                    "i18n_key": "actionExternalIssuerDelete",
+                },
+                {
+                    "value": "external_issuer_models_update",
+                    "label": "External Issuer Models Update",
+                    "i18n_key": "actionExternalIssuerModelsUpdate",
+                },
+                {
+                    "value": "external_identity_mapping_create",
+                    "label": "External Identity Mapping Create",
+                    "i18n_key": "actionExternalIdentityMappingCreate",
+                },
+                {
+                    "value": "external_identity_mapping_delete",
+                    "label": "External Identity Mapping Delete",
+                    "i18n_key": "actionExternalIdentityMappingDelete",
+                },
             ],
         },
         "url_token_security": {

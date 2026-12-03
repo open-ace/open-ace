@@ -306,6 +306,8 @@ def update_issuer(issuer_pk: int):
         max_ttl_seconds=max_ttl_seconds,
         enabled=enabled,
     )
+    if updated is None:
+        return jsonify({"error": "Issuer not found"}), 404
 
     # Audit log
     AuditLogger().log_action(
@@ -408,6 +410,8 @@ def update_allowed_models(issuer_pk: int):
         return jsonify({"error": err}), 400
 
     updated = repo.update_allowed_models(issuer_pk, allowed_models)
+    if updated is None:
+        return jsonify({"error": "Issuer not found"}), 404
 
     # Audit log
     AuditLogger().log_action(
@@ -486,25 +490,29 @@ def create_mapping():
     """
     data = request.get_json() or {}
 
-    issuer_id = data.get("issuer_id")
-    external_org = data.get("external_org")
-    external_user = data.get("external_user")
-    external_login = data.get("external_login")
-    tenant_id = data.get("tenant_id")
-    user_id = data.get("user_id")
-
     # Validation
-    required = [
-        "issuer_id",
-        "external_org",
-        "external_user",
-        "external_login",
-        "tenant_id",
-        "user_id",
-    ]
-    missing = [f for f in required if not data.get(f)]
+    string_fields = ["issuer_id", "external_org", "external_user", "external_login"]
+    int_fields = ["tenant_id", "user_id"]
+    required = string_fields + int_fields
+    missing = [f for f in required if data.get(f) is None or data.get(f) == ""]
     if missing:
         return jsonify({"error": f"Missing required fields: {', '.join(missing)}"}), 400
+    if not all(isinstance(data[f], str) for f in string_fields):
+        return (
+            jsonify(
+                {"error": "issuer_id/external_org/external_user/external_login must be strings"}
+            ),
+            400,
+        )
+    if not all(isinstance(data[f], int) and not isinstance(data[f], bool) for f in int_fields):
+        return jsonify({"error": "tenant_id/user_id must be integers"}), 400
+
+    issuer_id = str(data["issuer_id"])
+    external_org = str(data["external_org"])
+    external_user = str(data["external_user"])
+    external_login = str(data["external_login"])
+    tenant_id = int(data["tenant_id"])
+    user_id = int(data["user_id"])
 
     # Check issuer exists
     issuer_repo = ExternalIssuerRepository()

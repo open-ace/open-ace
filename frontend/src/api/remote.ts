@@ -333,59 +333,6 @@ export interface RunApprovalsResponse {
   total: number;
 }
 
-// ==================== External Issuer Types (Issue #3500) ====================
-
-export interface ExternalIssuer {
-  id: number;
-  issuer_id: string;
-  audience: string;
-  allowed_providers: string[];
-  allowed_models: string[];
-  max_ttl_seconds: number;
-  enabled: boolean;
-  created_at: string | null;
-  updated_at: string | null;
-  mappings?: ExternalIdentityMapping[];
-}
-
-export interface ExternalIdentityMapping {
-  id: number;
-  issuer_id: string;
-  external_org: string;
-  external_user: string;
-  external_login: string;
-  tenant_id: number;
-  user_id: number;
-}
-
-export interface CreateExternalIssuerRequest {
-  issuer_id: string;
-  audience: string;
-  secret: string;
-  allowed_providers?: string[];
-  allowed_models?: string[];
-  max_ttl_seconds?: number;
-  enabled?: boolean;
-}
-
-export interface UpdateExternalIssuerRequest {
-  audience?: string;
-  secret?: string;
-  allowed_providers?: string[];
-  allowed_models?: string[];
-  max_ttl_seconds?: number;
-  enabled?: boolean;
-}
-
-export interface CreateExternalIdentityMappingRequest {
-  issuer_id: string;
-  external_org: string;
-  external_user: string;
-  external_login: string;
-  tenant_id: number;
-  user_id: number;
-}
-
 // ==================== API Methods ====================
 
 export const remoteApi = {
@@ -653,8 +600,13 @@ export const remoteApi = {
   updateExternalIssuerModels(
     issuerPk: number,
     allowedModels: string[]
-  ): Promise<{ success: boolean; issuer: { id: number; issuer_id: string; allowed_models: string[] } }> {
-    return apiClient.put(`/api/admin/external-issuers/${issuerPk}/models`, { allowed_models: allowedModels });
+  ): Promise<{
+    success: boolean;
+    issuer: { id: number; issuer_id: string; allowed_models: string[] };
+  }> {
+    return apiClient.put(`/api/admin/external-issuers/${issuerPk}/models`, {
+      allowed_models: allowedModels,
+    });
   },
 
   listExternalIdentityMappings(

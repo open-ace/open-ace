@@ -10,7 +10,7 @@
  * - Identity mappings management
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import {
   useExternalIssuers,
   useCreateExternalIssuer,
@@ -20,7 +20,6 @@ import {
   useExternalIdentityMappings,
   useCreateExternalIdentityMapping,
   useDeleteExternalIdentityMapping,
-  usePageRefresh,
   useLanguage,
 } from '@/hooks';
 import { t } from '@/i18n';
@@ -36,7 +35,6 @@ import {
   PageRefreshControl,
   Switch,
 } from '@/components/common';
-import type { BadgeVariant } from '@/components/common';
 import type {
   ExternalIssuer,
   ExternalIdentityMapping,
@@ -44,14 +42,6 @@ import type {
   UpdateExternalIssuerRequest,
   CreateExternalIdentityMappingRequest,
 } from '@/api';
-
-/**
- * Badge variant for issuer status
- */
-const statusBadgeVariant: Record<string, BadgeVariant> = {
-  enabled: 'success',
-  disabled: 'secondary',
-};
 
 /**
  * External Issuer Form Props
@@ -67,8 +57,16 @@ interface IssuerFormProps {
 /**
  * External Issuer Form Component
  */
-const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isEdit, language }) => {
-  const [formData, setFormData] = useState<CreateExternalIssuerRequest | UpdateExternalIssuerRequest>(
+const IssuerForm: React.FC<IssuerFormProps> = ({
+  issuer,
+  onSubmit,
+  onCancel,
+  isEdit,
+  language,
+}) => {
+  const [formData, setFormData] = useState<
+    CreateExternalIssuerRequest | UpdateExternalIssuerRequest
+  >(
     issuer
       ? {
           audience: issuer.audience,
@@ -88,12 +86,8 @@ const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isE
         }
   );
 
-  const [providersText, setProvidersText] = useState(
-    issuer?.allowed_providers?.join(', ') || ''
-  );
-  const [modelsText, setModelsText] = useState(
-    issuer?.allowed_models?.join(', ') || ''
-  );
+  const [providersText, setProvidersText] = useState(issuer?.allowed_providers?.join(', ') ?? '');
+  const [modelsText, setModelsText] = useState(issuer?.allowed_models?.join(', ') ?? '');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,7 +114,7 @@ const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isE
               {t('issuerId', language)} <span className="text-danger">*</span>
             </label>
             <TextInput
-              value={(formData as CreateExternalIssuerRequest).issuer_id || ''}
+              value={(formData as CreateExternalIssuerRequest).issuer_id ?? ''}
               onChange={(value) =>
                 setFormData({ ...formData, issuer_id: value } as CreateExternalIssuerRequest)
               }
@@ -135,7 +129,7 @@ const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isE
             {t('audience', language)} <span className="text-danger">*</span>
           </label>
           <TextInput
-            value={formData.audience || ''}
+            value={formData.audience ?? ''}
             onChange={(value) => setFormData({ ...formData, audience: value })}
             placeholder={t('audiencePlaceholder', language)}
             required
@@ -149,16 +143,14 @@ const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isE
             </label>
             <TextInput
               type="password"
-              value={(formData as CreateExternalIssuerRequest).secret || ''}
+              value={(formData as CreateExternalIssuerRequest).secret ?? ''}
               onChange={(value) =>
                 setFormData({ ...formData, secret: value } as CreateExternalIssuerRequest)
               }
               placeholder={t('secretPlaceholder', language)}
               required
             />
-            <small className="form-text text-muted">
-              {t('secretHelp', language)}
-            </small>
+            <small className="form-text text-muted">{t('secretHelp', language)}</small>
           </div>
         )}
 
@@ -169,9 +161,7 @@ const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isE
             onChange={setProvidersText}
             placeholder={t('allowedProvidersPlaceholder', language)}
           />
-          <small className="form-text text-muted">
-            {t('commaSeparated', language)}
-          </small>
+          <small className="form-text text-muted">{t('commaSeparated', language)}</small>
         </div>
 
         <div className="mb-3">
@@ -181,29 +171,25 @@ const IssuerForm: React.FC<IssuerFormProps> = ({ issuer, onSubmit, onCancel, isE
             onChange={setModelsText}
             placeholder={t('allowedModelsPlaceholder', language)}
           />
-          <small className="form-text text-muted">
-            {t('commaSeparated', language)}
-          </small>
+          <small className="form-text text-muted">{t('commaSeparated', language)}</small>
         </div>
 
         <div className="mb-3">
           <label className="form-label">{t('maxTtlSeconds', language)}</label>
           <TextInput
             type="number"
-            value={String(formData.max_ttl_seconds || 900)}
+            value={String(formData.max_ttl_seconds ?? 900)}
             onChange={(value) =>
               setFormData({ ...formData, max_ttl_seconds: parseInt(value, 10) || 900 })
             }
           />
-          <small className="form-text text-muted">
-            {t('maxTtlHelp', language)}
-          </small>
+          <small className="form-text text-muted">{t('maxTtlHelp', language)}</small>
         </div>
 
         <div className="mb-3">
           <div className="form-check form-switch">
             <Switch
-              checked={formData.enabled || false}
+              checked={formData.enabled ?? false}
               onChange={(checked) => setFormData({ ...formData, enabled: checked })}
               label={t('enabled', language)}
             />
@@ -237,7 +223,7 @@ interface ModelsEditorProps {
  * Models Editor Component - Inline editing of allowed_models
  */
 const ModelsEditor: React.FC<ModelsEditorProps> = ({ issuer, onUpdate, onClose, language }) => {
-  const [models, setModels] = useState<string[]>(issuer.allowed_models || []);
+  const [models, setModels] = useState<string[]>(issuer.allowed_models ?? []);
   const [newModel, setNewModel] = useState('');
 
   const handleAddModel = () => {
@@ -266,7 +252,7 @@ const ModelsEditor: React.FC<ModelsEditorProps> = ({ issuer, onUpdate, onClose, 
               value={newModel}
               onChange={setNewModel}
               placeholder={t('modelNamePlaceholder', language)}
-              onKeyPress={(e) => {
+              onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   handleAddModel();
@@ -282,10 +268,7 @@ const ModelsEditor: React.FC<ModelsEditorProps> = ({ issuer, onUpdate, onClose, 
         <div className="mb-3">
           <label className="form-label">{t('currentModels', language)}</label>
           {models.length === 0 ? (
-            <EmptyState
-              icon="bi-inbox"
-              message={t('noModels', language)}
-            />
+            <EmptyState icon="bi-inbox" title={t('noModels', language)} />
           ) : (
             <div className="d-flex flex-wrap gap-2">
               {models.map((model) => (
@@ -424,8 +407,8 @@ export const ExternalIssuerManagement: React.FC = () => {
   const createMapping = useCreateExternalIdentityMapping();
   const deleteMapping = useDeleteExternalIdentityMapping();
 
-  const issuers = issuersData?.issuers || [];
-  const mappings = mappingsData?.mappings || [];
+  const issuers = issuersData?.issuers ?? [];
+  const mappings = mappingsData?.mappings ?? [];
 
   // Handlers
   const handleCreateIssuer = () => {
@@ -446,7 +429,9 @@ export const ExternalIssuerManagement: React.FC = () => {
     }
   };
 
-  const handleIssuerSubmit = async (data: CreateExternalIssuerRequest | UpdateExternalIssuerRequest) => {
+  const handleIssuerSubmit = async (
+    data: CreateExternalIssuerRequest | UpdateExternalIssuerRequest
+  ) => {
     if (isEdit && selectedIssuer) {
       await updateIssuer.mutateAsync({ issuerPk: selectedIssuer.id, data });
     } else {
@@ -466,19 +451,20 @@ export const ExternalIssuerManagement: React.FC = () => {
     }
   };
 
-  const handleAddMapping = () => {
+  const handleAddMapping = (issuer: ExternalIssuer) => {
+    setSelectedIssuer(issuer);
     setShowMappingModal(true);
+  };
+
+  const handleDeleteMapping = async (mapping: ExternalIdentityMapping) => {
+    if (window.confirm(t('confirmDeleteMapping', language))) {
+      await deleteMapping.mutateAsync(mapping.id);
+    }
   };
 
   const handleMappingSubmit = async (data: CreateExternalIdentityMappingRequest) => {
     await createMapping.mutateAsync(data);
     setShowMappingModal(false);
-  };
-
-  const handleDeleteMapping = async (mappingId: number) => {
-    if (window.confirm(t('confirmDeleteMapping', language))) {
-      await deleteMapping.mutateAsync(mappingId);
-    }
   };
 
   if (isLoading) {
@@ -506,7 +492,7 @@ export const ExternalIssuerManagement: React.FC = () => {
         <EmptyState
           icon="bi-key"
           title={t('noIssuers', language)}
-          message={t('noIssuersMessage', language)}
+          description={t('noIssuersMessage', language)}
           action={
             <Button variant="primary" onClick={handleCreateIssuer}>
               {t('addIssuer', language)}
@@ -537,10 +523,10 @@ export const ExternalIssuerManagement: React.FC = () => {
                     <code>{issuer.audience}</code>
                   </td>
                   <td>
-                    <Badge variant="info">{issuer.allowed_providers?.length || 0}</Badge>
+                    <Badge variant="info">{issuer.allowed_providers?.length ?? 0}</Badge>
                   </td>
                   <td>
-                    <Badge variant="primary">{issuer.allowed_models?.length || 0}</Badge>
+                    <Badge variant="primary">{issuer.allowed_models?.length ?? 0}</Badge>
                   </td>
                   <td>{issuer.max_ttl_seconds}s</td>
                   <td>
@@ -556,6 +542,13 @@ export const ExternalIssuerManagement: React.FC = () => {
                         title={t('editModels', language)}
                       >
                         <i className="bi bi-list-ul" />
+                      </Button>
+                      <Button
+                        variant="outline-info"
+                        onClick={() => handleAddMapping(issuer)}
+                        title={t('addMapping', language)}
+                      >
+                        <i className="bi bi-person-plus" />
                       </Button>
                       <Button
                         variant="outline-secondary"
@@ -580,6 +573,59 @@ export const ExternalIssuerManagement: React.FC = () => {
         </div>
       )}
 
+      {/* Identity Mappings */}
+      {selectedIssuer && (
+        <div className="mt-4">
+          <h4 className="d-flex justify-content-between align-items-center">
+            <span>
+              {t('mappings', language)} · <code>{selectedIssuer.issuer_id}</code>
+            </span>
+            <Button variant="outline-primary" onClick={() => handleAddMapping(selectedIssuer)}>
+              <i className="bi bi-plus-lg me-1" />
+              {t('addMapping', language)}
+            </Button>
+          </h4>
+          {mappings.length === 0 ? (
+            <EmptyState icon="bi-inbox" title={t('noModels', language)} />
+          ) : (
+            <div className="table-responsive">
+              <table className="table table-sm table-hover">
+                <thead>
+                  <tr>
+                    <th>{t('externalOrg', language)}</th>
+                    <th>{t('externalUser', language)}</th>
+                    <th>{t('externalLogin', language)}</th>
+                    <th>{t('tenantId', language)}</th>
+                    <th>{t('userId', language)}</th>
+                    <th>{t('actions', language)}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mappings.map((mapping) => (
+                    <tr key={mapping.id}>
+                      <td>{mapping.external_org}</td>
+                      <td>{mapping.external_user}</td>
+                      <td>{mapping.external_login}</td>
+                      <td>{mapping.tenant_id}</td>
+                      <td>{mapping.user_id}</td>
+                      <td>
+                        <Button
+                          variant="outline-danger"
+                          onClick={() => handleDeleteMapping(mapping)}
+                          title={t('delete', language)}
+                        >
+                          <i className="bi bi-trash" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Issuer Modal */}
       {showIssuerModal && (
         <Modal
@@ -588,7 +634,7 @@ export const ExternalIssuerManagement: React.FC = () => {
           title={isEdit ? t('editIssuer', language) : t('addIssuer', language)}
         >
           <IssuerForm
-            issuer={selectedIssuer || undefined}
+            issuer={selectedIssuer ?? undefined}
             onSubmit={handleIssuerSubmit}
             onCancel={() => setShowIssuerModal(false)}
             isEdit={isEdit}

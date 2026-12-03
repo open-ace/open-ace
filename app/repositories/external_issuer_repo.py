@@ -5,60 +5,44 @@ Issue #3500: Provide external issuer policy management UI/API.
 
 import json
 from datetime import datetime
-from typing import Any
+from typing import cast
 
 from app.models.external_issuer import ExternalIdentityMapping, ExternalIssuer
-from app.repositories.database import Database
+from app.repositories.database import Database, adapt_boolean_value, get_param_placeholder
 
 
 class ExternalIssuerRepository:
     """Repository for external issuer CRUD operations."""
 
     def __init__(self, db: Database | None = None):
-        self._db = db
-
-    def _get_db(self) -> Database:
-        if self._db is None:
-            from app.repositories import database
-
-            self._db = database
-        return self._db
+        self.db = db or Database()
 
     def list_all(self, enabled_only: bool = False) -> list[ExternalIssuer]:
         """List all issuers."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        sql = "SELECT * FROM external_issuers"
         if enabled_only:
-            sql += f" WHERE enabled = {placeholder}"
-        sql += " ORDER BY issuer_id"
+            rows = self.db.fetch_all(
+                "SELECT * FROM external_issuers WHERE enabled = ? ORDER BY issuer_id",
+                (adapt_boolean_value(True),),
+            )
+        else:
+            rows = self.db.fetch_all("SELECT * FROM external_issuers ORDER BY issuer_id")
+        return [ExternalIssuer.from_dict(row) for row in rows]
 
-        params: list[Any] = []
-        if enabled_only:
-            params.append(db.adapt_boolean_value(True))
-
-        results = db.query(sql, params) if params else db.query(sql)
-        return [ExternalIssuer.from_dict(r) for r in results]
-
-    def get_by_id(self, issuer_id: int) -> ExternalIssuer | None:
+    def get_by_id(self, issuer_pk: int) -> ExternalIssuer | None:
         """Get issuer by primary key."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        results = db.query(
-            f"SELECT * FROM external_issuers WHERE id = {placeholder}",
-            (issuer_id,),
+        row = self.db.fetch_one(
+            f"SELECT * FROM external_issuers WHERE id = {get_param_placeholder()}",
+            (issuer_pk,),
         )
-        return ExternalIssuer.from_dict(results[0]) if results else None
+        return ExternalIssuer.from_dict(row) if row else None
 
     def get_by_issuer_id(self, issuer_id: str) -> ExternalIssuer | None:
         """Get issuer by issuer_id field."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        results = db.query(
-            f"SELECT * FROM external_issuers WHERE issuer_id = {placeholder}",
+        row = self.db.fetch_one(
+            f"SELECT * FROM external_issuers WHERE issuer_id = {get_param_placeholder()}",
             (issuer_id,),
         )
-        return ExternalIssuer.from_dict(results[0]) if results else None
+        return ExternalIssuer.from_dict(row) if row else None
 
     def create(
         self,
@@ -71,8 +55,7 @@ class ExternalIssuerRepository:
         enabled: bool = True,
     ) -> ExternalIssuer:
         """Create a new issuer."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
+        placeholder = get_param_placeholder()
         now = datetime.utcnow()
 
         sql = f"""
@@ -87,13 +70,16 @@ class ExternalIssuerRepository:
             json.dumps(allowed_providers) if allowed_providers else None,
             json.dumps(allowed_models) if allowed_models else None,
             max_ttl_seconds,
-            db.adapt_boolean_value(enabled),
+            adapt_boolean_value(enabled),
             now,
             now,
         )
 
-        db.execute(sql, params)
-        return self.get_by_issuer_id(issuer_id)  # type: ignore
+        self.db.execute(sql, params)
+        created = self.get_by_issuer_id(issuer_id)
+        if created is None:
+            raise RuntimeError(f"Failed to create external issuer '{issuer_id}'")
+        return created
 
     def update(
         self,
@@ -106,11 +92,10 @@ class ExternalIssuerRepository:
         enabled: bool | None = None,
     ) -> ExternalIssuer | None:
         """Update an existing issuer."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
+        placeholder = get_param_placeholder()
 
         updates: list[str] = []
-        params: list[Any] = []
+        params: list[object] = []
 
         if audience is not None:
             updates.append(f"audience = {placeholder}")
@@ -129,29 +114,27 @@ class ExternalIssuerRepository:
             params.append(max_ttl_seconds)
         if enabled is not None:
             updates.append(f"enabled = {placeholder}")
-            params.append(db.adapt_boolean_value(enabled))
+            params.append(adapt_boolean_value(enabled))
 
         if not updates:
             return self.get_by_id(id)
 
         updates.append(f"updated_at = {placeholder}")
         params.append(datetime.utcnow())
-
         params.append(id)
+
         sql = f"UPDATE external_issuers SET {', '.join(updates)} WHERE id = {placeholder}"
-        db.execute(sql, params)
+        self.db.execute(sql, tuple(params))
 
         return self.get_by_id(id)
 
     def delete(self, id: int) -> bool:
         """Delete an issuer."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        result = db.execute(
-            f"DELETE FROM external_issuers WHERE id = {placeholder}",
+        cursor = self.db.execute(
+            f"DELETE FROM external_issuers WHERE id = {get_param_placeholder()}",
             (id,),
         )
-        return result > 0
+        return bool(cursor.rowcount > 0)
 
     def update_allowed_models(self, id: int, allowed_models: list[str]) -> ExternalIssuer | None:
         """Update allowed_models for an issuer."""
@@ -162,32 +145,23 @@ class ExternalIdentityMappingRepository:
     """Repository for external identity mapping CRUD operations."""
 
     def __init__(self, db: Database | None = None):
-        self._db = db
-
-    def _get_db(self) -> Database:
-        if self._db is None:
-            from app.repositories import database
-
-            self._db = database
-        return self._db
+        self.db = db or Database()
 
     def list_by_issuer(self, issuer_id: str) -> list[ExternalIdentityMapping]:
         """List all mappings for an issuer."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        results = db.query(
-            f"SELECT * FROM external_identity_mappings WHERE issuer_id = {placeholder} ORDER BY external_org, external_user",
+        rows = self.db.fetch_all(
+            f"SELECT * FROM external_identity_mappings WHERE issuer_id = {get_param_placeholder()} "
+            "ORDER BY external_org, external_user",
             (issuer_id,),
         )
-        return [ExternalIdentityMapping.from_dict(r) for r in results]
+        return [ExternalIdentityMapping.from_dict(row) for row in rows]
 
     def list_all(self) -> list[ExternalIdentityMapping]:
         """List all mappings."""
-        db = self._get_db()
-        results = db.query(
+        rows = self.db.fetch_all(
             "SELECT * FROM external_identity_mappings ORDER BY issuer_id, external_org, external_user"
         )
-        return [ExternalIdentityMapping.from_dict(r) for r in results]
+        return [ExternalIdentityMapping.from_dict(row) for row in rows]
 
     def get_by_identity(
         self,
@@ -197,9 +171,8 @@ class ExternalIdentityMappingRepository:
         external_login: str,
     ) -> ExternalIdentityMapping | None:
         """Get mapping by external identity."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        results = db.query(
+        placeholder = get_param_placeholder()
+        rows = self.db.fetch_all(
             f"""
             SELECT * FROM external_identity_mappings
             WHERE issuer_id = {placeholder}
@@ -209,7 +182,7 @@ class ExternalIdentityMappingRepository:
             """,
             (issuer_id, external_org, external_user, external_login),
         )
-        return ExternalIdentityMapping.from_dict(results[0]) if results else None
+        return ExternalIdentityMapping.from_dict(rows[0]) if rows else None
 
     def create(
         self,
@@ -221,8 +194,7 @@ class ExternalIdentityMappingRepository:
         user_id: int,
     ) -> ExternalIdentityMapping:
         """Create a new mapping."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
+        placeholder = get_param_placeholder()
         now = datetime.utcnow()
 
         sql = f"""
@@ -241,8 +213,13 @@ class ExternalIdentityMappingRepository:
             now,
         )
 
-        db.execute(sql, params)
-        return self.get_by_identity(issuer_id, external_org, external_user, external_login)  # type: ignore
+        self.db.execute(sql, params)
+        created = self.get_by_identity(issuer_id, external_org, external_user, external_login)
+        if created is None:
+            raise RuntimeError(
+                f"Failed to create external identity mapping for '{issuer_id}/{external_user}'"
+            )
+        return created
 
     def update(
         self,
@@ -251,11 +228,10 @@ class ExternalIdentityMappingRepository:
         user_id: int | None = None,
     ) -> ExternalIdentityMapping | None:
         """Update an existing mapping."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
+        placeholder = get_param_placeholder()
 
         updates: list[str] = []
-        params: list[Any] = []
+        params: list[object] = []
 
         if tenant_id is not None:
             updates.append(f"tenant_id = {placeholder}")
@@ -272,29 +248,25 @@ class ExternalIdentityMappingRepository:
         params.append(id)
 
         sql = f"UPDATE external_identity_mappings SET {', '.join(updates)} WHERE id = {placeholder}"
-        db.execute(sql, params)
+        self.db.execute(sql, tuple(params))
 
-        # Fetch and return
-        results = db.query(
+        row = self.db.fetch_one(
             f"SELECT * FROM external_identity_mappings WHERE id = {placeholder}", (id,)
         )
-        return ExternalIdentityMapping.from_dict(results[0]) if results else None
+        return ExternalIdentityMapping.from_dict(row) if row else None
 
     def delete(self, id: int) -> bool:
         """Delete a mapping."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        result = db.execute(
-            f"DELETE FROM external_identity_mappings WHERE id = {placeholder}",
+        cursor = self.db.execute(
+            f"DELETE FROM external_identity_mappings WHERE id = {get_param_placeholder()}",
             (id,),
         )
-        return result > 0
+        return bool(cursor.rowcount > 0)
 
     def delete_by_issuer(self, issuer_id: str) -> int:
         """Delete all mappings for an issuer."""
-        db = self._get_db()
-        placeholder = db.get_param_placeholder()
-        return db.execute(
-            f"DELETE FROM external_identity_mappings WHERE issuer_id = {placeholder}",
+        cursor = self.db.execute(
+            f"DELETE FROM external_identity_mappings WHERE issuer_id = {get_param_placeholder()}",
             (issuer_id,),
         )
+        return cast("int", cursor.rowcount)
