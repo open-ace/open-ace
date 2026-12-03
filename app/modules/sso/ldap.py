@@ -45,6 +45,42 @@ DEFAULT_USER_OBJECT_CLASSES = ["person", "user", "inetOrgPerson"]
 DEFAULT_USER_FILTER = "(&(objectClass={object_class})({username_attr}={username}))"
 
 
+def _escape_ldap_dn_value(value: str) -> str:
+    r"""Escape special characters in LDAP DN values per RFC 4514.
+
+    Characters that need escaping: , = + < > # ; \ " and leading/trailing spaces.
+    """
+    if not value:
+        return value
+
+    # Escape backslash first (must be done before other escapes)
+    result = value.replace("\\", "\\\\")
+    # Escape other special characters
+    for char in [",", "=", "+", "<", ">", "#", ";", '"']:
+        result = result.replace(char, f"\\{ord(char):02x}")
+    # Escape leading/trailing spaces
+    if result.startswith(" "):
+        result = f"\\20{result[1:]}"
+    if result.endswith(" "):
+        result = f"{result[:-1]}\\20"
+    return result
+
+
+def _escape_ldap_filter_value(value: str) -> str:
+    r"""Escape special characters in LDAP filter values per RFC 4515.
+
+    Characters that need escaping: * ( ) \ and NUL.
+    """
+    if not value:
+        return value
+    result = value.replace("\\", "\\5c")
+    result = result.replace("*", "\\2a")
+    result = result.replace("(", "\\28")
+    result = result.replace(")", "\\29")
+    result = result.replace("\x00", "\\00")
+    return result
+
+
 @dataclass
 class LdapGroupMapping:
     """Mapping from LDAP group DN to Open ACE role or team."""
@@ -281,6 +317,7 @@ class LDAPProvider(SSOProvider):
                 )
 
         # Step 2: Authenticate (bind as the user)
+        connection = None
         try:
             bind_dn = user_dn if user_dn else self._build_user_dn(username)
             connection = ldap3.Connection(
@@ -309,8 +346,6 @@ class LDAPProvider(SSOProvider):
                 )
                 if connection.entries:
                     user_attrs = connection.entries[0]
-
-            connection.unbind()
 
             # Build SSOUser from attributes
             user = self._build_sso_user(username, user_attrs, bind_dn)
@@ -348,6 +383,12 @@ class LDAPProvider(SSOProvider):
                 error="authentication_failed",
                 error_description=str(e),
             )
+        finally:
+            if connection is not None:
+                try:
+                    connection.unbind()
+                except Exception:
+                    pass
 
     def _build_server(self) -> Any:
         """Build ldap3 Server object from configuration."""
@@ -405,7 +446,8 @@ class LDAPProvider(SSOProvider):
         Used when search_bind_mode is False.
         """
         username_attr = self.username_attr
-        return f"{username_attr}={username},{self.base_dn}"
+        escaped_username = _escape_ldap_dn_value(username)
+        return f"{username_attr}={escaped_username},{self.base_dn}"
 
     def _search_for_user(
         self,
@@ -419,6 +461,7 @@ class LDAPProvider(SSOProvider):
         """
         import ldap3
 
+        connection = None
         try:
             connection = ldap3.Connection(
                 server,
@@ -430,10 +473,11 @@ class LDAPProvider(SSOProvider):
 
             # Build search filter
             object_class = self.config.extra_params.get("object_class", "user")
+            escaped_username = _escape_ldap_filter_value(username)
             search_filter = self.user_filter.format(
                 object_class=object_class,
                 username_attr=self.username_attr,
-                username=username,
+                username=escaped_username,
             )
 
             # Search for user
@@ -453,12 +497,10 @@ class LDAPProvider(SSOProvider):
             )
 
             if not connection.entries:
-                connection.unbind()
                 return None, None
 
             entry = connection.entries[0]
             user_dn = entry.entry_dn
-            connection.unbind()
 
             return user_dn, entry
 
@@ -466,8 +508,14 @@ class LDAPProvider(SSOProvider):
             logger.error(f"LDAP search error: {e}")
             return None, None
         except Exception as e:
-            logger.error(f"Error searching for user: {e}")
+            logger.error(f"Unexpected error during LDAP search: {e}")
             return None, None
+        finally:
+            if connection is not None:
+                try:
+                    connection.unbind()
+                except Exception:
+                    pass
 
     def _build_sso_user(
         self,
@@ -632,6 +680,7 @@ class LDAPProvider(SSOProvider):
         if not self.server_url or not self.base_dn:
             return False, "LDAP server URL and base DN must be configured"
 
+        connection = None
         try:
             server = self._build_server()
 
@@ -659,10 +708,15 @@ class LDAPProvider(SSOProvider):
                 attributes=["objectClass"],
             )
 
-            connection.unbind()
             return True, None
 
         except ldap3.core.exceptions.LDAPExceptionError as e:
             return False, f"LDAP error: {e}"
         except Exception as e:
             return False, f"Connection failed: {e}"
+        finally:
+            if connection is not None:
+                try:
+                    connection.unbind()
+                except Exception:
+                    pass
