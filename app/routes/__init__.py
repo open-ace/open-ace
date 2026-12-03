@@ -5,6 +5,7 @@ from app.routes.alerts import alerts_bp
 from app.routes.analysis import analysis_bp
 from app.routes.analytics import analytics_bp
 from app.routes.auth import auth_bp
+from app.routes.external_issuer_admin import external_issuer_admin_bp
 from app.routes.fetch import fetch_bp
 from app.routes.fs import fs_bp
 from app.routes.governance import governance_bp
@@ -34,4 +35,5 @@ __all__ = [
     "tenant_bp",
     "alerts_bp",
     "projects_bp",
+    "external_issuer_admin_bp",
 ]

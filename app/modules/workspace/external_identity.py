@@ -4,6 +4,8 @@ Explicit mappings never create users, match emails, or confer administrator role
 The capability probe reports what the deployment allows; the token exchange
 issues a short-lived scoped proxy token for the mapped user. The signature is
 scoped to the exact method, audience and body bytes.
+
+Issue #3500: Added database-backed policy loading with file fallback.
 """
 
 import hashlib
@@ -13,6 +15,7 @@ import os
 import re
 import secrets
 import stat
+from typing import Any
 
 _UNKNOWN_ISSUER_SECRET = secrets.token_bytes(32)
 # L1 hardening: verify_signed_request must run the keyed comparison for
@@ -146,6 +149,93 @@ def load_policy(path):
             raise ValueError("Ambiguous identity mapping")
         mappings[key] = (row["tenant_id"], row["user_id"])
     return issuers, mappings, audiences, exchanges
+
+
+def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
+    """Load policy from database (Issue #3500).
+
+    Returns the same tuple format as load_policy, or None if no database config exists.
+
+    Security note: The secret_hash column stores the raw HMAC key for compatibility
+    with the file-based format. This is intentionally not hashed because the key
+    must be usable for HMAC verification.
+    """
+    try:
+        from app.repositories.external_issuer_repo import (
+            ExternalIdentityMappingRepository,
+            ExternalIssuerRepository,
+        )
+
+        issuer_repo = ExternalIssuerRepository()
+        mapping_repo = ExternalIdentityMappingRepository()
+
+        db_issuers = issuer_repo.list_all(enabled_only=True)
+        if not db_issuers:
+            return None
+
+        issuers: dict[str, bytes] = {}
+        audiences: dict[str, str] = {}
+        exchanges: dict[str, dict[str, Any]] = {}
+        mappings: dict[tuple, tuple] = {}
+
+        for issuer in db_issuers:
+            # Decode secret from hash storage (stored as hex string for file compatibility)
+            key = issuer.secret_hash.encode("utf-8")
+            if len(key) < 32:
+                continue  # Skip invalid secrets
+
+            issuers[issuer.issuer_id] = key
+            audiences[issuer.issuer_id] = issuer.audience
+
+            providers = json.loads(issuer.allowed_providers) if issuer.allowed_providers else []
+            models = json.loads(issuer.allowed_models) if issuer.allowed_models else []
+
+            exchanges[issuer.issuer_id] = {
+                "providers": set(providers),
+                "models": models,
+                "max_ttl_seconds": issuer.max_ttl_seconds,
+            }
+
+            # Load mappings for this issuer
+            for mapping in mapping_repo.list_by_issuer(issuer.issuer_id):
+                key = (
+                    mapping.issuer_id,
+                    mapping.external_org,
+                    mapping.external_user,
+                    mapping.external_login,
+                )
+                mappings[key] = (mapping.tenant_id, mapping.user_id)
+
+        if not issuers:
+            return None
+
+        return issuers, mappings, audiences, exchanges
+    except Exception:
+        # Database errors should not crash the policy loading
+        return None
+
+
+def load_policy_with_fallback(path: str | None = None) -> tuple[dict, dict, dict, dict]:
+    """Load policy with database-first fallback to file (Issue #3500).
+
+    Priority:
+    1. Database (if configured and has data)
+    2. File (if path provided and database empty)
+
+    This maintains backward compatibility while enabling runtime management.
+    """
+    # Try database first
+    db_policy = _load_policy_from_db()
+    if db_policy is not None:
+        return db_policy
+
+    # Fall back to file
+    file_path = path or os.environ.get("OPENACE_EXTERNAL_IDENTITY_POLICY_FILE")
+    if file_path:
+        return load_policy(file_path)
+
+    # Return empty policy if neither source is available
+    return {}, {}, {}, {}
 
 
 def signature(secret, issuer, timestamp, nonce, body, *, method="POST", path=PATH, audience):

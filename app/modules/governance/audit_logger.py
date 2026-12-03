@@ -136,6 +136,13 @@ class AuditAction(Enum):
 
     # External identity actions (operator-registered issuers)
     EXTERNAL_TOKEN_ISSUED = "external_token_issued"
+    # Issue #3500: External issuer policy management
+    EXTERNAL_ISSUER_CREATE = "external_issuer_create"
+    EXTERNAL_ISSUER_UPDATE = "external_issuer_update"
+    EXTERNAL_ISSUER_DELETE = "external_issuer_delete"
+    EXTERNAL_ISSUER_MODELS_UPDATE = "external_issuer_models_update"
+    EXTERNAL_IDENTITY_MAPPING_CREATE = "external_identity_mapping_create"
+    EXTERNAL_IDENTITY_MAPPING_DELETE = "external_identity_mapping_delete"
 
     # Usage report actions (Issue #1891)
     USAGE_REPORT_ACCEPTED = "usage_report_accepted"

@@ -315,3 +315,108 @@ export function useRunApprovals(sessionId: string | null) {
     },
   });
 }
+
+// ==================== External Issuer Hooks (Issue #3500) ====================
+
+export function useExternalIssuers() {
+  return useQuery({
+    queryKey: ['external-issuers'],
+    queryFn: () => remoteApi.listExternalIssuers(),
+  });
+}
+
+export function useExternalIssuer(issuerPk: number) {
+  return useQuery({
+    queryKey: ['external-issuers', issuerPk],
+    queryFn: () => remoteApi.getExternalIssuer(issuerPk),
+    enabled: !!issuerPk,
+  });
+}
+
+export function useCreateExternalIssuer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: import('@/api').CreateExternalIssuerRequest) =>
+      remoteApi.createExternalIssuer(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+    },
+  });
+}
+
+export function useUpdateExternalIssuer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      issuerPk,
+      data,
+    }: {
+      issuerPk: number;
+      data: import('@/api').UpdateExternalIssuerRequest;
+    }) => remoteApi.updateExternalIssuer(issuerPk, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+    },
+  });
+}
+
+export function useDeleteExternalIssuer() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (issuerPk: number) => remoteApi.deleteExternalIssuer(issuerPk),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+    },
+  });
+}
+
+export function useUpdateExternalIssuerModels() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      issuerPk,
+      allowedModels,
+    }: {
+      issuerPk: number;
+      allowedModels: string[];
+    }) => remoteApi.updateExternalIssuerModels(issuerPk, allowedModels),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-issuers'] });
+    },
+  });
+}
+
+export function useExternalIdentityMappings(issuerId?: string) {
+  return useQuery({
+    queryKey: ['external-identity-mappings', issuerId],
+    queryFn: () => remoteApi.listExternalIdentityMappings(issuerId),
+    enabled: !!issuerId,
+  });
+}
+
+export function useCreateExternalIdentityMapping() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: import('@/api').CreateExternalIdentityMappingRequest) =>
+      remoteApi.createExternalIdentityMapping(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-identity-mappings'] });
+    },
+  });
+}
+
+export function useDeleteExternalIdentityMapping() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (mappingId: number) => remoteApi.deleteExternalIdentityMapping(mappingId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['external-identity-mappings'] });
+    },
+  });
+}

@@ -174,6 +174,13 @@ export type {
   RunTimelineParams,
   RunEventsResponse,
   RunApprovalsResponse,
+  // Issue #3500: External Issuer Management
+  ExternalIssuer,
+  ExternalIdentityMapping,
+  ExternalIssuerDetail,
+  CreateExternalIssuerRequest,
+  UpdateExternalIssuerRequest,
+  CreateExternalIdentityMappingRequest,
 } from './remote';
 export { smtpConfigApi } from './smtpConfig';
 export type {
