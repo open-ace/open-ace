@@ -8,7 +8,6 @@ happens here (Issue #3130).
 from __future__ import annotations
 
 import os
-import pwd
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 
@@ -47,6 +46,8 @@ def validate_mapping(
             )
         ]
     try:
+        import pwd
+
         pw = pwd.getpwnam(account)
     except (KeyError, ImportError, AttributeError):
         return [
