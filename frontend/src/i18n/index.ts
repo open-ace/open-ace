@@ -2696,6 +2696,7 @@ export const translations: Record<Language, Translations> = {
     userId: 'User ID',
     addMapping: 'Add Mapping',
     mappings: 'Identity Mappings',
+    noMappings: 'No identity mappings configured',
   },
   zh: {
     // Common
@@ -5282,6 +5283,7 @@ export const translations: Record<Language, Translations> = {
     userId: '用户 ID',
     addMapping: '添加映射',
     mappings: '身份映射',
+    noMappings: '未配置身份映射',
   },
   ja: {
     // Common
@@ -7663,6 +7665,7 @@ export const translations: Record<Language, Translations> = {
     userId: 'ユーザー ID',
     addMapping: 'マッピングを追加',
     mappings: '身份マッピング',
+    noMappings: '身份マッピングが設定されていません',
   },
   ko: {
     // Common
@@ -10029,6 +10032,7 @@ export const translations: Record<Language, Translations> = {
     userId: '사용자 ID',
     addMapping: '매핑 추가',
     mappings: '신원 매핑',
+    noMappings: '신원 매핑이 설정되지 않았습니다',
   },
 };
 

@@ -315,15 +315,15 @@ Platform administration: user lifecycle and quotas, Feishu/DingTalk organization
 | Method | Path | Auth | Description |
 |--------|-------|------|-------------|
 | POST | `/api/admin/dingtalk/sync` | admin_required | Manually trigger a DingTalk organization sync. |
-| GET | `/api/admin/external-identity-mappings` | admin_required | List external identity mappings, optionally filtered by issuer. |
-| POST | `/api/admin/external-identity-mappings` | admin_required | Create an external identity mapping to a local tenant/user. |
-| DELETE | `/api/admin/external-identity-mappings/<int:mapping_id>` | admin_required | Delete an external identity mapping. |
-| GET | `/api/admin/external-issuers` | admin_required | List external identity issuers and their policies. |
-| POST | `/api/admin/external-issuers` | admin_required | Create an external identity issuer. |
-| GET | `/api/admin/external-issuers/<int:issuer_pk>` | admin_required | Get an external identity issuer by primary key. |
-| PUT | `/api/admin/external-issuers/<int:issuer_pk>` | admin_required | Update an external identity issuer. |
-| DELETE | `/api/admin/external-issuers/<int:issuer_pk>` | admin_required | Delete an external identity issuer and its mappings. |
-| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | admin_required | Update the issuer's allowed_models (effective on next token exchange). |
+| GET | `/api/admin/external-identity-mappings` | platform_admin_required | List external identity mappings, optionally filtered by issuer. |
+| POST | `/api/admin/external-identity-mappings` | platform_admin_required | Create an external identity mapping to a local tenant/user. |
+| DELETE | `/api/admin/external-identity-mappings/<int:mapping_id>` | platform_admin_required | Delete an external identity mapping. |
+| GET | `/api/admin/external-issuers` | platform_admin_required | List external identity issuers and their policies. |
+| POST | `/api/admin/external-issuers` | platform_admin_required | Create an external identity issuer. |
+| GET | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | Get an external identity issuer by primary key. |
+| PUT | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | Update an external identity issuer. |
+| DELETE | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | Delete an external identity issuer and its mappings. |
+| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | platform_admin_required | Update the issuer's allowed_models (effective on next token exchange). |
 | GET | `/api/admin/dingtalk/sync/lock-state` | admin_required | Inspect the DingTalk org-sync advisory lock (holder pid + hold time). |
 | POST | `/api/admin/dingtalk/sync/release-lock` | admin_required | Forcefully release a stuck DingTalk org-sync advisory lock. |
 | POST | `/api/admin/feishu/sync` | admin_required | Manually trigger a Feishu organization sync. |
@@ -1022,15 +1022,15 @@ SSO 提供商注册（OAuth2/OIDC/SAML）、登录流程、SAML 元数据/ACS/SL
 | Method | Path | Auth | Description |
 |--------|-------|------|-------------|
 | POST | `/api/admin/dingtalk/sync` | admin_required | 手动触发钉钉组织架构同步。 |
-| GET | `/api/admin/external-identity-mappings` | admin_required | 列出外部身份映射，可按签发者过滤。 |
-| POST | `/api/admin/external-identity-mappings` | admin_required | 创建外部身份到本地租户/用户的映射。 |
-| DELETE | `/api/admin/external-identity-mappings/<int:mapping_id>` | admin_required | 删除一条外部身份映射。 |
-| GET | `/api/admin/external-issuers` | admin_required | 列出外部身份签发者及其策略。 |
-| POST | `/api/admin/external-issuers` | admin_required | 创建一个外部身份签发者。 |
-| GET | `/api/admin/external-issuers/<int:issuer_pk>` | admin_required | 按主键获取外部身份签发者。 |
-| PUT | `/api/admin/external-issuers/<int:issuer_pk>` | admin_required | 更新外部身份签发者。 |
-| DELETE | `/api/admin/external-issuers/<int:issuer_pk>` | admin_required | 删除外部身份签发者及其映射。 |
-| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | admin_required | 更新签发者的 allowed_models（下次令牌交换即生效）。 |
+| GET | `/api/admin/external-identity-mappings` | platform_admin_required | 列出外部身份映射，可按签发者过滤。 |
+| POST | `/api/admin/external-identity-mappings` | platform_admin_required | 创建外部身份到本地租户/用户的映射。 |
+| DELETE | `/api/admin/external-identity-mappings/<int:mapping_id>` | platform_admin_required | 删除一条外部身份映射。 |
+| GET | `/api/admin/external-issuers` | platform_admin_required | 列出外部身份签发者及其策略。 |
+| POST | `/api/admin/external-issuers` | platform_admin_required | 创建一个外部身份签发者。 |
+| GET | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | 按主键获取外部身份签发者。 |
+| PUT | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | 更新外部身份签发者。 |
+| DELETE | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | 删除外部身份签发者及其映射。 |
+| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | platform_admin_required | 更新签发者的 allowed_models（下次令牌交换即生效）。 |
 | GET | `/api/admin/dingtalk/sync/lock-state` | admin_required | 查看钉钉组织同步咨询锁状态（持有者 PID 与持锁时长）。 |
 | POST | `/api/admin/dingtalk/sync/release-lock` | admin_required | 强制释放卡死的钉钉组织同步咨询锁。 |
 | POST | `/api/admin/feishu/sync` | admin_required | 手动触发飞书组织架构同步。 |

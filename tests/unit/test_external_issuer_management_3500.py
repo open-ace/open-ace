@@ -17,11 +17,14 @@ SECRET = "s" * 48
 
 
 @pytest.fixture
-def crypto():
+def crypto(monkeypatch):
+    from app.utils import encryption_key_registry as registry_module
     from app.utils.external_issuer_crypto import decrypt_issuer_secret, encrypt_issuer_secret
 
-    with patch("app.utils.external_issuer_crypto._encryptor", None):
-        yield encrypt_issuer_secret, decrypt_issuer_secret
+    monkeypatch.setenv("OPENACE_ENCRYPTION_KEY", "t" * 64)
+    registry_module.reset_registry()
+    yield encrypt_issuer_secret, decrypt_issuer_secret
+    registry_module.reset_registry()
 
 
 class TestSecretEncryption:
@@ -212,3 +215,75 @@ class TestPolicyLoading:
             issuers, _, _, _ = identity.load_policy_with_fallback(str(policy_file))
             assert "db-issuer" in issuers
             assert "file-issuer" not in issuers
+
+
+class TestFailClosedPolicySource:
+    def test_all_db_issuers_invalid_does_not_fall_back_to_file(self, app, tmp_path):
+        """When DB rows exist but all are unusable, never resurrect the file policy."""
+        from app.modules.workspace import external_identity as identity
+        from app.repositories.external_issuer_repo import ExternalIssuerRepository
+
+        secret_file = tmp_path / "secret"
+        secret_file.write_text(SECRET)
+        secret_file.chmod(0o600)
+        policy_file = tmp_path / "policy.json"
+        policy_file.write_text(
+            json.dumps(
+                {
+                    "issuers": [
+                        {
+                            "id": "file-issuer",
+                            "secret_file": str(secret_file),
+                            "audience": "openace",
+                        }
+                    ],
+                    "mappings": [],
+                }
+            )
+        )
+        policy_file.chmod(0o600)
+
+        with (
+            app.app_context(),
+            patch.object(identity, "private_file", return_value=policy_file.read_bytes()),
+        ):
+            # A DB row exists but its secret is corrupt ciphertext: the issuer
+            # is skipped and the loader must return an empty policy, NOT the file.
+            ExternalIssuerRepository().create(
+                "db-issuer", "openace", "enc:v1:not-a-valid-fernet-token"
+            )
+            issuers, mappings, audiences, exchanges = identity.load_policy_with_fallback(
+                str(policy_file)
+            )
+            assert issuers == {}
+            assert mappings == {}
+            assert audiences == {}
+            assert exchanges == {}
+
+
+class TestAuditAndAuthorization:
+    def test_non_admin_gets_403(self, client):
+        """An authenticated but non-platform admin cannot manage issuers."""
+        user = {"id": 2, "username": "guest", "role": "user", "tenant_id": 1}
+        with patch("app.auth.decorators._load_user_from_token", return_value=user):
+            client.set_cookie("session_token", "guest-token")
+            response = client.get("/api/admin/external-issuers")
+        assert response.status_code == 403
+
+    def test_create_writes_audit_log(self, admin_client_with_user):
+        """Issuer creation emits an EXTERNAL_ISSUER_CREATE audit record."""
+        with patch("app.routes.external_issuer_admin.AuditLogger.log_action") as log_action:
+            response = admin_client_with_user.post(
+                "/api/admin/external-issuers",
+                json={
+                    "issuer_id": "issuer-audit",
+                    "audience": "openace",
+                    "secret": SECRET,
+                },
+            )
+        assert response.status_code == 201, response.get_data(as_text=True)
+        assert log_action.called
+        from app.modules.governance.audit_logger import AuditAction
+
+        assert log_action.call_args.kwargs["action"] == AuditAction.EXTERNAL_ISSUER_CREATE
+        assert log_action.call_args.kwargs["user_id"] == 1

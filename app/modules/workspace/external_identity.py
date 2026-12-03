@@ -11,11 +11,14 @@ Issue #3500: Added database-backed policy loading with file fallback.
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
 import stat
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 _UNKNOWN_ISSUER_SECRET = secrets.token_bytes(32)
 # L1 hardening: verify_signed_request must run the keyed comparison for
@@ -199,7 +202,20 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
                 models = json.loads(issuer.allowed_models) if issuer.allowed_models else []
             except (TypeError, ValueError):
                 continue  # Skip issuer with corrupted JSON policy
+            # Mirror file-policy rules so a malformed DB row cannot widen
+            # the trust boundary (e.g. oversized TTL or non-string models).
             if not isinstance(providers, list) or not isinstance(models, list):
+                continue
+            if any(not isinstance(p, str) or not IDENTIFIER.fullmatch(p) for p in providers):
+                continue
+            if any(not isinstance(m, str) or not 1 <= len(m) <= 191 for m in models):
+                continue
+            max_ttl = issuer.max_ttl_seconds
+            if (
+                not isinstance(max_ttl, int)
+                or isinstance(max_ttl, bool)
+                or not 1 <= max_ttl <= 3600
+            ):
                 continue
 
             issuers[issuer.issuer_id] = key
@@ -208,7 +224,7 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
             exchanges[issuer.issuer_id] = {
                 "providers": set(providers),
                 "models": models,
-                "max_ttl_seconds": issuer.max_ttl_seconds,
+                "max_ttl_seconds": max_ttl,
             }
 
             # Load mappings for this issuer
@@ -235,11 +251,21 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
                 mappings[mapping_key] = (mapping.tenant_id, mapping.user_id)
 
         if not issuers:
-            return None
+            # Rows existed but every one was rejected (bad identifier, broken
+            # ciphertext, invalid policy). Returning None would silently fall
+            # back to the stale file policy and re-enable revoked issuers, so
+            # fail closed with an empty policy instead.
+            logger.error(
+                "External issuer DB policy has rows but none are valid; "
+                "refusing to fall back to the file policy (fail-closed)"
+            )
+            return {}, {}, {}, {}
 
         return issuers, mappings, audiences, exchanges
     except Exception:
-        # Database errors should not crash the policy loading
+        # Database errors should not crash the policy loading. Log loudly:
+        # a silent fallback here could re-enable a revoked file policy.
+        logger.exception("Failed to load external issuer policy from database")
         return None
 
 

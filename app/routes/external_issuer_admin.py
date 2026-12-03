@@ -31,6 +31,8 @@ def _validate_identifier(value: str) -> bool:
     """Validate identifier format."""
     import re
 
+    if not isinstance(value, str):
+        return False
     return bool(re.fullmatch(IDENTIFIER_PATTERN, value))
 
 
@@ -180,8 +182,11 @@ def create_issuer():
     if not _validate_identifier(audience):
         return jsonify({"error": "Invalid audience format"}), 400
 
-    if len(secret) < 32:
+    if not isinstance(secret, str) or len(secret) < 32:
         return jsonify({"error": "Secret must be at least 32 characters"}), 400
+
+    if not isinstance(enabled, bool):
+        return jsonify({"error": "enabled must be a boolean"}), 400
 
     if not isinstance(max_ttl_seconds, int) or not 1 <= max_ttl_seconds <= 3600:
         return jsonify({"error": "max_ttl_seconds must be between 1 and 3600"}), 400
@@ -279,8 +284,11 @@ def update_issuer(issuer_pk: int):
     if audience is not None and not _validate_identifier(audience):
         return jsonify({"error": "Invalid audience format"}), 400
 
-    if secret is not None and len(secret) < 32:
+    if secret is not None and (not isinstance(secret, str) or len(secret) < 32):
         return jsonify({"error": "Secret must be at least 32 characters"}), 400
+
+    if enabled is not None and not isinstance(enabled, bool):
+        return jsonify({"error": "enabled must be a boolean"}), 400
 
     if max_ttl_seconds is not None:
         if not isinstance(max_ttl_seconds, int) or not 1 <= max_ttl_seconds <= 3600:

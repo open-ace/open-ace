@@ -618,7 +618,7 @@ export const ExternalIssuerManagement: React.FC = () => {
             </Button>
           </h4>
           {mappings.length === 0 ? (
-            <EmptyState icon="bi-inbox" title={t('noModels', language)} />
+            <EmptyState icon="bi-inbox" title={t('noMappings', language)} />
           ) : (
             <div className="table-responsive">
               <table className="table table-sm table-hover">
