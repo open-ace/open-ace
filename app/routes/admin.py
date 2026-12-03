@@ -42,7 +42,7 @@ def hash_password(password: str) -> str:
     return cast("str", bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode())
 
 
-def _reserved_system_account_error(system_account: str) -> str | None:
+def _reserved_system_account_error(system_account: str) -> tuple[str, str] | None:
     """Issue #3516: reject reserved host accounts in package + os_user mode.
 
     Validation only — this never creates accounts (Issue #3130). The gate is
@@ -413,9 +413,9 @@ def api_create_user():
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
     if system_account:
-        reserved_error = _reserved_system_account_error(system_account)
-        if reserved_error:
-            return jsonify({"error": reserved_error, "error_code": "reserved_system_account"}), 400
+        reserved = _reserved_system_account_error(system_account)
+        if reserved:
+            return jsonify({"error": reserved[0], "error_code": reserved[1]}), 400
     user_id = user_repo.create_user(
         username,
         email,
@@ -517,9 +517,9 @@ def api_update_user(user_id):
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
     if system_account:
-        reserved_error = _reserved_system_account_error(system_account)
-        if reserved_error:
-            return jsonify({"error": reserved_error, "error_code": "reserved_system_account"}), 400
+        reserved = _reserved_system_account_error(system_account)
+        if reserved:
+            return jsonify({"error": reserved[0], "error_code": reserved[1]}), 400
     # Issue #3396 review: a minimal tenant move ({"tenant_id": N} with NO
     # system_account field) must still run the enroll/drop bookkeeping below
     # — otherwise the move silently skips BOTH the new-tenant enrollment and
@@ -1012,9 +1012,9 @@ def api_restore_user(user_id):
     if system_account and not validate_username(system_account):
         return jsonify({"error": "Invalid system_account name"}), 400
     if system_account:
-        reserved_error = _reserved_system_account_error(system_account)
-        if reserved_error:
-            return jsonify({"error": reserved_error, "error_code": "reserved_system_account"}), 400
+        reserved = _reserved_system_account_error(system_account)
+        if reserved:
+            return jsonify({"error": reserved[0], "error_code": reserved[1]}), 400
 
     # Check tenant quota before restoring
     from app.services.tenant_service import TenantService
