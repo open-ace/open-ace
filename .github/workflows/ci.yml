@@ -100,6 +100,9 @@ jobs:
       - name: Installer regression checks (Issue #3503)
         run: bash scripts/install-central/package-method/tests/test_pg_driver.sh
 
+      - name: Installer os_user admin provisioning checks (Issue #3516)
+        run: bash scripts/install-central/package-method/tests/test_os_user_provision_3516.sh
+
       - name: Run pre-commit
         env:
           # Bandit has its own baseline-aware step above.
