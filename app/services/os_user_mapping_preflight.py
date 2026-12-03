@@ -17,6 +17,8 @@ RESERVED_ACCOUNTS = {"root"}
 
 @dataclass(frozen=True)
 class MappingFinding:
+    """A single invalid ``system_account`` mapping and its remediation."""
+
     username: str
     system_account: str
     code: str
@@ -128,7 +130,7 @@ def collect_db_findings() -> list[MappingFinding]:
     conn = db.get_connection()
     try:
         cur = conn.cursor()
-        cur.execute(db._convert_sql("SELECT username, system_account FROM users"))
+        cur.execute(db._convert_sql("SELECT username, system_account FROM users"))  # type: ignore[attr-defined]
         rows = [(str(r[0]), str(r[1]) if r[1] is not None else None) for r in cur.fetchall()]
     finally:
         conn.close()
