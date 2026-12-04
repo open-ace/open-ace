@@ -79,6 +79,7 @@ def test_fetch_models_route_with_default_resolver_returns_200(auth_client, monke
     import socket
 
     from app.modules.workspace.api_key_proxy import APIKeyProxyService
+    from tests._dns_resolver_stub import make_resolver
 
     real_service = APIKeyProxyService.__new__(APIKeyProxyService)
     real_service.get_key_by_id_with_decrypted_key = MagicMock(
@@ -90,22 +91,7 @@ def test_fetch_models_route_with_default_resolver_returns_200(auth_client, monke
         }
     )
 
-    def _resolver(*addresses):
-        def resolve(host, port, type=socket.SOCK_STREAM):
-            return [
-                (
-                    socket.AF_INET6 if ":" in address else socket.AF_INET,
-                    socket.SOCK_STREAM,
-                    6,
-                    "",
-                    (address, port),
-                )
-                for address in addresses
-            ]
-
-        return resolve
-
-    monkeypatch.setattr(socket, "getaddrinfo", _resolver("93.184.216.34"))
+    monkeypatch.setattr(socket, "getaddrinfo", make_resolver("93.184.216.34"))
 
     resp = MagicMock()
     resp.status_code = 200
