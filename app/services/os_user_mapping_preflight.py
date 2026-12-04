@@ -16,8 +16,11 @@ from typing import Any
 RESERVED_UID_FLOOR = 1000
 RESERVED_ACCOUNTS = {"root"}
 
-_DSN_USERINFO_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)([^@\s/]+)@")
-_PASSWORD_PARAM_RE = re.compile(r"\b(password|passwd|pwd)=([^&\s]+)", re.IGNORECASE)
+_DSN_USERINFO_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)([^/\s]*)@(?=[^@/\s]+)")
+_PASSWORD_PARAM_RE = re.compile(
+    r"(([\"']?)(?:password|passwd|pwd|pass|PGPASSWORD)\2\s*[:=]\s*)[\"']?[^&\"'\s,}]+",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -36,7 +39,7 @@ class MappingFinding:
 def sanitize_db_error(text: str) -> str:
     """Redact connection credentials from a database error message."""
     redacted = _DSN_USERINFO_RE.sub(r"\1***@", text)
-    return _PASSWORD_PARAM_RE.sub(r"\1=***", redacted)
+    return _PASSWORD_PARAM_RE.sub(r"\1***", redacted)
 
 
 def normalize_mapping_row(row: Any) -> tuple[str, str | None]:
@@ -47,8 +50,18 @@ def normalize_mapping_row(row: Any) -> tuple[str, str | None]:
     of mixing named and positional access on the same row.
     """
     if isinstance(row, Mapping):
-        username = row["username"]
-        account = row["system_account"]
+        try:
+            username = row["username"]
+            account = row["system_account"]
+        except KeyError:
+            # Unusual drivers may omit the column names; fall back to the
+            # selection order instead of crashing the whole preflight.
+            values = list(row.values())
+            if len(values) < 2:
+                raise ValueError(
+                    "os_user mapping row lacks username/system_account columns"
+                ) from None
+            username, account = values[0], values[1]
     else:
         username = row[0]
         account = row[1]

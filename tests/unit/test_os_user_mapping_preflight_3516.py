@@ -380,3 +380,39 @@ def test_collect_db_findings_with_tuple_rows_reports_missing_account(fake_pwd, m
 
     assert len(findings) == 1
     assert findings[0].code == "identity_account_missing"
+
+
+@pytest.mark.parametrize(
+    ("raw", "secret", "redacted_marker"),
+    [
+        ("postgresql://svc:SYNTHETIC_A@db:5432/ace", "SYNTHETIC_A", "***@"),
+        ("postgresql://u:p@ss@db:5432/ace", "p@ss@", "***@"),
+        ("password=SYNTHETIC_B", "SYNTHETIC_B", "password=***"),
+        ("passwd=SYNTHETIC_C", "SYNTHETIC_C", "passwd=***"),
+        ("pwd=SYNTHETIC_D", "SYNTHETIC_D", "pwd=***"),
+        ("password = SYNTHETIC_E", "SYNTHETIC_E", "password = ***"),
+        ('{"password": "SYNTHETIC_F"}', "SYNTHETIC_F", '"password": ***'),
+        ("pass=SYNTHETIC_G&PGPASSWORD=SYNTHETIC_H", "SYNTHETIC_G", "pass=***"),
+    ],
+)
+def test_sanitize_db_error_redacts_common_credential_forms(raw, secret, redacted_marker):
+    """Issue #3527: DSN and parameter credentials must not reach the log."""
+    sanitized = VALIDATOR.sanitize_db_error(raw)
+
+    assert secret not in sanitized
+    assert redacted_marker in sanitized
+
+
+def test_sanitize_db_error_keeps_plain_diagnostics():
+    assert VALIDATOR.sanitize_db_error("connection refused after 3 attempts") == (
+        "connection refused after 3 attempts"
+    )
+
+
+def test_normalize_mapping_row_mapping_without_column_names():
+    """Issue #3527: unusual drivers fall back to selection order, not a crash."""
+    row = _DictRow(username="admin", other="workspace-user")
+    assert VALIDATOR.normalize_mapping_row(row) == ("admin", "workspace-user")
+
+    with pytest.raises(ValueError):
+        VALIDATOR.normalize_mapping_row(_DictRow(username="admin"))
