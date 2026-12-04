@@ -24,6 +24,9 @@ Environment=SCHEDULER_MODE=scheduler
 Environment=HOME=__HOME__
 Environment=SECRET_KEY=__SECRET_KEY__
 Environment=WORKSPACE_BASE_DIR=__WORKSPACE_BASE_DIR__
+# Optional Prometheus metrics/health endpoint. Package installs default to
+# 9091 to avoid conflicts with host services (#3529). Container/k8s keep 9090.
+Environment=SCHEDULER_METRICS_PORT=__SCHEDULER_METRICS_PORT__
 Environment=OPENACE_INSTALL_METHOD=package
 Environment=OPENACE_SECURITY_MODE=__SECURITY_MODE__
 # Isolated psycopg2 driver target (Issue #3503); mirrored from open-ace.service.

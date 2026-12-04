@@ -116,9 +116,9 @@ Heartbeat and election parameters (read in `app/services/leader_election.py`):
 | `SCHEDULER_HEARTBEAT_INTERVAL` | `10` (seconds) | How often the leader refreshes its heartbeat row |
 | `SCHEDULER_HEARTBEAT_TIMEOUT` | `60` (seconds) | Heartbeat age after which leadership is considered lost |
 | `SCHEDULER_LOCK_TIMEOUT` | `1800` (seconds) | Distributed lock expiration |
-| `SCHEDULER_METRICS_PORT` | `9090` | Port of the scheduler's own metrics HTTP server |
+| `SCHEDULER_METRICS_PORT` | `9090` (container) / `9091` (package) | Port of the scheduler's own metrics HTTP server |
 
-The scheduler worker (`python -m app.scheduler_worker`) starts its own metrics server on port 9090 with three endpoints: `/livez` (alive), `/health` (alive plus `is_leader` from leader election), and `/metrics` (Prometheus). At startup it validates explicit security mode, schema version (`REQUIRE_HEAD`), scheduler tables, and data-fetch configuration drift (`FETCH_USE_SUDO` wrapper/sudoers, Issues #2543/#3145 — with critical drift it marks fetch degraded and skips collection jobs rather than running doomed tasks).
+The scheduler worker (`python -m app.scheduler_worker`) starts its own metrics server on port 9090 in containers (9091 by default for package installs) with three endpoints: `/livez` (alive), `/health` (alive plus `is_leader` from leader election), and `/metrics` (Prometheus). At startup it validates explicit security mode, schema version (`REQUIRE_HEAD`), scheduler tables, and data-fetch configuration drift (`FETCH_USE_SUDO` wrapper/sudoers, Issues #2543/#3145 — with critical drift it marks fetch degraded and skips collection jobs rather than running doomed tasks).
 
 ### Kubernetes
 
@@ -333,9 +333,9 @@ Web Pod 还带有 Prometheus 抓取注解（`prometheus.io/scrape: "true"`，端
 | `SCHEDULER_HEARTBEAT_INTERVAL` | `10`（秒） | leader 刷新心跳行的频率 |
 | `SCHEDULER_HEARTBEAT_TIMEOUT` | `60`（秒） | 心跳超过该时长视为失去领导权 |
 | `SCHEDULER_LOCK_TIMEOUT` | `1800`（秒） | 分布式锁过期时间 |
-| `SCHEDULER_METRICS_PORT` | `9090` | 调度器独立指标 HTTP 服务端口 |
+| `SCHEDULER_METRICS_PORT` | `9090`（容器）/ `9091`（包安装） | 调度器独立指标 HTTP 服务端口 |
 
-调度器 worker（`python -m app.scheduler_worker`）在 9090 端口启动自己的指标服务，提供三个端点：`/livez`（存活）、`/health`（存活并附领导选举的 `is_leader`）、`/metrics`（Prometheus）。启动时依次校验显式安全模式、schema 版本（`REQUIRE_HEAD`）、调度器表是否存在，以及数据采集配置漂移（`FETCH_USE_SUDO` 的 wrapper/sudoers，Issues #2543/#3145 —— 出现严重漂移时会把采集置为 degraded 并跳过注定失败的采集任务）。
+调度器 worker（`python -m app.scheduler_worker`）在容器中使用 9090 端口（包安装默认 9091）启动自己的指标服务，提供三个端点：`/livez`（存活）、`/health`（存活并附领导选举的 `is_leader`）、`/metrics`（Prometheus）。启动时依次校验显式安全模式、schema 版本（`REQUIRE_HEAD`）、调度器表是否存在，以及数据采集配置漂移（`FETCH_USE_SUDO` 的 wrapper/sudoers，Issues #2543/#3145 —— 出现严重漂移时会把采集置为 degraded 并跳过注定失败的采集任务）。
 
 ### Kubernetes
 

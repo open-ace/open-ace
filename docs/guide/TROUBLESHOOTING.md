@@ -47,7 +47,7 @@ curl -s http://localhost:19888/livez
 curl -s http://localhost:19888/security-status | python3 -m json.tool
 ```
 
-3. **Scheduler worker** (port 9090): `curl http://localhost:9090/health` returns `is_leader`; `/metrics` exposes Prometheus metrics.
+3. **Scheduler worker**: `curl http://localhost:9091/health` returns `is_leader` on package installs (default port 9091); use port 9090 for containers. `/metrics` exposes Prometheus metrics.
 
 4. **Logs**:
    - Docker Compose: `docker compose ps`, then `docker compose logs -f open-ace` and `docker compose logs -f scheduler`. The app also writes to `/app/logs` inside the container, bind-mounted to `./logs` on the host.
@@ -100,7 +100,7 @@ curl -s http://localhost:19888/livez
 curl -s http://localhost:19888/security-status | python3 -m json.tool
 ```
 
-3. **调度器 worker**（9090 端口）：`curl http://localhost:9090/health` 返回 `is_leader`；`/metrics` 暴露 Prometheus 指标。
+3. **调度器 worker**：包安装默认端口 9091，`curl http://localhost:9091/health` 返回 `is_leader`；容器使用 9090。`/metrics` 暴露 Prometheus 指标。
 
 4. **日志**：
    - Docker Compose：`docker compose ps`，然后 `docker compose logs -f open-ace` 与 `docker compose logs -f scheduler`。应用还会写容器内 `/app/logs`，Compose 中绑定挂载到宿主机 `./logs`。
