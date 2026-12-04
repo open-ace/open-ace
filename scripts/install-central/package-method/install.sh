@@ -2151,6 +2151,29 @@ print_info() {
     echo -e "${BLUE}[INFO] $1${NC}"
 }
 
+# GLOBAL_AS_ROOT_BEGIN (Issue #3531)
+# Local-installer shell helper. Distinct from the as_root() defined inside the
+# REMOTE_AUTONOMOUS_SETUP here-doc, which runs in a separate shell on the SSH
+# target. Callers must keep guarding this helper so provisioning failures
+# degrade to warnings instead of aborting the installer.
+as_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@" || return $?
+        return 0
+    fi
+    if ! command -v sudo >/dev/null 2>&1; then
+        print_error "Root privileges are required for '$*', but sudo is not installed; re-run the installer as root."
+        return 1
+    fi
+    if ! sudo -n true >/dev/null 2>&1; then
+        print_error "Root privileges are required for '$*'; enable passwordless sudo or re-run the installer as root."
+        return 1
+    fi
+    sudo -n "$@" || return $?
+    return 0
+}
+# GLOBAL_AS_ROOT_END
+
 prompt_input() {
     local prompt="$1"
     local default="$2"
