@@ -2140,7 +2140,7 @@ print_success() {
 }
 
 print_error() {
-    echo -e "${RED}[FAIL] $1${NC}"
+    printf '%b[FAIL] %s%b\n' "$RED" "$1" "$NC"
 }
 
 print_warning() {
