@@ -112,9 +112,7 @@ def test_fetch_models_route_with_default_resolver_returns_200(auth_client, monke
     resp.json.return_value = {"data": [{"id": "m1", "name": "Model 1"}]}
 
     with (
-        patch(
-            "app.routes.api_keys.get_api_key_proxy_service", return_value=real_service
-        ),
+        patch("app.routes.api_keys.get_api_key_proxy_service", return_value=real_service),
         patch("app.utils.outbound_url_guard.safe_request", return_value=resp),
     ):
         response = auth_client.post("/api/api-keys/5/models", json={"tenant_id": 1})

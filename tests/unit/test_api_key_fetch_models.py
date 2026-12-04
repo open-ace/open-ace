@@ -217,12 +217,8 @@ def test_allowlist_private_ip_hit_caches_dns(service, monkeypatch):
     resp.status_code = 200
     resp.json.return_value = {"data": [{"id": "m1"}]}
 
-    with (
-        patch("app.utils.outbound_url_guard.safe_request", return_value=resp),
-    ):
-        result = service.fetch_upstream_models(
-            key_id=1, tenant_id=7, resolver=stub_resolver
-        )
+    with (patch("app.utils.outbound_url_guard.safe_request", return_value=resp),):
+        result = service.fetch_upstream_models(key_id=1, tenant_id=7, resolver=stub_resolver)
 
     assert result["ok"] is True
     cached = llm_proxy_url_validator._DNS_CACHE.get("api.openai.com")
