@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -148,3 +150,86 @@ def test_cli_script_skips_non_os_user(monkeypatch, tmp_path, capsys):
     rc = module.main(["--config", str(config), "--json"])
     assert rc == 0
     assert "skipped" in capsys.readouterr().out
+
+
+def test_preflight_imports_without_app_and_reports_reserved(
+    fake_pwd, monkeypatch, tmp_path, capsys
+):
+    """Issue #3521: direct validator load works with app/sqlalchemy blocked."""
+    monkeypatch.setitem(sys.modules, "app", None)
+    monkeypatch.setitem(sys.modules, "sqlalchemy", None)
+    # The validator calls pwd.getpwnam() at validation time; fake a UID < 1000
+    # so the result is deterministic on every host (no reliance on real users).
+    fake_pwd({"openace": 987})
+    module = _load("preflight3521", ROOT / "scripts" / "preflight_os_user_mapping.py")
+
+    class FakeDB:
+        @staticmethod
+        def get_connection():
+            class Conn:
+                def cursor(self):
+                    return self
+
+                def execute(self, *args, **kwargs):
+                    return self
+
+                def fetchall(self):
+                    return [("admin", "openace")]
+
+                def close(self):
+                    pass
+
+            return Conn()
+
+        @staticmethod
+        def _convert_sql(sql):
+            return sql
+
+    monkeypatch.setitem(sys.modules, "shared", SimpleNamespace(db=FakeDB))
+    monkeypatch.setenv("OPENACE_SERVICE_ACCOUNT", "openace")
+    config = tmp_path / "config.json"
+    config.write_text('{"workspace": {"isolation": {"level": "os_user"}}}', encoding="utf-8")
+
+    rc = module.main(["--config", str(config), "--json"])
+    assert rc == 1
+    assert "reserved_system_account" in capsys.readouterr().out
+
+
+def test_cli_script_skip_path_works_under_no_site(tmp_path):
+    """Issue #3521: -S covers the skip path only (os_user -S path still needs requests)."""
+    config = tmp_path / "config.json"
+    config.write_text('{"workspace": {"isolation": {"level": "none"}}}', encoding="utf-8")
+    env = dict(os.environ)
+    env.pop("OPENACE_CONFIG_DIR", None)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            str(ROOT / "scripts" / "preflight_os_user_mapping.py"),
+            "--config",
+            str(config),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=str(ROOT),
+    )
+    assert proc.returncode == 0, proc.stderr
+    # Non-JSON branch prints "Skip: workspace isolation level is not os_user"
+    # (no lowercase "skipped"); --json is required for this assertion.
+    assert "skipped" in proc.stdout
+    assert "sqlalchemy" not in proc.stderr
+
+
+def test_db_path_uses_runtime_home(monkeypatch, tmp_path):
+    """Issue #3521: DB location follows the runtime HOME (the service account after su)."""
+    service_home = tmp_path / "service-home"
+    service_home.mkdir()
+    monkeypatch.setenv("HOME", str(service_home))
+    # Windows expanduser() consults USERPROFILE rather than HOME.
+    monkeypatch.setenv("USERPROFILE", str(service_home))
+    monkeypatch.delenv("OPENACE_CONFIG_DIR", raising=False)
+    cfg = _load("shared_config3521", ROOT / "scripts" / "shared" / "config.py")
+    assert os.path.normpath(cfg.CONFIG_DIR) == os.path.normpath(service_home / ".open-ace")
+    assert os.path.normpath(cfg.DB_PATH) == os.path.normpath(service_home / ".open-ace" / "ace.db")

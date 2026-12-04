@@ -5978,17 +5978,22 @@ provision_os_user_admin() {
 
 # Install-time read-only check: fail the install if os_user mappings are still
 # invalid after init_db, instead of leaving a broken workspace behind.
+# Issue #3521: the service interpreter has its dependencies in the service
+# account's user site-packages, so the preflight must run as that account,
+# exactly like init_db.py (otherwise root's HOME/user-site is used).
 run_os_user_mapping_preflight() {
     local target_path="$1"
     local config_dir="$2"
+    local svc_user="${3:-}"
+    local py="${4:-$OPENACE_SERVICE_PYTHON}"
     if [ ! -f "$target_path/scripts/preflight_os_user_mapping.py" ]; then
         return 0
     fi
     local rc=0
     if [ -n "$config_dir" ]; then
-        ( cd "$target_path" && "$OPENACE_SERVICE_PYTHON" scripts/preflight_os_user_mapping.py --config "$config_dir/config.json" ) || rc=$?
+        ( cd "$target_path" && OPENACE_SERVICE_ACCOUNT="$svc_user" run_py_as_service_user "$svc_user" "$py" scripts/preflight_os_user_mapping.py --config "$config_dir/config.json" ) || rc=$?
     else
-        ( cd "$target_path" && "$OPENACE_SERVICE_PYTHON" scripts/preflight_os_user_mapping.py ) || rc=$?
+        ( cd "$target_path" && OPENACE_SERVICE_ACCOUNT="$svc_user" run_py_as_service_user "$svc_user" "$py" scripts/preflight_os_user_mapping.py ) || rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
         print_error "os_user workspace mapping preflight failed. Map each user to a regular host account (UID >= 1000) before starting the service."
@@ -6342,7 +6347,7 @@ do_fresh_install() {
             fi
             cd - > /dev/null
         fi
-        run_os_user_mapping_preflight "$target_path" "$config_dir" || exit 1
+        run_os_user_mapping_preflight "$target_path" "$config_dir" "$install_user" "$OPENACE_SERVICE_PYTHON" || exit 1
     else
         print_warning "init_db.py not found, skipping default user creation"
     fi
@@ -6806,7 +6811,7 @@ with open('$config_dir/config.json', 'w') as f:
             fi
             cd - > /dev/null
         fi
-        run_os_user_mapping_preflight "$target_path" "$config_dir" || exit 1
+        run_os_user_mapping_preflight "$target_path" "$config_dir" "$install_user" "$OPENACE_SERVICE_PYTHON" || exit 1
     else
         print_warning "init_db.py not found, skipping default user creation"
     fi

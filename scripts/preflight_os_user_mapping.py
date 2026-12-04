@@ -20,20 +20,29 @@ Exit codes: 0 = no findings, 1 = invalid mappings found, 2 = usage error.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
 from pathlib import Path
 
-# Import the shared validator from the application package (single source of
-# truth). When invoked standalone during install, add the package root first.
-# isort: off  (the sys.path setup below must stay ABOVE this import)
-package_root = str(Path(__file__).resolve().parent.parent)
-if package_root not in sys.path:
-    sys.path.insert(0, package_root)
-from app.services.os_user_mapping_preflight import collect_findings  # noqa: E402
-
-# isort: on
+# Issue #3521: load the read-only validator directly from its file instead of
+# importing ``app.services``. Importing the app package would pull in
+# sqlalchemy/flask via app/__init__.py and fail when the installer runs as a
+# different user than the service account. The validator module is stdlib-only
+# and stays the single source of truth; no package-import fallback (that would
+# reintroduce the very coupling being removed).
+_VALIDATOR_NAME = "_openace_os_user_mapping_preflight"
+_validator_path = (
+    Path(__file__).resolve().parent.parent / "app" / "services" / "os_user_mapping_preflight.py"
+)
+_spec = importlib.util.spec_from_file_location(_VALIDATOR_NAME, _validator_path)
+if _spec is None or _spec.loader is None:
+    raise RuntimeError(f"Cannot load os_user mapping validator from {_validator_path}")
+_validator = importlib.util.module_from_spec(_spec)
+sys.modules[_VALIDATOR_NAME] = _validator
+_spec.loader.exec_module(_validator)
+collect_findings = _validator.collect_findings
 
 
 def _is_os_user_level(config_path: str | os.PathLike[str]) -> bool:
