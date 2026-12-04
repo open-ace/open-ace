@@ -84,7 +84,7 @@ The `scheduler` service (profile `scheduler` in single-user mode; enabled by def
 | `SCHEDULER_HEARTBEAT_INTERVAL` | `10` | Heartbeat interval (seconds) between scheduler beats | Mismatched values across replicas skew liveness detection | `docker-compose.yml` |
 | `SCHEDULER_HEARTBEAT_TIMEOUT` | `60` | Seconds after which a silent scheduler is considered dead | Same as above | `docker-compose.yml` |
 | `SCHEDULER_LOCK_TIMEOUT` | `1800` | Seconds before the scheduler leadership lock expires | Too-low values can cause duplicate schedulers during long tasks | `docker-compose.yml` |
-| `SCHEDULER_METRICS_PORT` | `9090` | Port for the scheduler metrics/health endpoint (healthcheck target) | Container-internal; no host mapping | `docker-compose.yml` |
+| `SCHEDULER_METRICS_PORT` | `9090` (container) / `9091` (package) | Port for the scheduler metrics/health endpoint (healthcheck target) | Container-internal; package installs default to 9091 to avoid host conflicts | `docker-compose.yml`, installer config |
 
 ## Kubernetes (k8s/configmap.yaml)
 
@@ -196,7 +196,7 @@ For the single-user development path, missing secrets are not an error: `docker-
 | `SCHEDULER_HEARTBEAT_INTERVAL` | `10` | scheduler 心跳间隔（秒） | 多副本取值不一致会扭曲存活检测 | `docker-compose.yml` |
 | `SCHEDULER_HEARTBEAT_TIMEOUT` | `60` | scheduler 静默多少秒后视为失联 | 同上 | `docker-compose.yml` |
 | `SCHEDULER_LOCK_TIMEOUT` | `1800` | scheduler leader 锁过期时间（秒） | 过小可能在长任务期间出现重复 scheduler | `docker-compose.yml` |
-| `SCHEDULER_METRICS_PORT` | `9090` | scheduler 指标/健康端点端口（健康检查目标） | 容器内部端口，无宿主机映射 | `docker-compose.yml` |
+| `SCHEDULER_METRICS_PORT` | `9090`（容器）/ `9091`（包安装） | scheduler 指标/健康端点端口（健康检查目标） | 容器内部端口无宿主机映射；包安装默认 9091 以避开宿主机冲突 | `docker-compose.yml`、安装配置 |
 
 ## Kubernetes（k8s/configmap.yaml）
 

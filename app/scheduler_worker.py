@@ -15,7 +15,8 @@ Environment Variables:
     SCHEDULER_HEARTBEAT_INTERVAL: Heartbeat update interval (default: 10s)
     SCHEDULER_HEARTBEAT_TIMEOUT: Heartbeat timeout (default: 60s)
     SCHEDULER_LOCK_TIMEOUT: Lock expiration time (default: 1800s)
-    SCHEDULER_METRICS_PORT: Prometheus metrics port (default: 9090)
+    SCHEDULER_METRICS_PORT: Prometheus metrics port (default: 9090 in containers;
+        package installs inject a host-friendly default via systemd)
 """
 
 from __future__ import annotations
@@ -95,6 +96,7 @@ class SchedulerWorker:
         self._stop_event = threading.Event()
         self._db: Database | None = None
         self._schedulers_started = False
+        self._metrics_server = None
         self._metrics_port = int(os.environ.get("SCHEDULER_METRICS_PORT", "9090"))
 
     def start(self) -> None:
@@ -409,6 +411,15 @@ class SchedulerWorker:
         except ImportError as e:
             logger.warning(
                 f"prometheus_client or werkzeug not available - metrics server not started: {e}"
+            )
+        except SystemExit as e:
+            # werkzeug calls sys.exit() on EADDRINUSE. Metrics are optional:
+            # log a warning and keep the scheduler alive (#3529).
+            logger.warning(
+                "Metrics server failed on port %s (werkzeug exit code %r); "
+                "scheduler continues without metrics/health endpoints",
+                self._metrics_port,
+                e.code,
             )
         except Exception as e:
             logger.warning(f"Failed to start metrics server: {e}")

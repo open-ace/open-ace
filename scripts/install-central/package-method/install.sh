@@ -3982,6 +3982,7 @@ configure_scheduler_service() {
     [ -n "$web_unit" ] && [ -f "$web_unit" ] || web_unit="/etc/systemd/system/open-ace.service"
 
     local cs_user cs_group cs_path cs_python cs_home cs_secret cs_workspace cs_security_mode
+    local cs_metrics_port="9091"
     cs_user=$(grep '^User=' "$web_unit" | tail -1 | cut -d= -f2)
     cs_group=$(grep '^Group=' "$web_unit" | tail -1 | cut -d= -f2)
     cs_path=$(grep '^WorkingDirectory=' "$web_unit" | tail -1 | cut -d= -f2)
@@ -3999,6 +4000,18 @@ configure_scheduler_service() {
     [ -n "$cs_home" ] || cs_home=$(getent passwd "$cs_user" | cut -d: -f6)
     [ -n "$cs_workspace" ] || cs_workspace="/home"
 
+    # Issue #3529: host installs need a metrics port that is unlikely to collide
+    # with other host services. Config/env wins; invalid values degrade safely.
+    if [ -n "${SCHEDULER_METRICS_PORT:-}" ]; then
+        if [[ "$SCHEDULER_METRICS_PORT" =~ ^[0-9]+$ ]] \
+            && [ "$SCHEDULER_METRICS_PORT" -ge 1024 ] \
+            && [ "$SCHEDULER_METRICS_PORT" -le 65535 ]; then
+            cs_metrics_port="$SCHEDULER_METRICS_PORT"
+        else
+            print_warning "Invalid SCHEDULER_METRICS_PORT; ignoring and using 9091"
+        fi
+    fi
+
     print_info "Installing scheduler service (openace-scheduler.service)..."
     sed -e "s|__USER__|$cs_user|g" \
         -e "s|__GROUP__|$cs_group|g" \
@@ -4009,6 +4022,7 @@ configure_scheduler_service() {
         -e "s|__SECRET_KEY__|$cs_secret|g" \
         -e "s|__WORKSPACE_BASE_DIR__|$cs_workspace|g" \
         -e "s|__SECURITY_MODE__|$cs_security_mode|g" \
+        -e "s|__SCHEDULER_METRICS_PORT__|$cs_metrics_port|g" \
         "$scheduler_template" > "$scheduler_file" || {
         print_warning "Failed to render $scheduler_file; scheduler service not updated"
         return 1
