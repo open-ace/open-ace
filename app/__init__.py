@@ -921,7 +921,9 @@ def _validate_workspace_isolation() -> None:
     # Issue #3516: warn (never crash) when os_user identity mappings are
     # invalid. The database may not be ready during startup; a mapping issue
     # is surfaced by the workspace gate at request time, not here.
+    sanitize_db_error = None
     try:
+        from app.services.os_user_mapping_preflight import sanitize_db_error
         from app.services.workspace_isolation_config import install_method
 
         if str(install_method()).strip().lower() == "package":
@@ -938,7 +940,8 @@ def _validate_workspace_isolation() -> None:
                         finding.message,
                     )
     except Exception as exc:  # pragma: no cover - best-effort warning only
-        logger.warning("os_user mapping preflight skipped: %s", exc)
+        detail = sanitize_db_error(str(exc)) if sanitize_db_error else str(exc)
+        logger.warning("os_user mapping preflight skipped: %s", detail)
 
 
 def register_error_handlers(app):

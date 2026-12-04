@@ -43,6 +43,8 @@ _validator = importlib.util.module_from_spec(_spec)
 sys.modules[_VALIDATOR_NAME] = _validator
 _spec.loader.exec_module(_validator)
 collect_findings = _validator.collect_findings
+normalize_mapping_row = _validator.normalize_mapping_row
+sanitize_db_error = _validator.sanitize_db_error
 
 
 def _is_os_user_level(config_path: str | os.PathLike[str]) -> bool:
@@ -90,10 +92,11 @@ def main(argv: list[str] | None = None) -> int:
         conn = db.get_connection()
         cur = conn.cursor()
         cur.execute(db._convert_sql("SELECT username, system_account FROM users"))
-        rows = [(str(r[0]), str(r[1]) if r[1] is not None else None) for r in cur.fetchall()]
+        rows = [normalize_mapping_row(r) for r in cur.fetchall()]
         conn.close()
     except Exception as exc:
-        print(f"Cannot read user mappings: {exc}", file=sys.stderr)
+        detail = sanitize_db_error(str(exc))
+        print(f"Cannot read user mappings: {type(exc).__name__}: {detail}", file=sys.stderr)
         return 2
 
     service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT") or os.environ.get(

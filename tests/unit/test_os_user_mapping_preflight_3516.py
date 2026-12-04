@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -233,3 +235,197 @@ def test_db_path_uses_runtime_home(monkeypatch, tmp_path):
     cfg = _load("shared_config3521", ROOT / "scripts" / "shared" / "config.py")
     assert os.path.normpath(cfg.CONFIG_DIR) == os.path.normpath(service_home / ".open-ace")
     assert os.path.normpath(cfg.DB_PATH) == os.path.normpath(service_home / ".open-ace" / "ace.db")
+
+
+class _DictRow(dict):
+    """Stand-in for psycopg2 RealDictRow (dict subclass, string keys only)."""
+
+
+class _FakeDBModule:
+    """Minimal DB module for both the installer script and the app validator."""
+
+    def __init__(self, rows=None, error=None):
+        self.rows = rows or []
+        self.error = error
+
+    @staticmethod
+    def _convert_sql(sql):
+        return sql
+
+    def get_connection(self):
+        if self.error is not None:
+            raise self.error
+
+        class _Conn:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def cursor(self):
+                return self
+
+            def execute(self, *args, **kwargs):
+                return self
+
+            def fetchall(self):
+                return list(self._rows)
+
+            def close(self):
+                pass
+
+        return _Conn(self.rows)
+
+
+def test_normalize_mapping_row_dict_style():
+    """Issue #3527: PostgreSQL RealDictRow rows are Mapping-like."""
+    row = _DictRow(username="admin", system_account="workspace-user")
+    assert VALIDATOR.normalize_mapping_row(row) == ("admin", "workspace-user")
+    assert VALIDATOR.normalize_mapping_row({"username": "admin", "system_account": None}) == (
+        "admin",
+        None,
+    )
+
+
+def test_normalize_mapping_row_tuple_style():
+    """Issue #3527: tuple/list rows keep working (sqlite tests and stubs)."""
+    assert VALIDATOR.normalize_mapping_row(("admin", "workspace-user")) == (
+        "admin",
+        "workspace-user",
+    )
+    assert VALIDATOR.normalize_mapping_row(["admin", None]) == ("admin", None)
+
+
+def test_normalize_mapping_row_sqlite_row_style():
+    """Issue #3527: sqlite3.Row supports positional access but is not a Mapping."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT 'admin' AS username, 'acct' AS system_account").fetchone()
+    assert VALIDATOR.normalize_mapping_row(row) == ("admin", "acct")
+    conn.close()
+
+
+def test_cli_dict_style_rows_pass_when_accounts_valid(fake_pwd, monkeypatch, tmp_path, capsys):
+    """Issue #3527: valid mappings must pass once dict rows are read correctly."""
+    fake_pwd({"workspace-user": 1500})
+    module = _load("preflight3527dict", ROOT / "scripts" / "preflight_os_user_mapping.py")
+    rows = [_DictRow(username="admin", system_account="workspace-user")]
+    monkeypatch.setitem(sys.modules, "shared", SimpleNamespace(db=_FakeDBModule(rows)))
+    config = tmp_path / "config.json"
+    config.write_text('{"workspace": {"isolation": {"level": "os_user"}}}', encoding="utf-8")
+
+    rc = module.main(["--config", str(config), "--json"])
+
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["findings"] == []
+
+
+def test_cli_tuple_style_rows_still_supported(fake_pwd, monkeypatch, tmp_path, capsys):
+    """Issue #3527: positional rows remain supported after the dict-row fix."""
+    fake_pwd({"workspace-user": 987})
+    module = _load("preflight3527tuple", ROOT / "scripts" / "preflight_os_user_mapping.py")
+    rows = [("admin", "workspace-user")]
+    monkeypatch.setitem(sys.modules, "shared", SimpleNamespace(db=_FakeDBModule(rows)))
+    monkeypatch.setenv("OPENACE_SERVICE_ACCOUNT", "workspace-user")
+    config = tmp_path / "config.json"
+    config.write_text('{"workspace": {"isolation": {"level": "os_user"}}}', encoding="utf-8")
+
+    rc = module.main(["--config", str(config), "--json"])
+
+    assert rc == 1
+    assert "reserved_system_account" in capsys.readouterr().out
+
+
+def test_cli_db_error_reports_type_and_redacts_credentials(monkeypatch, tmp_path, capsys):
+    """Issue #3527: read failures keep exit code 2 but expose a useful, safe error."""
+    module = _load("preflight3527error", ROOT / "scripts" / "preflight_os_user_mapping.py")
+    error = RuntimeError(
+        "connect failed: postgresql://svc:SYNTHETIC_SECRET@db.internal:5432/ace"
+        "?password=SYNTHETIC_PW"
+    )
+    monkeypatch.setitem(sys.modules, "shared", SimpleNamespace(db=_FakeDBModule(error=error)))
+    config = tmp_path / "config.json"
+    config.write_text('{"workspace": {"isolation": {"level": "os_user"}}}', encoding="utf-8")
+
+    rc = module.main(["--config", str(config)])
+
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "RuntimeError: connect failed" in err
+    assert "SYNTHETIC_SECRET" not in err
+    assert "SYNTHETIC_PW" not in err
+    assert "***@" in err
+    assert "password=***" in err
+
+
+def _install_fake_app_db(monkeypatch, fake_db):
+    monkeypatch.setitem(sys.modules, "app", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "app.repositories", SimpleNamespace(database=fake_db))
+    monkeypatch.setitem(sys.modules, "app.repositories.database", fake_db)
+
+
+def test_collect_db_findings_with_dict_rows(fake_pwd, monkeypatch):
+    """Issue #3527: the app-side warning path also reads PostgreSQL rows correctly."""
+    fake_pwd({"workspace-user": 1500})
+    rows = [_DictRow(username="admin", system_account="workspace-user")]
+    _install_fake_app_db(monkeypatch, _FakeDBModule(rows))
+
+    assert VALIDATOR.collect_db_findings() == []
+
+
+def test_collect_db_findings_with_tuple_rows_reports_missing_account(fake_pwd, monkeypatch):
+    """Issue #3527: findings are still produced for invalid positional rows."""
+    fake_pwd({})
+    _install_fake_app_db(monkeypatch, _FakeDBModule([("admin", "ghost")]))
+
+    findings = VALIDATOR.collect_db_findings()
+
+    assert len(findings) == 1
+    assert findings[0].code == "identity_account_missing"
+
+
+@pytest.mark.parametrize(
+    ("raw", "secret", "redacted_marker"),
+    [
+        ("postgresql://svc:SYNTHETIC_A@db:5432/ace", "SYNTHETIC_A", "***@"),
+        ("postgresql://u:p@ss@db:5432/ace", "p@ss@", "***@"),
+        ("password=SYNTHETIC_B", "SYNTHETIC_B", "password=***"),
+        ("passwd=SYNTHETIC_C", "SYNTHETIC_C", "passwd=***"),
+        ("pwd=SYNTHETIC_D", "SYNTHETIC_D", "pwd=***"),
+        ("password = SYNTHETIC_E", "SYNTHETIC_E", "password = ***"),
+        ('{"password": "SYNTHETIC_F"}', "SYNTHETIC_F", '"password": "***"'),
+        (
+            '{"password": "SYNTHETIC_I with spaces"}',
+            "SYNTHETIC_I",
+            '"password": "***"',
+        ),
+        ("pass=SYNTHETIC_G&PGPASSWORD=SYNTHETIC_H", "SYNTHETIC_G", "pass=***"),
+        (
+            "postgresql://user:SYNTHETIC_J@/ace?host=/socket",
+            "SYNTHETIC_J",
+            "***@",
+        ),
+    ],
+)
+def test_sanitize_db_error_redacts_common_credential_forms(raw, secret, redacted_marker):
+    """Issue #3527: DSN and parameter credentials must not reach the log."""
+    sanitized = VALIDATOR.sanitize_db_error(raw)
+
+    assert secret not in sanitized
+    assert redacted_marker in sanitized
+
+
+def test_sanitize_db_error_keeps_plain_diagnostics():
+    assert VALIDATOR.sanitize_db_error("connection refused after 3 attempts") == (
+        "connection refused after 3 attempts"
+    )
+    assert VALIDATOR.sanitize_db_error("bypass=enabled") == "bypass=enabled"
+
+
+def test_normalize_mapping_row_mapping_without_column_names():
+    """Issue #3527: missing column names fail clearly instead of mispairing."""
+    for row in (
+        _DictRow(username="admin", other="workspace-user"),
+        _DictRow(id=7, username="admin"),
+        _DictRow(username="admin"),
+    ):
+        with pytest.raises(ValueError, match="username/system_account"):
+            VALIDATOR.normalize_mapping_row(row)
