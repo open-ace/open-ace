@@ -34,15 +34,23 @@ REMOTE_HEREDOC = "REMOTE_AUTONOMOUS_SETUP"
 
 def _bash_executable() -> str:
     """Prefer Git Bash on Windows; plain ``bash`` can resolve to WSL there."""
+    override = os.environ.get("OPENACE_TEST_BASH", "")
+    if override and Path(override).exists():
+        return override
     if os.name != "nt":
         return shutil.which("bash") or "bash"
     for candidate in (
         r"C:\Program Files\Git\bin\bash.exe",
         r"C:\Program Files\Git\usr\bin\bash.exe",
+        r"C:\Program Files\Git\mingw64\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\bin\bash.exe",
     ):
         if Path(candidate).exists():
             return candidate
-    return shutil.which("bash") or "bash"
+    found = shutil.which("bash") or "bash"
+    if "WindowsApps" in found or "System32" in found:
+        pytest.skip("Git Bash is not available; set OPENACE_TEST_BASH")
+    return found
 
 
 def _lines() -> list[str]:
@@ -184,6 +192,15 @@ def test_wrapped_command_failure_is_propagated(tmp_path):
     assert "rc=1" in proc.stdout
     assert "sudo -n groupadd -f openace-shared" in calls
     assert "ERROR:" not in calls, "command failure must not be misreported as sudo"
+
+
+def test_root_command_failure_is_propagated(tmp_path):
+    proc, calls = _run_helper(tmp_path, uid="0", sudo_mode="fail", cmd_mode="fail")
+    assert proc.returncode == 0, proc.stderr
+    assert "rc=1" in proc.stdout
+    assert "groupadd -f openace-shared" in calls
+    assert "sudo " not in calls
+    assert "ERROR:" not in calls
 
 
 def test_global_helper_drives_shared_namespace_provisioning(tmp_path):
