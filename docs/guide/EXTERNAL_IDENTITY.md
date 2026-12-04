@@ -197,8 +197,9 @@ proxy call → metered usage → quota-visible test for `/token`. The replay
 store has a real-PostgreSQL integration test. capabilities tests additionally
 pin that `exchange.allowed_models` matches the `/token` claim (two distinct
 nonces), that two issuers cannot see each other's model lists (file-fallback
-path), and the four empty-policy semantics (file default, DB NULL, DB explicit
-`[]` stored as NULL, providers set but models empty).
+path), and the empty-policy fail-closed behavior (a file policy without models,
+and a database issuer whose explicit `[]` is stored as NULL — both report
+`200` with `allowed_models: []` and `available: false`).
 
 ---
 
@@ -365,5 +366,6 @@ token。
 审计失败撤销，以及一条 端到端 交换 → 代理调用 → 计量用量 → 配额可见 的测试。
 重放存储另有真实 PostgreSQL 集成测试。capabilities 测试还锁定
 `exchange.allowed_models` 与 `/token` claim 一致（两次不同 nonce）、两个 issuer
-之间模型列表互不可见（文件回退路径），以及四种空策略语义（文件缺省、DB NULL、
-DB 显式 `[]` 落库为 NULL、provider 有值而 models 为空）。
+之间模型列表互不可见（文件回退路径），以及空策略的 fail-closed 行为（文件策略
+未配置模型、以及数据库 issuer 显式 `[]` 落库为 NULL——两者均返回 `200`、
+`allowed_models: []` 且 `available: false`）。

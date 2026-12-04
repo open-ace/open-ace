@@ -688,9 +688,10 @@ class TestCapabilitiesAllowedModels:
         )
 
         monkeypatch.setenv("OPENACE_EXTERNAL_TOKEN_ENABLED", "1")
-        # Route replay uses the module-level get_connection; on Windows the
-        # sqlite:///C://... URL is sliced differently than Database(), so pin
-        # both to the same connection factory. On Linux they are identical.
+        # Route replay uses the module-level get_connection (DEFAULT_SQLITE_PATH)
+        # while policy loading uses Database() (DATABASE_URL); the two point at
+        # different SQLite files. Pin replay to the test database where the
+        # schema was loaded.
         monkeypatch.setattr(database, "get_connection", Database().get_connection)
         with app.app_context():
             # The app fixture creates all tables in unit-test.db; both
@@ -760,7 +761,7 @@ class TestCapabilitiesAllowedModels:
         from app.repositories.database import Database
         from app.repositories.external_issuer_repo import ExternalIssuerRepository
 
-        # Same Windows sqlite URL pin as above (no-op on Linux CI).
+        # Same replay/DB connection pin as above.
         monkeypatch.setattr(database, "get_connection", Database().get_connection)
 
         key_a, key_b = b"a" * 32, b"b" * 32
@@ -848,13 +849,18 @@ class TestCapabilitiesAllowedModels:
         assert resp_a.status_code == 200, resp_a.get_data(as_text=True)
         assert resp_b.status_code == 200, resp_b.get_data(as_text=True)
 
-        ex_a, ex_b = resp_a.get_json()["exchange"], resp_b.get_json()["exchange"]
+        payload_a, payload_b = resp_a.get_json(), resp_b.get_json()
+        ex_a, ex_b = payload_a["exchange"], payload_b["exchange"]
         assert ex_a["allowed_models"] == ["glm-5"]
         assert ex_b["allowed_models"] == ["claude-3"]
-        assert "claude-3" not in json.dumps(ex_a)
-        assert "glm-5" not in json.dumps(ex_b)
-        assert "anthropic" not in json.dumps(ex_a)
-        assert "openai" not in json.dumps(ex_b)
+        # No other issuer's models, providers or name leak into the whole
+        # response, not just the exchange sub-object.
+        assert "claude-3" not in json.dumps(payload_a)
+        assert "glm-5" not in json.dumps(payload_b)
+        assert "anthropic" not in json.dumps(payload_a)
+        assert "openai" not in json.dumps(payload_b)
+        assert "issuer-b" not in json.dumps(payload_a)
+        assert "issuer-a" not in json.dumps(payload_b)
 
         # A signature made with the wrong issuer's secret is denied.
         cross = call(client, body_a, _nonce(), path=PATH, issuer="issuer-a", secret=key_b)
