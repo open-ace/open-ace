@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import secrets
+import socket
 import sqlite3
 import threading
 from base64 import b64decode, b64encode
@@ -1374,6 +1375,12 @@ class APIKeyProxyService:
         Only model ``id`` / ``name`` are returned — the decrypted key and the
         raw upstream payload never leave the server.
         """
+        # Issue #3523: route callers do not pass a resolver. Resolve the default
+        # at call time (rather than in the signature) so the runtime
+        # socket.getaddrinfo is used and stays patchable in tests.
+        if resolver is None:
+            resolver = socket.getaddrinfo
+
         key_info = self.get_key_by_id_with_decrypted_key(tenant_id, key_id)
         if not key_info:
             return {
@@ -1447,8 +1454,9 @@ class APIKeyProxyService:
             "headers": {"Authorization": f"Bearer {api_key}"},
             "timeout": (connect_timeout, read_timeout),
         }
-        if resolver is not None:
-            request_kwargs["resolver"] = resolver
+        # Issue #3523: resolver is normalized above, so the same resolver is
+        # used for both SSRF validation and the outbound request.
+        request_kwargs["resolver"] = resolver
 
         try:
             resp = safe_request(**request_kwargs)

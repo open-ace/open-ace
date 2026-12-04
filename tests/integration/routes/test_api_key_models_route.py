@@ -72,3 +72,53 @@ def test_unsupported_protocol_contract(auth_client):
     payload = response.get_json()
     assert payload["success"] is False
     assert payload["data"]["supported"] is False
+
+
+def test_fetch_models_route_with_default_resolver_returns_200(auth_client, monkeypatch):
+    """Issue #3523: the route must return 200 (not 500) with the default resolver."""
+    import socket
+
+    from app.modules.workspace.api_key_proxy import APIKeyProxyService
+
+    real_service = APIKeyProxyService.__new__(APIKeyProxyService)
+    real_service.get_key_by_id_with_decrypted_key = MagicMock(
+        return_value={
+            "id": 5,
+            "provider": "openai",
+            "api_key": "secret-not-returned",
+            "base_url": "https://api.openai.com",
+        }
+    )
+
+    def _resolver(*addresses):
+        def resolve(host, port, type=socket.SOCK_STREAM):
+            return [
+                (
+                    socket.AF_INET6 if ":" in address else socket.AF_INET,
+                    socket.SOCK_STREAM,
+                    6,
+                    "",
+                    (address, port),
+                )
+                for address in addresses
+            ]
+
+        return resolve
+
+    monkeypatch.setattr(socket, "getaddrinfo", _resolver("93.184.216.34"))
+
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {"data": [{"id": "m1", "name": "Model 1"}]}
+
+    with (
+        patch("app.routes.api_keys.get_api_key_proxy_service", return_value=real_service),
+        patch("app.utils.outbound_url_guard.safe_request", return_value=resp),
+    ):
+        response = auth_client.post("/api/api-keys/5/models", json={"tenant_id": 1})
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["success"] is True
+    assert payload["data"]["ok"] is True
+    assert payload["data"]["models"] == [{"id": "m1", "name": "Model 1"}]
