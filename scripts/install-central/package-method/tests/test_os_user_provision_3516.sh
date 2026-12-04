@@ -46,6 +46,16 @@ checks = {
         s.count('OPENACE_ADMIN_MAPPING_REPLACE_RESERVED=1') >= 3,
     "install-time preflight registered":
         s.count('preflight_os_user_mapping.py') >= 3,
+    "issue 3521: local preflight runs via the identity-switching helper":
+        'run_py_as_service_user "$svc_user"' in s
+        and '"$OPENACE_SERVICE_PYTHON" scripts/preflight_os_user_mapping.py' not in s,
+    "issue 3521: both local call sites pass service user and interpreter":
+        s.count('run_os_user_mapping_preflight "$target_path" "$config_dir" "$install_user" "$OPENACE_SERVICE_PYTHON"') == 2,
+    "issue 3521: remote preflight stays on run_as_svc":
+        s.count('run_as_svc "$PY" scripts/preflight_os_user_mapping.py --config "$remote_cfg"') == 1,
+    "issue 3521: preflight error message and abort path preserved":
+        'os_user workspace mapping preflight failed. Map each user to a regular host account (UID >= 1000) before starting the service.' in s
+        and s.count('run_os_user_mapping_preflight "$target_path" "$config_dir" "$install_user" "$OPENACE_SERVICE_PYTHON" || exit 1') == 2,
     "opt-out switch available":
         'OPENACE_ADMIN_OS_USER_PROVISION' in s,
 }
@@ -173,6 +183,88 @@ provision_os_user_admin "$TMPD/config"
 [ -z "$ADMIN_SYSTEM_ACCOUNT" ] || fail "opt-out still set account"
 ! grep -q '^useradd:' "$CALL_LOG" || fail "opt-out still created account"
 ok "opt-out disables provisioning"
+
+# --- Issue #3521: local preflight must run as the service account ----------
+# Save the real helper before stubbing so the root-branch check below can
+# restore it (this comes after ALL #3516 provisioning assertions).
+REAL_RUN_PY="$(declare -f run_py_as_service_user)"
+
+TARGET_DIR="$TMPD/target3521"
+mkdir -p "$TARGET_DIR/scripts"
+: > "$TARGET_DIR/scripts/preflight_os_user_mapping.py"
+CFG_DIR="$TMPD/config3521"
+mkdir -p "$CFG_DIR"
+PREFLIGHT_LOG="$TMPD/preflight3521.log"
+: > "$PREFLIGHT_LOG"
+PREFLIGHT_RC=0
+
+# Stub the identity-switching helper: record user, interpreter, script args
+# and the OPENACE_SERVICE_ACCOUNT value it receives.
+run_py_as_service_user() {
+    local u="$1" p="$2"; shift 2
+    printf 'svc_user=%s\npy=%s\nargs=%s\nsvc_env=%s\n' \
+        "$u" "$p" "$*" "${OPENACE_SERVICE_ACCOUNT-<unset>}" >> "$PREFLIGHT_LOG"
+    return "$PREFLIGHT_RC"
+}
+print_error() { printf 'print_error=%s\n' "$1" >> "$PREFLIGHT_LOG"; }
+
+: > "$PREFLIGHT_LOG"; PREFLIGHT_RC=0
+run_os_user_mapping_preflight "$TARGET_DIR" "$CFG_DIR" "openace" "/srv/venv/bin/python3"
+[ "$?" -eq 0 ] || fail "preflight success rc"
+grep -q '^svc_user=openace$' "$PREFLIGHT_LOG" || fail "service user not passed"
+grep -q '^py=/srv/venv/bin/python3$' "$PREFLIGHT_LOG" || fail "service python not passed"
+grep -q '^args=scripts/preflight_os_user_mapping.py --config .*/config.json$' "$PREFLIGHT_LOG" \
+    || fail "script and --config not passed intact"
+grep -q '^svc_env=openace$' "$PREFLIGHT_LOG" || fail "OPENACE_SERVICE_ACCOUNT not set for child"
+! grep -q '^print_error=' "$PREFLIGHT_LOG" || fail "unexpected error on success"
+ok "preflight runs with service user, interpreter, --config and env"
+
+: > "$PREFLIGHT_LOG"; PREFLIGHT_RC=1
+run_os_user_mapping_preflight "$TARGET_DIR" "$CFG_DIR" "openace" "/srv/venv/bin/python3"
+[ "$?" -eq 1 ] || fail "preflight failure rc must be 1"
+grep -Fq 'print_error=os_user workspace mapping preflight failed. Map each user to a regular host account (UID >= 1000) before starting the service.' "$PREFLIGHT_LOG" \
+    || fail "preflight failure message changed"
+ok "preflight failure preserves rc and error message"
+
+: > "$PREFLIGHT_LOG"; PREFLIGHT_RC=0
+run_os_user_mapping_preflight "$TARGET_DIR" "" "openace" "/srv/venv/bin/python3"
+[ "$?" -eq 0 ] || fail "no-config preflight rc"
+! grep -q -- '--config' "$PREFLIGHT_LOG" || fail "no-config call still has --config"
+ok "no-config call omits --config"
+
+MISSING_DIR="$TMPD/missing3521"; mkdir -p "$MISSING_DIR"
+: > "$PREFLIGHT_LOG"; PREFLIGHT_RC=1
+run_os_user_mapping_preflight "$MISSING_DIR" "$CFG_DIR" "openace" "/srv/venv/bin/python3"
+[ "$?" -eq 0 ] || fail "missing script must be silently skipped"
+[ ! -s "$PREFLIGHT_LOG" ] || fail "missing script invoked the helper"
+ok "missing preflight script is silently skipped"
+
+: > "$PREFLIGHT_LOG"; PREFLIGHT_RC=0
+run_os_user_mapping_preflight "$TARGET_DIR" "$CFG_DIR" "" "/srv/venv/bin/python3"
+[ "$?" -eq 0 ] || fail "empty service user rc"
+grep -q '^svc_user=$' "$PREFLIGHT_LOG" || fail "empty service user was not passed through"
+ok "empty service user is passed through (helper decides fallback)"
+
+# Real root branch: restore the real helper and explicitly redefine id/runuser.
+# The #3516 provisioning mock's id() returns 1 for `id -u` (no second arg),
+# which would take run_py_as_service_user's direct-execution fallback and
+# produce a false positive. Never reuse that mock here.
+eval "$REAL_RUN_PY"
+id() {
+    if [ "${1:-}" = "-u" ] && [ $# -eq 1 ]; then echo 0; return 0; fi
+    if [ "${1:-}" = "-u" ] && [ "${2:-}" = "openace" ]; then echo 1500; return 0; fi
+    if [ $# -ge 1 ] && [ "${1:-}" != "-u" ]; then return 0; fi
+    return 1
+}
+runuser() { printf 'runuser=%s\n' "$*" >> "$PREFLIGHT_LOG"; return 0; }
+
+: > "$PREFLIGHT_LOG"
+run_os_user_mapping_preflight "$TARGET_DIR" "$CFG_DIR" "openace" "/srv/venv/bin/python3"
+[ "$?" -eq 0 ] || fail "real root-branch preflight rc"
+grep -q '^runuser=-u openace -- /srv/venv/bin/python3 scripts/preflight_os_user_mapping.py --config .*/config.json$' "$PREFLIGHT_LOG" \
+    || fail "real root branch did not call runuser"
+! grep -q '^svc_user=' "$PREFLIGHT_LOG" || fail "stub helper still active"
+ok "real root branch uses runuser as the service account"
 exit 0
 EOS
 
