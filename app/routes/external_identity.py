@@ -83,6 +83,10 @@ def capabilities():
             ),
             "providers": sorted(exchange["providers"]),
             "max_ttl_seconds": exchange["max_ttl_seconds"],
+            # Issue #3501: same operator-policy list the /token route puts in
+            # the JWT claim (:191). Kept unsorted so probing and claim compare
+            # item-for-item; a point-in-time snapshot, not a grant.
+            "allowed_models": exchange["models"],
         }
         return jsonify(result)
     except DelegationDenied:

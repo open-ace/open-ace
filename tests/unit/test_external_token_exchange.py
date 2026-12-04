@@ -22,7 +22,7 @@ from flask import Flask
 # Captured at import time, before any fixture patches the module attribute:
 # the metering e2e needs the real QuotaManager bound to the fixture database.
 from app.modules.governance.quota_manager import QuotaManager as _RealQuotaManager
-from app.modules.workspace.external_identity import TOKEN_PATH, signature
+from app.modules.workspace.external_identity import PATH, TOKEN_PATH, signature
 from app.repositories.user_repo import UserRepository as _RealUserRepo
 from app.routes.external_identity import external_identity_bp
 
@@ -174,7 +174,7 @@ def exchange_app(tmp_path, monkeypatch):
     )
 
 
-def call(client, body, nonce, *, path=TOKEN_PATH, secret=_KEY):
+def call(client, body, nonce, *, path=TOKEN_PATH, secret=_KEY, issuer="host", audience="openace"):
     stamp = str(int(time.time()))
     raw = json.dumps(body, separators=(",", ":")).encode()
     return client.post(
@@ -182,11 +182,11 @@ def call(client, body, nonce, *, path=TOKEN_PATH, secret=_KEY):
         data=raw,
         content_type="application/json",
         headers={
-            "X-ACE-Issuer": "host",
+            "X-ACE-Issuer": issuer,
             "X-ACE-Time": stamp,
             "X-ACE-Nonce": nonce,
             "X-ACE-Signature": signature(
-                secret, "host", stamp, nonce, raw, path=path, audience="openace"
+                secret, issuer, stamp, nonce, raw, path=path, audience=audience
             ),
         },
     )
@@ -279,8 +279,6 @@ class TestTokenExchange:
         assert call(exchange_app.client, _BODY, _nonce()).status_code == 404
 
     def test_capabilities_reports_the_exchange_dry_run(self, exchange_app):
-        from app.modules.workspace.external_identity import PATH
-
         body = {"organization": "1", "user": "7", "login": "alice"}
         resp = call(exchange_app.client, body, _nonce(), path=PATH)
         assert resp.status_code == 200
@@ -289,6 +287,7 @@ class TestTokenExchange:
             "available": True,
             "providers": ["openai"],
             "max_ttl_seconds": 900,
+            "allowed_models": ["glm-5"],
         }
 
     def test_capabilities_exchange_unavailable_without_issuer_grants(self, tmp_path, monkeypatch):
@@ -350,12 +349,13 @@ class TestTokenExchange:
         app = Flask("probe")
         app.config["TESTING"] = True
         app.register_blueprint(external_identity_bp, url_prefix="/api")
-        from app.modules.workspace.external_identity import PATH
 
         body = {"organization": "1", "user": "7", "login": "alice"}
         resp = call(app.test_client(), body, _nonce(), path=PATH)
         assert resp.status_code == 200
-        assert resp.get_json()["exchange"]["available"] is False
+        exchange_payload = resp.get_json()["exchange"]
+        assert exchange_payload["available"] is False
+        assert exchange_payload["allowed_models"] == []
 
 
 class TestTokenExchangeFieldContract:
@@ -672,3 +672,218 @@ class _ValidatorBackedProxy:
 
     def resolve_api_key_for_scope(self, *args, **kwargs):
         return ("sk-metering-key-0123456789abcdef", "https://api.openai.com", 7, None, [])
+
+
+class TestCapabilitiesAllowedModels:
+    """Issue #3501: the capabilities probe exposes the issuer's model policy."""
+
+    def test_db_explicit_empty_models_reports_empty_list(self, app, monkeypatch):
+        """An explicit [] stored as SQL NULL loads back as [] and the probe
+        reports available=False with allowed_models=[] (no leakage, fail-closed)."""
+        from app.repositories import database, tenant_repo, user_repo
+        from app.repositories.database import Database
+        from app.repositories.external_issuer_repo import (
+            ExternalIdentityMappingRepository,
+            ExternalIssuerRepository,
+        )
+
+        monkeypatch.setenv("OPENACE_EXTERNAL_TOKEN_ENABLED", "1")
+        # Route replay uses the module-level get_connection (DEFAULT_SQLITE_PATH)
+        # while policy loading uses Database() (DATABASE_URL); the two point at
+        # different SQLite files. Pin replay to the test database where the
+        # schema was loaded.
+        monkeypatch.setattr(database, "get_connection", Database().get_connection)
+        with app.app_context():
+            # The app fixture creates all tables in unit-test.db; both
+            # repo.create() and _load_policy_from_db() use Database()
+            # against DATABASE_URL, so they share the same database.
+            repo = ExternalIssuerRepository()
+            repo.create(
+                issuer_id="host",
+                audience="openace",
+                # Legacy plaintext secret: the loader accepts it as-is,
+                # keeping this probe test independent of key-registry state.
+                secret_hash=_KEY.decode(),
+                allowed_providers=["openai"],
+                allowed_models=[],
+                max_ttl_seconds=900,
+            )
+            # repo.create() stores NULL when the list is empty.
+            assert repo.get_by_issuer_id("host").allowed_models is None
+            conn = Database().get_connection()
+            try:
+                row = conn.execute(
+                    "SELECT allowed_models FROM external_issuers WHERE issuer_id = 'host'"
+                ).fetchone()
+                assert row["allowed_models"] is None
+            finally:
+                conn.close()
+
+            ExternalIdentityMappingRepository().create(
+                issuer_id="host",
+                external_org="1",
+                external_user="7",
+                external_login="alice",
+                tenant_id=3,
+                user_id=9,
+            )
+            monkeypatch.setattr(
+                user_repo,
+                "UserRepository",
+                lambda: SimpleNamespace(
+                    get_user_by_id=lambda _: {"id": 9, "tenant_id": 3, "is_active": True}
+                ),
+            )
+            monkeypatch.setattr(
+                tenant_repo,
+                "TenantRepository",
+                lambda: SimpleNamespace(
+                    get_by_id=lambda _: SimpleNamespace(
+                        to_dict=lambda: {"id": 3, "status": "active"}
+                    )
+                ),
+            )
+
+            body = {"organization": "1", "user": "7", "login": "alice"}
+            resp = call(app.test_client(), body, _nonce(), path=PATH)
+            assert resp.status_code == 200, resp.get_data(as_text=True)
+            assert resp.get_json()["exchange"] == {
+                "available": False,
+                "providers": ["openai"],
+                "max_ttl_seconds": 900,
+                "allowed_models": [],
+            }
+
+    def test_two_issuers_do_not_leak_allowed_models(self, app, tmp_path, monkeypatch):
+        """Each issuer sees only its own model list; the other issuer's models,
+        providers and name never appear in the response."""
+        from app.repositories import database, tenant_repo, user_repo
+        from app.repositories.database import Database
+        from app.repositories.external_issuer_repo import ExternalIssuerRepository
+
+        # Same replay/DB connection pin as above.
+        monkeypatch.setattr(database, "get_connection", Database().get_connection)
+
+        key_a, key_b = b"a" * 32, b"b" * 32
+        sec_a, sec_b = tmp_path / "a.key", tmp_path / "b.key"
+        sec_a.write_bytes(key_a)
+        sec_a.chmod(0o600)
+        sec_b.write_bytes(key_b)
+        sec_b.chmod(0o600)
+        policy = tmp_path / "identity.json"
+        policy.write_text(
+            json.dumps(
+                {
+                    "issuers": [
+                        {
+                            "id": "issuer-a",
+                            "secret_file": str(sec_a),
+                            "audience": "openace",
+                            "allowed_providers": ["openai"],
+                            "allowed_models": ["glm-5"],
+                            "max_ttl_seconds": 900,
+                        },
+                        {
+                            "id": "issuer-b",
+                            "secret_file": str(sec_b),
+                            "audience": "openace",
+                            "allowed_providers": ["anthropic"],
+                            "allowed_models": ["claude-3"],
+                            "max_ttl_seconds": 900,
+                        },
+                    ],
+                    "mappings": [
+                        {
+                            "issuer": "issuer-a",
+                            "external_org": "1",
+                            "external_user": "7",
+                            "external_login": "alice",
+                            "tenant_id": 3,
+                            "user_id": 9,
+                        },
+                        {
+                            "issuer": "issuer-b",
+                            "external_org": "2",
+                            "external_user": "8",
+                            "external_login": "bob",
+                            "tenant_id": 4,
+                            "user_id": 10,
+                        },
+                    ],
+                }
+            )
+        )
+        policy.chmod(0o600)
+        monkeypatch.setenv("OPENACE_EXTERNAL_IDENTITY_POLICY_FILE", str(policy))
+        monkeypatch.setenv("OPENACE_EXTERNAL_TOKEN_ENABLED", "1")
+
+        with app.app_context():
+            # Pin the file-fallback path: no issuer rows in the database.
+            assert ExternalIssuerRepository().list_all() == []
+
+        accounts = {
+            9: {"id": 9, "tenant_id": 3, "is_active": True},
+            10: {"id": 10, "tenant_id": 4, "is_active": True},
+        }
+        tenants = {3: {"id": 3, "status": "active"}, 4: {"id": 4, "status": "active"}}
+        monkeypatch.setattr(
+            user_repo,
+            "UserRepository",
+            lambda: SimpleNamespace(get_user_by_id=lambda uid: accounts.get(uid)),
+        )
+        monkeypatch.setattr(
+            tenant_repo,
+            "TenantRepository",
+            lambda: SimpleNamespace(
+                get_by_id=lambda tid: SimpleNamespace(to_dict=lambda: tenants.get(tid))
+            ),
+        )
+
+        client = app.test_client()
+        body_a = {"organization": "1", "user": "7", "login": "alice"}
+        body_b = {"organization": "2", "user": "8", "login": "bob"}
+        nonce_a, nonce_b = _nonce(), _nonce()
+        assert nonce_a != nonce_b
+        resp_a = call(client, body_a, nonce_a, path=PATH, issuer="issuer-a", secret=key_a)
+        resp_b = call(client, body_b, nonce_b, path=PATH, issuer="issuer-b", secret=key_b)
+        assert resp_a.status_code == 200, resp_a.get_data(as_text=True)
+        assert resp_b.status_code == 200, resp_b.get_data(as_text=True)
+
+        payload_a, payload_b = resp_a.get_json(), resp_b.get_json()
+        ex_a, ex_b = payload_a["exchange"], payload_b["exchange"]
+        assert ex_a["allowed_models"] == ["glm-5"]
+        assert ex_b["allowed_models"] == ["claude-3"]
+        # No other issuer's models, providers or name leak into the whole
+        # response, not just the exchange sub-object.
+        assert "claude-3" not in json.dumps(payload_a)
+        assert "glm-5" not in json.dumps(payload_b)
+        assert "anthropic" not in json.dumps(payload_a)
+        assert "openai" not in json.dumps(payload_b)
+        assert "issuer-b" not in json.dumps(payload_a)
+        assert "issuer-a" not in json.dumps(payload_b)
+
+        # A signature made with the wrong issuer's secret is denied.
+        cross = call(client, body_a, _nonce(), path=PATH, issuer="issuer-a", secret=key_b)
+        assert cross.status_code == 403
+
+    def test_capabilities_token_and_policy_source_agree(self, exchange_app):
+        """The probe's allowed_models equals the value minted into the token
+        claim and the strategy source, using two distinct nonces."""
+        from app.modules.workspace.external_identity import load_policy_with_fallback
+
+        cap_nonce, tok_nonce = _nonce(), _nonce()
+        assert cap_nonce != tok_nonce
+        cap = call(
+            exchange_app.client,
+            {"organization": "1", "user": "7", "login": "alice"},
+            cap_nonce,
+            path=PATH,
+        )
+        tok = call(exchange_app.client, _BODY, tok_nonce, path=TOKEN_PATH)
+        assert cap.status_code == 200, cap.get_data(as_text=True)
+        assert tok.status_code == 200, tok.get_data(as_text=True)
+
+        cap_models = cap.get_json()["exchange"]["allowed_models"]
+        token_models = exchange_app.minted["extra_payload"]["allowed_models"]
+        source_models = load_policy_with_fallback()[3]["host"]["models"]
+        assert cap_models == token_models == source_models == ["glm-5"]
