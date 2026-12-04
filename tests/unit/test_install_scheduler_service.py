@@ -194,6 +194,14 @@ def test_scheduler_metrics_port_config_overrides_default(tmp_path):
     assert "Environment=SCHEDULER_METRICS_PORT=9095" in rendered
 
 
+@pytest.mark.parametrize("valid_port", ["1024", "65535"])
+def test_scheduler_metrics_port_accepts_boundaries(tmp_path, valid_port):
+    proc, rendered, calls = _render_scheduler_unit(tmp_path, metrics_port=valid_port)
+    assert proc.returncode == 0, proc.stderr
+    assert f"Environment=SCHEDULER_METRICS_PORT={valid_port}" in rendered
+    assert "WARN:Invalid SCHEDULER_METRICS_PORT" not in calls
+
+
 @pytest.mark.parametrize("invalid_port", ["abc", "80", "70000", "0"])
 def test_scheduler_metrics_port_invalid_value_falls_back_with_warning(tmp_path, invalid_port):
     proc, rendered, calls = _render_scheduler_unit(tmp_path, metrics_port=invalid_port)

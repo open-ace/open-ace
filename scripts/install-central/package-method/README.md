@@ -307,7 +307,7 @@ DB_PASSWORD=openace123    # PostgreSQL 密码
 INSTALL_SERVICE=yes       # 是否安装 systemd 服务
 SERVICE_PORT=19888         # Web 服务端口
 SERVICE_HOST=0.0.0.0      # Web 服务主机
-SCHEDULER_METRICS_PORT=9091  # scheduler 指标/健康端口（可选，默认 9091）
+SCHEDULER_METRICS_PORT=9091  # scheduler 指标/健康端口（可选，默认 9091；建议写在配置文件，sudo 环境可能剥离外部环境变量）
 
 # 多用户 Workspace 模式（可选）
 WORKSPACE_MULTI_USER_MODE=true    # 启用多用户模式

@@ -127,3 +127,30 @@ def test_metrics_port_from_environment(monkeypatch):
 
     monkeypatch.delenv("SCHEDULER_METRICS_PORT", raising=False)
     assert module.SchedulerWorker()._metrics_port == 9090
+
+
+def test_start_continues_to_schedulers_after_metrics_system_exit(caplog):
+    """The SystemExit must not skip scheduler startup (#3529)."""
+    caplog.set_level(logging.WARNING)
+    module = _load_worker()
+    instance = _new_worker(module)
+    serving = MagicMock()
+    serving.make_server.side_effect = SystemExit(1)
+
+    with (
+        patch.object(module, "Database", return_value=MagicMock()),
+        patch.object(module, "check_scheduler_tables_exist", return_value=True),
+        patch("app.repositories.database.is_postgresql", return_value=False),
+        patch("app.utils.security_mode.require_explicit_mode"),
+        patch.object(module.SchedulerWorker, "_check_schema_version"),
+        patch.object(module.SchedulerWorker, "_check_fetch_config_drift"),
+        patch.object(module.SchedulerWorker, "_start_schedulers") as start_schedulers,
+        patch.object(module.SchedulerWorker, "_register_signal_handlers"),
+        patch.object(module.SchedulerWorker, "_log_scheduler_status"),
+        patch.object(module.SchedulerWorker, "_run_loop"),
+        patch.dict(sys.modules, _metrics_modules(serving)),
+    ):
+        assert module.SchedulerWorker.start(instance) is None
+
+    start_schedulers.assert_called_once_with()
+    assert "Metrics server failed on port 9090" in caplog.text
