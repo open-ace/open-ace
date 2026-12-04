@@ -8,11 +8,16 @@ happens here (Issue #3130).
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
+from typing import Any
 
 RESERVED_UID_FLOOR = 1000
 RESERVED_ACCOUNTS = {"root"}
+
+_DSN_USERINFO_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)([^@\s/]+)@")
+_PASSWORD_PARAM_RE = re.compile(r"\b(password|passwd|pwd)=([^&\s]+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -26,6 +31,28 @@ class MappingFinding:
 
     def public_dict(self) -> dict[str, str]:
         return asdict(self)
+
+
+def sanitize_db_error(text: str) -> str:
+    """Redact connection credentials from a database error message."""
+    redacted = _DSN_USERINFO_RE.sub(r"\1***@", text)
+    return _PASSWORD_PARAM_RE.sub(r"\1=***", redacted)
+
+
+def normalize_mapping_row(row: Any) -> tuple[str, str | None]:
+    """Return (username, system_account) from a DB row of any supported shape.
+
+    psycopg2's RealDictRow is a Mapping and supports string keys only, whereas
+    sqlite3.Row, tuples and lists are positional. Decide by row shape instead
+    of mixing named and positional access on the same row.
+    """
+    if isinstance(row, Mapping):
+        username = row["username"]
+        account = row["system_account"]
+    else:
+        username = row[0]
+        account = row[1]
+    return (str(username), str(account) if account is not None else None)
 
 
 def validate_mapping(
@@ -130,8 +157,10 @@ def collect_db_findings() -> list[MappingFinding]:
     conn = db.get_connection()
     try:
         cur = conn.cursor()
-        cur.execute(db._convert_sql("SELECT username, system_account FROM users"))  # type: ignore[attr-defined]
-        rows = [(str(r[0]), str(r[1]) if r[1] is not None else None) for r in cur.fetchall()]
+        # This SELECT has no placeholders, so no dialect conversion is needed.
+        # The application database layer does not expose _convert_sql().
+        cur.execute("SELECT username, system_account FROM users")
+        rows = [normalize_mapping_row(r) for r in cur.fetchall()]
     finally:
         conn.close()
     service_account = os.environ.get("OPENACE_SERVICE_ACCOUNT") or os.environ.get(
