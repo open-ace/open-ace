@@ -1,4 +1,4 @@
-"""Shared DNS resolver stub for SSRF-related tests (Issue #3523)."""
+"""Shared DNS resolver stub for SSRF tests (#3523 regressions; shared via #3525)."""
 
 import socket
 

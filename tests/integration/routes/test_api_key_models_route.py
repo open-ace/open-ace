@@ -79,7 +79,7 @@ def test_fetch_models_route_with_default_resolver_returns_200(auth_client, monke
     import socket
 
     from app.modules.workspace.api_key_proxy import APIKeyProxyService
-    from tests._dns_resolver_stub import make_resolver
+    from tests.unit._dns_resolver_stub import make_resolver
 
     real_service = APIKeyProxyService.__new__(APIKeyProxyService)
     real_service.get_key_by_id_with_decrypted_key = MagicMock(

@@ -8,7 +8,7 @@ import pytest
 
 from app.modules.workspace.api_key_proxy import APIKeyProxyService
 from app.utils import llm_proxy_url_validator
-from tests._dns_resolver_stub import make_resolver
+from tests.unit._dns_resolver_stub import make_resolver
 
 
 @pytest.fixture
