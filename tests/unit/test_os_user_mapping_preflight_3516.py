@@ -391,8 +391,18 @@ def test_collect_db_findings_with_tuple_rows_reports_missing_account(fake_pwd, m
         ("passwd=SYNTHETIC_C", "SYNTHETIC_C", "passwd=***"),
         ("pwd=SYNTHETIC_D", "SYNTHETIC_D", "pwd=***"),
         ("password = SYNTHETIC_E", "SYNTHETIC_E", "password = ***"),
-        ('{"password": "SYNTHETIC_F"}', "SYNTHETIC_F", '"password": ***'),
+        ('{"password": "SYNTHETIC_F"}', "SYNTHETIC_F", '"password": "***"'),
+        (
+            '{"password": "SYNTHETIC_I with spaces"}',
+            "SYNTHETIC_I",
+            '"password": "***"',
+        ),
         ("pass=SYNTHETIC_G&PGPASSWORD=SYNTHETIC_H", "SYNTHETIC_G", "pass=***"),
+        (
+            "postgresql://user:SYNTHETIC_J@/ace?host=/socket",
+            "SYNTHETIC_J",
+            "***@",
+        ),
     ],
 )
 def test_sanitize_db_error_redacts_common_credential_forms(raw, secret, redacted_marker):
@@ -407,12 +417,15 @@ def test_sanitize_db_error_keeps_plain_diagnostics():
     assert VALIDATOR.sanitize_db_error("connection refused after 3 attempts") == (
         "connection refused after 3 attempts"
     )
+    assert VALIDATOR.sanitize_db_error("bypass=enabled") == "bypass=enabled"
 
 
 def test_normalize_mapping_row_mapping_without_column_names():
-    """Issue #3527: unusual drivers fall back to selection order, not a crash."""
-    row = _DictRow(username="admin", other="workspace-user")
-    assert VALIDATOR.normalize_mapping_row(row) == ("admin", "workspace-user")
-
-    with pytest.raises(ValueError):
-        VALIDATOR.normalize_mapping_row(_DictRow(username="admin"))
+    """Issue #3527: missing column names fail clearly instead of mispairing."""
+    for row in (
+        _DictRow(username="admin", other="workspace-user"),
+        _DictRow(id=7, username="admin"),
+        _DictRow(username="admin"),
+    ):
+        with pytest.raises(ValueError, match="username/system_account"):
+            VALIDATOR.normalize_mapping_row(row)
