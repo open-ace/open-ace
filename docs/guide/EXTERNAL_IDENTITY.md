@@ -97,8 +97,21 @@ A successful response includes `protocol`, `issuer`, `request_nonce`, mapped
 `/token` would grant this issuer right now, without consuming anything beyond
 the one nonce this call itself uses: `available` (bool — true only when the
 issuer's policy grants at least one provider and one model, *and*
-`OPENACE_EXTERNAL_TOKEN_ENABLED=1`), `providers` (sorted list) and
-`max_ttl_seconds`.
+`OPENACE_EXTERNAL_TOKEN_ENABLED=1`), `providers` (sorted list),
+`max_ttl_seconds` and `allowed_models` (the issuer's operator-policy model
+allow-list, returned as configured and unsorted — the same list `/token` puts
+in the JWT claim). The list contains only the authenticated issuer's own
+policy; no other issuer's grants are exposed. An empty list means no model is
+allowed, not "unrestricted". For an issuer with no configured policy the probe
+returns `200` with `allowed_models: []` and `available: false`.
+
+The `allowed_models` value is a point-in-time snapshot: policy is reloaded on
+every request and may change between this probe and the subsequent `/token`
+exchange. The decoded token claim is authoritative for the proxy's enforcement
+(see "Model allow-list" below), so callers must still handle `403
+model_not_allowed` on the first business request. Response integrity relies on
+TLS and on echoing `request_nonce` bound to the signed request; the HMAC itself
+covers the request, not the response body.
 
 This endpoint always reports `diagnosis_llm: false`, `agent_workspace: false`
 and `reason: governance_adapter_not_implemented`. It does not itself issue a
@@ -157,8 +170,11 @@ behaviors apply only to `session_type: "external"` requests:
   request (all message roles including tool results, Responses-API `input`
   and `instructions`, legacy `prompt`, Anthropic `tool_use`/`tool_result`
   blocks), not only `role: "user"` as for ordinary chat callers.
-- **Model allow-list.** The token carries the issuer's `allowed_models`. A
-  request naming a model outside that list, or naming no model at all, gets
+- **Model allow-list.** The token carries the issuer's `allowed_models` — the
+  authority the proxy enforces against. Callers can pre-check their model with
+  the `/capabilities` probe, but must treat the decoded token claim as
+  authoritative. A request naming a model outside that list, or naming no
+  model at all, gets
   `{"error": {"message": "Model not allowed for this caller", "type": "model_not_allowed"}}`,
   403.
 - **Liveness recheck.** Unlike other session types, an `external` token
@@ -178,7 +194,11 @@ cover both endpoints: signed accept / replay / unknown issuer / disabled for
 `/capabilities`; exchange mint, provider/ttl policy denial, the session kill
 switch, jti-scoped audit-failure revocation, and an end-to-end exchange →
 proxy call → metered usage → quota-visible test for `/token`. The replay
-store has a real-PostgreSQL integration test.
+store has a real-PostgreSQL integration test. capabilities tests additionally
+pin that `exchange.allowed_models` matches the `/token` claim (two distinct
+nonces), that two issuers cannot see each other's model lists (file-fallback
+path), and the four empty-policy semantics (file default, DB NULL, DB explicit
+`[]` stored as NULL, providers set but models empty).
 
 ---
 
@@ -263,8 +283,18 @@ Body：`organization`、`user`、`login`（均为字符串）。
 `capabilities`、`reason` 与 `exchange`——它是对 `/token` 当前会授予该 issuer
 什么的演练（dry run），除本次调用自身消耗的一个 nonce 外不消耗任何东西：
 `available`（布尔——仅当 issuer 策略授予至少一个 provider 与一个模型，*且*
-`OPENACE_EXTERNAL_TOKEN_ENABLED=1` 时为 true）、`providers`（排序后的列表）与
-`max_ttl_seconds`。
+`OPENACE_EXTERNAL_TOKEN_ENABLED=1` 时为 true）、`providers`（排序后的列表）、
+`max_ttl_seconds` 与 `allowed_models`（该 issuer 在 operator policy 中配置的
+模型白名单，按配置原样、不排序返回——即 `/token` 写入 JWT claim 的同一列表）。
+该列表只含当前已认证 issuer 自身的策略，不会暴露其他 issuer 的授权；空列表
+表示不允许任何模型，而非"不受限制"。对于未配置策略的 issuer，探测返回
+`200`、`allowed_models: []` 且 `available: false`。
+
+`allowed_models` 是一个时间点快照：策略按请求重新加载，在该探测与随后的
+`/token` 交换之间可能发生变化。代理执行以解码后的 token claim 为准（见下文
+"模型白名单"），因此调用方仍须处理首次业务请求上的 `403 model_not_allowed`。
+响应完整性依赖 TLS 以及回显绑定到已签名请求的 `request_nonce`；HMAC 本身覆盖
+的是请求，而非响应体。
 
 该端点始终报告 `diagnosis_llm: false`、`agent_workspace: false` 与 `reason:
 governance_adapter_not_implemented`。它本身不签发登录或模型 token——`/token`
@@ -314,8 +344,9 @@ token。
   还覆盖请求中所有承载文本的字段（含 tool result 在内的全部 message role、
   Responses API 的 `input` 与 `instructions`、legacy `prompt`、Anthropic 的
   `tool_use`/`tool_result` 块），而不像普通聊天调用方那样只扫 `role: "user"`。
-- **模型白名单。** token 携带 issuer 的 `allowed_models`。请求指定了白名单
-  之外的模型、或未指定模型，得到
+- **模型白名单。** token 携带 issuer 的 `allowed_models`，这是代理实际执行的
+  权威值。调用方可用 `/capabilities` 探测预检模型，但须以解码后的 token claim
+  为准。请求指定了白名单之外的模型、或未指定模型，得到
   `{"error": {"message": "Model not allowed for this caller", "type": "model_not_allowed"}}`，
   403。
 - **活跃性复查。** 与其他会话类型不同，`external` token 在每次代理调用时都
@@ -332,4 +363,7 @@ token。
 测试覆盖两个端点：`/capabilities` 的签名接受 / 重放 / 未知 issuer / 未启用；
 `/token` 的交换签发、provider/ttl 策略拒绝、会话 kill switch、按 jti 范围的
 审计失败撤销，以及一条 端到端 交换 → 代理调用 → 计量用量 → 配额可见 的测试。
-重放存储另有真实 PostgreSQL 集成测试。
+重放存储另有真实 PostgreSQL 集成测试。capabilities 测试还锁定
+`exchange.allowed_models` 与 `/token` claim 一致（两次不同 nonce）、两个 issuer
+之间模型列表互不可见（文件回退路径），以及四种空策略语义（文件缺省、DB NULL、
+DB 显式 `[]` 落库为 NULL、provider 有值而 models 为空）。

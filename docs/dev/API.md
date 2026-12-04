@@ -323,7 +323,7 @@ Platform administration: user lifecycle and quotas, Feishu/DingTalk organization
 | GET | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | Get an external identity issuer by primary key. |
 | PUT | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | Update an external identity issuer. |
 | DELETE | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | Delete an external identity issuer and its mappings. |
-| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | platform_admin_required | Update the issuer's allowed_models (effective on next token exchange). |
+| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | platform_admin_required | Update the issuer's allowed_models (effective on the next capabilities probe and token exchange; policy is reloaded per request). |
 | GET | `/api/admin/dingtalk/sync/lock-state` | admin_required | Inspect the DingTalk org-sync advisory lock (holder pid + hold time). |
 | POST | `/api/admin/dingtalk/sync/release-lock` | admin_required | Forcefully release a stuck DingTalk org-sync advisory lock. |
 | POST | `/api/admin/feishu/sync` | admin_required | Manually trigger a Feishu organization sync. |
@@ -583,12 +583,12 @@ Session login/logout, password change and current-user profile.
 
 ### External identity integration (`/api/integrations/external`)
 
-Default-off bridge for trusted external identity issuers. Both endpoints authenticate each request by its HMAC-SHA256 signature (`X-ACE-Issuer`/`X-ACE-Time`/`X-ACE-Nonce`/`X-ACE-Signature` headers, database-backed replay protection) — no cookie, bearer token, browser origin or query identity is ever accepted, hence the `-` Auth column. The policy file (`OPENACE_EXTERNAL_IDENTITY_POLICY_FILE`) gates the whole family: without it both endpoints return `404`.
+Default-off bridge for trusted external identity issuers. Both endpoints authenticate each request by its HMAC-SHA256 signature (`X-ACE-Issuer`/`X-ACE-Time`/`X-ACE-Nonce`/`X-ACE-Signature` headers, database-backed replay protection) — no cookie, bearer token, browser origin or query identity is ever accepted, hence the `-` Auth column. Issuer policy is loaded database-first with file fallback (`OPENACE_EXTERNAL_IDENTITY_POLICY_FILE`); both endpoints return `404` only when neither source yields any issuer. Invalid database rows fail closed instead of reviving the file policy.
 
 | Method | Path | Auth | Description |
 |--------|-------|------|-------------|
-| POST | `/api/integrations/external/capabilities` | - | Read-only probe: verifies the signed request and reports the mapped issuer identity plus whether the token exchange is available (providers and models configured and `OPENACE_EXTERNAL_TOKEN_ENABLED=1`); consumes nothing. |
-| POST | `/api/integrations/external/token` | - | Exchange a signed request for a short-lived scoped proxy token for the mapped user (`openace-external-v1`); idempotent per external identity, audited, returns the token, expiry and the fixed LLM proxy path. Returns `404` unless the policy file and `OPENACE_EXTERNAL_TOKEN_ENABLED=1` are set. |
+| POST | `/api/integrations/external/capabilities` | - | Read-only probe: verifies the signed request, reports the mapped issuer identity, that issuer's configured `allowed_models` (as configured, unsorted — the same list the token claim carries), plus whether the token exchange is available (providers and models configured and `OPENACE_EXTERNAL_TOKEN_ENABLED=1`); consumes nothing. |
+| POST | `/api/integrations/external/token` | - | Exchange a signed request for a short-lived scoped proxy token for the mapped user (`openace-external-v1`); idempotent per external identity, audited, returns the token, expiry and the fixed LLM proxy path. Returns `404` unless issuer policy exists (database-first, file fallback) and `OPENACE_EXTERNAL_TOKEN_ENABLED=1` is set. |
 
 ### Other endpoints
 
@@ -1034,7 +1034,7 @@ SSO 提供商注册（OAuth2/OIDC/SAML）、登录流程、SAML 元数据/ACS/SL
 | GET | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | 按主键获取外部身份签发者。 |
 | PUT | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | 更新外部身份签发者。 |
 | DELETE | `/api/admin/external-issuers/<int:issuer_pk>` | platform_admin_required | 删除外部身份签发者及其映射。 |
-| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | platform_admin_required | 更新签发者的 allowed_models（下次令牌交换即生效）。 |
+| PUT | `/api/admin/external-issuers/<int:issuer_pk>/models` | platform_admin_required | 更新签发者的 allowed_models（下次 capabilities 探测与令牌交换即生效；策略按请求重新加载）。 |
 | GET | `/api/admin/dingtalk/sync/lock-state` | admin_required | 查看钉钉组织同步咨询锁状态（持有者 PID 与持锁时长）。 |
 | POST | `/api/admin/dingtalk/sync/release-lock` | admin_required | 强制释放卡死的钉钉组织同步咨询锁。 |
 | POST | `/api/admin/feishu/sync` | admin_required | 手动触发飞书组织架构同步。 |
@@ -1294,12 +1294,12 @@ AI 请求数（assistant 响应）统计：今日、趋势、按工具、按用�
 
 ### 外部身份集成（`/api/integrations/external`）
 
-默认关闭的可信外部身份发行方接入桥。两个端点都按每请求的 HMAC-SHA256 签名认证（`X-ACE-Issuer`/`X-ACE-Time`/`X-ACE-Nonce`/`X-ACE-Signature` 请求头，数据库防重放）——不接受任何 Cookie、Bearer 令牌、浏览器 Origin 或查询参数身份，因此 Auth 列为 `-`。策略文件（`OPENACE_EXTERNAL_IDENTITY_POLICY_FILE`）门控整个族：未配置时两个端点均返回 `404`。
+默认关闭的可信外部身份发行方接入桥。两个端点都按每请求的 HMAC-SHA256 签名认证（`X-ACE-Issuer`/`X-ACE-Time`/`X-ACE-Nonce`/`X-ACE-Signature` 请求头，数据库防重放）——不接受任何 Cookie、Bearer 令牌、浏览器 Origin 或查询参数身份，因此 Auth 列为 `-`。发行方策略按数据库优先、文件回退加载（`OPENACE_EXTERNAL_IDENTITY_POLICY_FILE`）；仅当两个来源都没有任何 issuer 时两个端点才返回 `404`。数据库中无效的行会 fail-closed，不会回退启用旧策略文件。
 
 | Method | Path | Auth | Description |
 |--------|-------|------|-------------|
-| POST | `/api/integrations/external/capabilities` | - | 只读探测：验证签名请求，返回映射的发行方身份，以及令牌交换是否可用（已配置 providers 与 models 且 `OPENACE_EXTERNAL_TOKEN_ENABLED=1`）；不消耗任何状态。 |
-| POST | `/api/integrations/external/token` | - | 将签名请求交换为映射用户的短期限定范围代理令牌（`openace-external-v1`）；按外部身份幂等、写入审计，返回令牌、过期时间与固定的 LLM 代理路径。未配置策略文件或 `OPENACE_EXTERNAL_TOKEN_ENABLED=1` 时返回 `404`。 |
+| POST | `/api/integrations/external/capabilities` | - | 只读探测：验证签名请求，返回映射的发行方身份、该发行方配置的 `allowed_models`（原样、不排序，与令牌 claim 中为同一列表），以及令牌交换是否可用（已配置 providers 与 models 且 `OPENACE_EXTERNAL_TOKEN_ENABLED=1`）；不消耗任何状态。 |
+| POST | `/api/integrations/external/token` | - | 将签名请求交换为映射用户的短期限定范围代理令牌（`openace-external-v1`）；按外部身份幂等、写入审计，返回令牌、过期时间与固定的 LLM 代理路径。仅当发行方策略存在（数据库优先、文件回退）且 `OPENACE_EXTERNAL_TOKEN_ENABLED=1` 时可用，否则返回 `404`。 |
 
 ### 其他端点
 
