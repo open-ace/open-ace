@@ -588,4 +588,62 @@ describe('SSOSettings LDAP provider form', () => {
     expect(payload.extra_params?.base_dn).toBe('dc=example,dc=com');
     expect(payload.extra_params).not.toHaveProperty('bind_password');
   });
+
+  it('rejects unsupported group mapping target types', async () => {
+    render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Add Provider/i }));
+
+    const typeSelect = screen
+      .getAllByRole('combobox')
+      .find((element) => Array.from(element.options).some((option) => option.value === 'ldap'));
+    fireEvent.change(typeSelect!, { target: { value: 'ldap' } });
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(document.getElementById('register-base_dn')!, {
+      target: { value: 'dc=example,dc=com' },
+    });
+    fireEvent.change(document.getElementById('register-group-mappings')!, {
+      target: {
+        value: JSON.stringify([
+          {
+            group_dn: 'cn=Admins,dc=example,dc=com',
+            target_type: 'org',
+            target_value: '1',
+          },
+        ]),
+      },
+    });
+
+    const registerButton = screen
+      .getAllByRole('button', { name: /Register/i })
+      .find((button) => button.getAttribute('type') === 'submit');
+    fireEvent.click(registerButton!);
+
+    expect(ssoApi.registerProvider).not.toHaveBeenCalled();
+  });
+
+  it('requires a bind password when service-account search is enabled', async () => {
+    render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Add Provider/i }));
+
+    const typeSelect = screen
+      .getAllByRole('combobox')
+      .find((element) => Array.from(element.options).some((option) => option.value === 'ldap'));
+    fireEvent.change(typeSelect!, { target: { value: 'ldap' } });
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(document.getElementById('register-base_dn')!, {
+      target: { value: 'dc=example,dc=com' },
+    });
+    fireEvent.click(document.getElementById('register-search_bind_mode')!);
+
+    const registerButton = screen
+      .getAllByRole('button', { name: /Register/i })
+      .find((button) => button.getAttribute('type') === 'submit');
+    fireEvent.click(registerButton!);
+
+    expect(ssoApi.registerProvider).not.toHaveBeenCalled();
+  });
 });
