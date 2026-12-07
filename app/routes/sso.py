@@ -21,6 +21,7 @@ from app.auth.decorators import admin_required, auth_required, public_endpoint
 from app.models.user import User
 from app.modules.governance.audit_logger import AuditAction, AuditLogger
 from app.modules.sso.manager import SSOManager
+from app.modules.sso.manager import RegisterResult
 from app.modules.sso.provider import get_provider_config, list_providers
 from app.modules.sso.saml import NSMAP, SAML_ASSERTION_NS, SAML_PROTOCOL_NS, SAML_SUCCESS_STATUS
 from app.repositories.database import adapt_boolean_value
@@ -436,6 +437,52 @@ def sanitize_config_for_audit(config: dict[str, Any]) -> dict[str, Any]:
     return sanitized
 
 
+def _validate_ldap_target_tenants(
+    extra_params: dict[str, Any] | None,
+    effective_tenant_id: int | None,
+    provider_tenant_id: int | None = None,
+) -> tuple[bool, str | None]:
+    """Validate LDAP fields that can redirect writes into another tenant.
+
+    Only platform administrators (``admin`` / ``platform_admin``) may target
+    an arbitrary existing tenant. Tenant admins are limited to their own
+    tenant (or the provider's owning tenant during an update).
+    """
+    params = extra_params or {}
+    values: list[tuple[str, int]] = []
+    for key in ("default_tenant_id", "org_sync_tenant_id"):
+        raw = params.get(key)
+        if raw is None or raw == "":
+            continue
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return False, f"{key} must be a positive integer"
+        if value <= 0:
+            return False, f"{key} must be a positive integer"
+        values.append((key, value))
+
+    if not values:
+        return True, None
+
+    user = user_repo.get_user_by_id(g.user_id)
+    role = user.get("role") if user else None
+    allowed_tenant = provider_tenant_id if provider_tenant_id is not None else effective_tenant_id
+
+    for key, value in values:
+        if User.is_platform_admin_role(role):
+            row = get_sso_manager().db.fetch_one(
+                "SELECT id FROM tenants WHERE id = ?",
+                (value,),
+            )
+            if not row:
+                return False, f"Tenant {value} does not exist"
+            continue
+        if allowed_tenant is None or value != int(allowed_tenant):
+            return False, f"无权为 {key} 配置其他租户"
+    return True, None
+
+
 def _get_client_ip() -> str | None:
     """Get client IP address from request."""
     forwarded_for = request.headers.get("X-Forwarded-For")
@@ -535,7 +582,7 @@ def get_provider_detail(provider_name: str):
             "token_url": config_data.get("token_url", ""),
             "userinfo_url": config_data.get("userinfo_url"),
             "issuer_url": config_data.get("issuer_url"),
-            "extra_params": sanitize_config_for_audit(config_data.get("extra_params", {})),
+            "extra_params": sanitize_config_for_audit(config_data).get("extra_params", {}),
             "created_at": (
                 row.get("created_at").isoformat()
                 if isinstance(row.get("created_at"), datetime)
@@ -618,37 +665,48 @@ def register_provider():
     if not allowed:
         return jsonify({"error": error}), 403
 
-    success = False
+    predefined_config = None
     if data.get("predefined"):
-        # Get override URLs for Okta/Auth0
-        authorization_url = data.get("authorization_url")
-        token_url = data.get("token_url")
-        userinfo_url = data.get("userinfo_url")
-
         predefined_config = get_provider_config(provider_name)
         if not predefined_config:
             return jsonify({"error": f"Unknown predefined provider: {provider_name}"}), 400
 
-        # Use override URLs if provided, otherwise use predefined defaults
-        success = get_sso_manager().register_provider(
+    resolved_type = (
+        predefined_config["provider_type"] if predefined_config is not None else provider_type
+    )
+    is_ldap = resolved_type == "ldap"
+
+    if is_ldap and data.get("extra_params"):
+        allowed_target, target_error = _validate_ldap_target_tenants(
+            data.get("extra_params"), effective_tenant_id
+        )
+        if not allowed_target:
+            return jsonify({"error": target_error}), 403 if "无权" in str(target_error) else 400
+
+    if data.get("predefined"):
+        # LDAP predefined configs do not carry OAuth URLs; use safe defaults.
+        assert predefined_config is not None
+        result = get_sso_manager().register_provider(
             name=provider_name,
-            provider_type=predefined_config["provider_type"],
+            provider_type=resolved_type,
             client_id=client_id,
             client_secret=client_secret,
-            authorization_url=authorization_url or predefined_config["authorization_url"],
-            token_url=token_url or predefined_config["token_url"],
-            userinfo_url=userinfo_url or predefined_config.get("userinfo_url"),
+            authorization_url=data.get("authorization_url")
+            or predefined_config.get("authorization_url", ""),
+            token_url=data.get("token_url") or predefined_config.get("token_url", ""),
+            userinfo_url=data.get("userinfo_url") or predefined_config.get("userinfo_url"),
             redirect_uri=redirect_uri,
             scope=data.get("scope") or predefined_config.get("scope"),
             issuer_url=data.get("issuer_url") or predefined_config.get("issuer_url"),
             tenant_id=effective_tenant_id,
             extra_params=data.get("extra_params"),
+            enforce_tenant_scope=is_ldap,
         )
     else:
         # Custom provider
-        success = get_sso_manager().register_provider(
+        result = get_sso_manager().register_provider(
             name=provider_name,
-            provider_type=provider_type,
+            provider_type=resolved_type,
             client_id=client_id,
             client_secret=client_secret,
             authorization_url=data.get("authorization_url", ""),
@@ -659,28 +717,31 @@ def register_provider():
             issuer_url=data.get("issuer_url"),
             tenant_id=effective_tenant_id,
             extra_params=data.get("extra_params"),
+            enforce_tenant_scope=is_ldap,
         )
 
-    if success:
-        # Audit log
-        get_audit_logger().log(
-            action=AuditAction.SYSTEM_CONFIG_CHANGE.value,
-            user_id=g.user_id,
-            username=g.user.get("username"),
-            resource_type="sso_provider",
-            resource_id=provider_name,
-            details={
-                "operation": "register",
-                "provider_name": provider_name,
-                "tenant_id": effective_tenant_id,
-                "is_predefined": data.get("predefined", False),
-            },
-            ip_address=_get_client_ip(),
-        )
-
-        return jsonify({"message": f"Provider {provider_name} registered successfully"}), 201
-    else:
+    if result is RegisterResult.CONFLICT:
+        return jsonify({"error": "Provider name is already owned by another tenant"}), 409
+    if result is not RegisterResult.SUCCESS:
         return jsonify({"error": "Failed to register provider"}), 500
+
+    # Audit log
+    get_audit_logger().log(
+        action=AuditAction.SYSTEM_CONFIG_CHANGE.value,
+        user_id=g.user_id,
+        username=g.user.get("username"),
+        resource_type="sso_provider",
+        resource_id=provider_name,
+        details={
+            "operation": "register",
+            "provider_name": provider_name,
+            "tenant_id": effective_tenant_id,
+            "is_predefined": data.get("predefined", False),
+        },
+        ip_address=_get_client_ip(),
+    )
+
+    return jsonify({"message": f"Provider {provider_name} registered successfully"}), 201
 
 
 @sso_bp.route("/providers/<provider_name>", methods=["PUT"])
@@ -804,6 +865,11 @@ def update_provider(provider_name: str):
         transport_error = LDAPProvider.validate_transport(update_extra)
         if transport_error:
             return jsonify({"error": transport_error}), 400
+        allowed_target, target_error = _validate_ldap_target_tenants(
+            update_extra, existing.get("tenant_id"), existing.get("tenant_id")
+        )
+        if not allowed_target:
+            return jsonify({"error": target_error}), 403 if "无权" in str(target_error) else 400
 
     # Update provider
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -999,14 +1065,17 @@ def reset_provider_to_defaults(provider_name: str):
     except Exception:
         return jsonify({"error": "Failed to parse existing configuration"}), 500
 
+    if existing.get("provider_type") == "ldap" or existing_config.get("provider_type") == "ldap":
+        return jsonify({"error": "LDAP providers cannot be reset to defaults"}), 409
+
     # Reset to predefined defaults, keeping client_id and client_secret
     new_config = {
         "name": provider_name,
         "provider_type": predefined_config["provider_type"],
         "client_id": existing_config.get("client_id", ""),
         "client_secret": existing_config.get("client_secret", ""),
-        "authorization_url": predefined_config["authorization_url"],
-        "token_url": predefined_config["token_url"],
+        "authorization_url": predefined_config.get("authorization_url", ""),
+        "token_url": predefined_config.get("token_url", ""),
         "userinfo_url": predefined_config.get("userinfo_url"),
         "redirect_uri": existing_config.get("redirect_uri"),
         "scope": predefined_config.get("scope", ["openid", "profile", "email"]),
@@ -1112,9 +1181,11 @@ def test_provider_connection(provider_name: str):
             config.get("extra_params") if isinstance(config.get("extra_params"), dict) else {}
         )
 
-        # Test authorization_url
+        # Test authorization_url. LDAP has no OAuth authorization endpoint.
         auth_url = config.get("authorization_url", "")
-        if auth_url:
+        if provider_type == "ldap":
+            results.append({"check": "authorization_url", "success": True, "skipped": True})
+        elif auth_url:
             url_result = _test_url_accessible(auth_url)
             results.append(
                 {
@@ -1237,9 +1308,11 @@ def test_provider_connection(provider_name: str):
             )
             all_passed = False
 
-        # Validate client_id format
+        # Validate client_id format (LDAP has no client id)
         client_id = config.get("client_id", "")
-        if not client_id or len(client_id) < 10:
+        if provider_type == "ldap":
+            results.append({"check": "client_id", "success": True, "skipped": True})
+        elif not client_id or len(client_id) < 10:
             results.append(
                 {
                     "check": "client_id",
@@ -1258,8 +1331,8 @@ def test_provider_connection(provider_name: str):
 
         # Validate scope
         scope = config.get("scope", [])
-        if provider_type == "saml":
-            results.append({"check": "scope", "success": True})
+        if provider_type in ("saml", "ldap"):
+            results.append({"check": "scope", "success": True, "skipped": provider_type == "ldap"})
         elif not scope or not isinstance(scope, list) or len(scope) == 0:
             results.append(
                 {
@@ -1431,7 +1504,7 @@ def export_providers():
                     "token_url": config.get("token_url", ""),
                     "userinfo_url": config.get("userinfo_url"),
                     "issuer_url": config.get("issuer_url"),
-                    "extra_params": sanitize_config_for_audit(config.get("extra_params", {})),
+                    "extra_params": sanitize_config_for_audit(config).get("extra_params", {}),
                     "created_at": row.get("created_at"),
                     "updated_at": row.get("updated_at"),
                 }
