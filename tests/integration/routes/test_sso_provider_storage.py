@@ -593,3 +593,60 @@ def test_ldap_update_requires_bind_secret_when_enabling_group_mapping(client, ss
     )
     assert resp.status_code == 400
     assert "bind password" in resp.get_json()["error"]
+
+
+def test_predefined_ldap_registration_cannot_bypass_ldap_validation(client, sso_manager):
+    """A false provider_type must not skip predefined LDAP validation."""
+    resp = client.post(
+        "/api/sso/providers",
+        headers={"Authorization": "Bearer t"},
+        json={"name": "ldap", "predefined": True, "provider_type": "oauth2"},
+    )
+    assert resp.status_code == 400
+    assert "server_url" in resp.get_json()["error"]
+
+
+def test_ldap_registration_rejects_invalid_group_mapping_target(client, sso_manager):
+    resp = client.post(
+        "/api/sso/providers",
+        headers={"Authorization": "Bearer t"},
+        json={
+            "name": "corporate-ad",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=Admins,dc=example,dc=com",
+                        "target_type": "org",
+                        "target_value": "1",
+                    }
+                ],
+            },
+        },
+    )
+    assert resp.status_code == 400
+    assert "target_type" in resp.get_json()["error"]
+
+
+def test_tenant_admin_cannot_register_ldap_for_another_tenant(client, sso_manager):
+    with patch(
+        "app.routes.sso.user_repo.get_user_by_id",
+        return_value={"role": "tenant_admin", "tenant_id": 1},
+    ):
+        resp = client.post(
+            "/api/sso/providers",
+            headers={"Authorization": "Bearer t"},
+            json={
+                "name": "corporate-ad",
+                "provider_type": "ldap",
+                "tenant_id": 2,
+                "extra_params": {
+                    "server_url": "ldaps://ad.example.com",
+                    "base_dn": "dc=example,dc=com",
+                },
+            },
+        )
+    assert resp.status_code == 403
+    assert "无权" in resp.get_json()["error"]
