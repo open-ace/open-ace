@@ -119,6 +119,10 @@ vi.mock('@/api', () => ({
     }),
     registerProvider: vi.fn(),
     disableProvider: vi.fn(),
+    enableProvider: vi.fn(),
+    getProviderDetail: vi.fn(),
+    updateProvider: vi.fn(),
+    testProviderConnection: vi.fn(),
   },
   systemApi: {
     getSSOEnabled: vi.fn().mockResolvedValue({ sso_enabled: false }),
@@ -645,5 +649,34 @@ describe('SSOSettings LDAP provider form', () => {
     fireEvent.click(registerButton!);
 
     expect(ssoApi.registerProvider).not.toHaveBeenCalled();
+  });
+
+  it('requires a bind password when editing enables service-account search', async () => {
+    vi.mocked(ssoApi.getProviders).mockResolvedValueOnce({
+      registered: [{ name: 'corporate-ad', type: 'ldap', is_enabled: true }],
+      predefined: [],
+    });
+    vi.mocked(ssoApi.getProviderDetail).mockResolvedValueOnce({
+      name: 'corporate-ad',
+      type: 'ldap',
+      is_enabled: true,
+      extra_params: {
+        server_url: 'ldaps://ad.example.com',
+        base_dn: 'dc=example,dc=com',
+      },
+    });
+
+    render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'edit' }));
+    await vi.waitFor(() => expect(document.getElementById('edit-server_url')).not.toBeNull());
+
+    const editSaveButton = () =>
+      screen
+        .getAllByRole('button', { name: /save/i })
+        .find((button) => button.getAttribute('form') === 'edit-provider-form');
+    fireEvent.click(document.getElementById('edit-search_bind_mode')!);
+    fireEvent.click(editSaveButton()!);
+
+    expect(ssoApi.updateProvider).not.toHaveBeenCalled();
   });
 });
