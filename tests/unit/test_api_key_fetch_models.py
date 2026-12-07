@@ -1,4 +1,4 @@
-"""Unit tests for upstream model fetching (Issue #3510, #3523)."""
+"""Unit tests for upstream model fetching (Issue #3510, #3523, #3533)."""
 
 import socket
 from ipaddress import IPv4Address
@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.modules.workspace.api_key_proxy import APIKeyProxyService
+from app.modules.workspace.api_key_proxy import APIKeyProxyService, build_models_url
 from app.utils import llm_proxy_url_validator
 from tests.unit._dns_resolver_stub import make_resolver
 
@@ -104,6 +104,106 @@ def test_base_url_with_v1_suffix(service):
     assert mock_request.call_args.kwargs["url"] == "https://example.com/v1/models"
 
 
+# Issue #3533: versioned base URLs and inline (unsaved) key support.
+@pytest.mark.parametrize(
+    ("base_url", "expected"),
+    [
+        (None, "https://api.openai.com/v1/models"),
+        ("https://example.com", "https://example.com/v1/models"),
+        ("https://example.com/", "https://example.com/v1/models"),
+        ("https://example.com/v1", "https://example.com/v1/models"),
+        ("https://example.com/v2", "https://example.com/v2/models"),
+        ("https://example.com/v4", "https://example.com/v4/models"),
+        ("https://example.com/paas/v4/", "https://example.com/paas/v4/models"),
+        ("https://example.com/v1/models", "https://example.com/v1/models"),
+        ("https://example.com/v1/models?x=1", "https://example.com/v1/models?x=1"),
+        ("https://example.com/v1?x=1", "https://example.com/v1/models?x=1"),
+        ("https://example.com/paas/v4?x=1", "https://example.com/paas/v4/models?x=1"),
+    ],
+)
+def test_build_models_url(base_url, expected):
+    assert build_models_url(base_url, "https://api.openai.com") == expected
+
+
+def test_build_models_url_with_model():
+    assert (
+        build_models_url("https://example.com/paas/v4", "https://api.openai.com", with_model="m1")
+        == "https://example.com/paas/v4/models/m1"
+    )
+
+
+@pytest.mark.parametrize("base_url", ["https://example.com/paas/v4", "https://example.com/v4/"])
+def test_fetch_models_versioned_base_url(service, base_url):
+    """A /vN base URL must not get a second /v1 appended (Issue #3533)."""
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=_key_info(base_url=base_url))
+    with (
+        patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+        patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+    ):
+        _setup_request(mock_validate, mock_request)
+        result = service.fetch_upstream_models(key_id=1, tenant_id=7)
+    assert result["ok"] is True
+    assert mock_request.call_args.kwargs["url"] == f"{base_url.rstrip('/')}/models"
+
+
+def test_inline_key_fetches_without_db_lookup(service):
+    """Unsaved form values are used in memory and never read from the DB."""
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=None)
+    with (
+        patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+        patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+    ):
+        _setup_request(
+            mock_validate,
+            mock_request,
+            payload={"data": [{"id": "m1", "name": "Model 1"}]},
+        )
+        result = service.fetch_upstream_models(
+            key_id=0,
+            tenant_id=7,
+            inline={
+                "api_key": "inline-secret",
+                "base_url": "https://example.com/paas/v4",
+                "provider": "openai",
+            },
+        )
+    assert result["ok"] is True
+    assert result["models"] == [{"id": "m1", "name": "Model 1"}]
+    assert "inline-secret" not in str(result)
+    service.get_key_by_id_with_decrypted_key.assert_not_called()
+    assert mock_request.call_args.kwargs["url"] == "https://example.com/paas/v4/models"
+    assert mock_request.call_args.kwargs["headers"]["Authorization"] == "Bearer inline-secret"
+
+
+def test_empty_inline_key_falls_back_to_saved_key(service):
+    """Leaving the form key blank keeps the original saved-key behavior."""
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=_key_info())
+    with (
+        patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+        patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+    ):
+        _setup_request(mock_validate, mock_request)
+        result = service.fetch_upstream_models(
+            key_id=1, tenant_id=7, inline={"api_key": "", "base_url": "", "provider": "openai"}
+        )
+    assert result["ok"] is True
+    service.get_key_by_id_with_decrypted_key.assert_called_once_with(7, 1)
+    assert mock_request.call_args.kwargs["url"] == "https://api.openai.com/v1/models"
+
+
+def test_inline_key_unsupported_provider_still_rejected(service):
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=None)
+    result = service.fetch_upstream_models(
+        key_id=0,
+        tenant_id=7,
+        inline={"api_key": "inline-secret", "base_url": "", "provider": "anthropic"},
+    )
+    assert result["ok"] is False
+    assert result["supported"] is False
+    assert result["error_type"] == "unsupported_protocol"
+    assert "inline-secret" not in str(result)
+
+
 def test_ssrf_blocked(service):
     service.get_key_by_id_with_decrypted_key = MagicMock(return_value=_key_info())
     with (
@@ -116,6 +216,52 @@ def test_ssrf_blocked(service):
     assert result["error_type"] == "ssrf_blocked"
     mock_audit.assert_called_once()
     mock_request.assert_not_called()
+
+
+def test_inline_key_ssrf_blocked(service):
+    """Issue #3533: inline values must not bypass the SSRF guard."""
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=None)
+    with (
+        patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+        patch("app.utils.llm_proxy_url_validator.audit_blocked_url") as mock_audit,
+        patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+    ):
+        mock_validate.return_value = MagicMock(allowed=False, error="blocked private address")
+        result = service.fetch_upstream_models(
+            key_id=0,
+            tenant_id=7,
+            inline={
+                "api_key": "inline-secret",
+                "base_url": "https://internal.example.com/v4",
+                "provider": "openai",
+            },
+        )
+    assert result["error_type"] == "ssrf_blocked"
+    assert "inline-secret" not in str(result)
+    mock_audit.assert_called_once()
+    mock_request.assert_not_called()
+
+
+def test_inline_key_not_echoed_on_upstream_error(service):
+    """Issue #3533: a failing upstream must not leak the inline key."""
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=None)
+    with (
+        patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+        patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+    ):
+        _setup_request(mock_validate, mock_request, status=401)
+        result = service.fetch_upstream_models(
+            key_id=0,
+            tenant_id=7,
+            inline={
+                "api_key": "inline-secret",
+                "base_url": "https://example.com/v4",
+                "provider": "openai",
+            },
+        )
+    assert result["ok"] is False
+    assert result["error_type"] == "auth_failed"
+    assert "inline-secret" not in str(result)
 
 
 @pytest.mark.parametrize(

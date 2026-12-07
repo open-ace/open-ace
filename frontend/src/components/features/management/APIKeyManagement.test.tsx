@@ -7,6 +7,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 const mutateAsync = vi.fn();
 const refetch = vi.fn();
+let fetchModelsMutate: ReturnType<typeof vi.fn>;
 
 vi.mock('@/store', () => ({ useLanguage: () => 'en' }));
 vi.mock('@/i18n', () => ({
@@ -98,15 +99,18 @@ vi.mock('@/components/common', () => ({
     isOpen,
     children,
     title,
+    footer,
   }: {
     isOpen: boolean;
     children: React.ReactNode;
     title: string;
+    footer?: React.ReactNode;
   }) =>
     isOpen ? (
       <div role="dialog">
         <h2>{title}</h2>
         {children}
+        {footer}
       </div>
     ) : null,
   TextInput: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
@@ -148,15 +152,7 @@ vi.mock('@/hooks', () => ({
   useUpdateApiKey: () => ({ mutateAsync, isPending: false }),
   useDeleteApiKey: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useFetchApiKeyModels: () => ({
-    mutateAsync: vi.fn().mockResolvedValue({
-      data: {
-        ok: true,
-        models: [
-          { id: 'm1', name: 'Model 1' },
-          { id: 'm2', name: 'Model 2' },
-        ],
-      },
-    }),
+    mutateAsync: fetchModelsMutate,
     isPending: false,
   }),
   usePageRefresh: () => ({}),
@@ -195,6 +191,15 @@ import { APIKeyManagement } from './APIKeyManagement';
 describe('APIKeyManagement model picker', () => {
   beforeEach(() => {
     mutateAsync.mockReset();
+    fetchModelsMutate = vi.fn().mockResolvedValue({
+      data: {
+        ok: true,
+        models: [
+          { id: 'm1', name: 'Model 1' },
+          { id: 'm2', name: 'Model 2' },
+        ],
+      },
+    });
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn() } });
   });
 
@@ -241,5 +246,60 @@ describe('APIKeyManagement model picker', () => {
     expect(screen.queryByTestId('raw-config-section')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('toggle-raw-config'));
     expect(screen.getByTestId('raw-config-section')).toBeInTheDocument();
+  });
+
+  // Issue #3533: unsaved form values are sent inline, before saving.
+  it('sends the form key/base_url/provider inline from the edit dialog', async () => {
+    render(<APIKeyManagement />);
+    fireEvent.click(screen.getAllByTitle('Edit')[0]);
+    fireEvent.click(screen.getByTestId('fetch-models'));
+
+    await waitFor(() => expect(fetchModelsMutate).toHaveBeenCalledTimes(1));
+    expect(fetchModelsMutate.mock.calls[0][0]).toMatchObject({
+      keyId: 5,
+      tenantId: 1,
+      inline: { apiKey: '', baseUrl: 'https://example.com/v1', provider: 'openai' },
+    });
+  });
+
+  it('shows the model picker in the add dialog and fetches with a null keyId', async () => {
+    render(<APIKeyManagement />);
+    fireEvent.click(screen.getByText('Add API Key'));
+
+    // Enable an OpenAI-compatible tool so the picker becomes active.
+    // cliToolOptions order: claude-code, qwen-code, codex-cli, zcode.
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    expect(screen.getByTestId('model-picker')).toBeInTheDocument();
+
+    // Without an inline key there is no saved key to fall back to.
+    fireEvent.click(screen.getByTestId('fetch-models'));
+    expect(fetchModelsMutate).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter key')).toBeInTheDocument();
+
+    // Fill the key (first text input in the add dialog) and fetch inline.
+    fireEvent.change(screen.getAllByRole('textbox')[1], {
+      target: { value: 'unsaved-secret' },
+    });
+    fireEvent.click(screen.getByTestId('fetch-models'));
+
+    await waitFor(() => expect(fetchModelsMutate).toHaveBeenCalledTimes(1));
+    expect(fetchModelsMutate.mock.calls[0][0]).toMatchObject({
+      keyId: null,
+      inline: { apiKey: 'unsaved-secret' },
+    });
+  });
+
+  // Issue #3533: a stale edit target must not leak into the add dialog.
+  it('clears the edit target when switching from edit to add', async () => {
+    render(<APIKeyManagement />);
+    fireEvent.click(screen.getAllByTitle('Edit')[0]);
+    fireEvent.click(screen.getAllByText('Cancel')[0]);
+
+    fireEvent.click(screen.getByText('Add API Key'));
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    fireEvent.click(screen.getByTestId('fetch-models'));
+
+    expect(fetchModelsMutate).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter key')).toBeInTheDocument();
   });
 });

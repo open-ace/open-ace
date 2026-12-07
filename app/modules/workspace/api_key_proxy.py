@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import sqlite3
@@ -66,6 +67,32 @@ PROTOCOL_MAP: dict[str, str] = {
 def get_protocol_for_provider(provider: str) -> str:
     """Map provider to protocol type."""
     return PROTOCOL_MAP.get(provider, "unknown")
+
+
+# Issue #3533: versioned base URLs (e.g. .../paas/v4) must not get a second /v1.
+_VERSION_SUFFIX_RE = re.compile(r"/v\d+$")
+
+
+def build_models_url(
+    base_url: str | None, default_base: str, *, with_model: str | None = None
+) -> str:
+    """Build a models endpoint from a provider base URL.
+
+    Handles: no version suffix (``/v1/models`` appended), any ``/vN`` suffix
+    (``/vN/models``), trailing slashes, query strings, and a base URL that
+    already ends in ``/models`` (left untouched). Used by both model discovery
+    and connection testing so the two cannot drift apart (Issue #3533).
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    parts = urlsplit((base_url or default_base).strip())
+    target = parts.path.rstrip("/")
+    if target.endswith("/models"):
+        path = target if with_model is None else f"{target}/{with_model}"
+    else:
+        prefix = target if _VERSION_SUFFIX_RE.search(target) else f"{target}/v1"
+        path = f"{prefix}/models" if with_model is None else f"{prefix}/models/{with_model}"
+    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
 
 
 def get_terminal_groups() -> list[dict[str, Any]]:
@@ -1368,12 +1395,18 @@ class APIKeyProxyService:
         tenant_id: int,
         *,
         resolver: Any = None,
+        inline: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Fetch the list of models exposed by an API key's upstream endpoint.
 
         Issue #3510: powers the model picker in the API key management UI.
         Only model ``id`` / ``name`` are returned — the decrypted key and the
         raw upstream payload never leave the server.
+
+        Issue #3533: ``inline`` may carry an unsaved key/base_url/provider from
+        the management dialog. They live only in this call's memory: never
+        stored, logged, echoed or cached. When ``inline`` has no key, the
+        original ``key_id`` lookup path is used unchanged.
         """
         # Issue #3523: route callers do not pass a resolver. Resolve the default
         # at call time (rather than in the signature) so the runtime
@@ -1381,17 +1414,23 @@ class APIKeyProxyService:
         if resolver is None:
             resolver = socket.getaddrinfo
 
-        key_info = self.get_key_by_id_with_decrypted_key(tenant_id, key_id)
-        if not key_info:
-            return {
-                "ok": False,
-                "error_type": "not_found",
-                "message": "API key not found or access denied",
-            }
-
-        api_key = key_info.get("api_key")
-        base_url = key_info.get("base_url")
-        provider = key_info.get("provider", "openai")
+        inline_key = (inline or {}).get("api_key")
+        if inline_key:
+            # Unsaved form values: no database read, no persistence.
+            api_key = inline_key
+            base_url = (inline or {}).get("base_url") or ""
+            provider = (inline or {}).get("provider") or "openai"
+        else:
+            key_info = self.get_key_by_id_with_decrypted_key(tenant_id, key_id)
+            if not key_info:
+                return {
+                    "ok": False,
+                    "error_type": "not_found",
+                    "message": "API key not found or access denied",
+                }
+            api_key = key_info.get("api_key")
+            base_url = key_info.get("base_url")
+            provider = key_info.get("provider", "openai")
         if not api_key:
             return {
                 "ok": False,
@@ -1419,12 +1458,7 @@ class APIKeyProxyService:
         )
         from app.utils.outbound_url_guard import OutboundUrlBlockedError, safe_request
 
-        target_base = (base_url or "https://api.openai.com").rstrip("/")
-        url = (
-            f"{target_base}/models"
-            if target_base.endswith("/v1") or target_base.endswith("/v2")
-            else f"{target_base}/v1/models"
-        )
+        url = build_models_url(base_url, "https://api.openai.com")
 
         validation_result = validate_llm_proxy_url(
             url, tenant_id, "api-key-models", resolver=resolver
@@ -1657,21 +1691,9 @@ class APIKeyProxyService:
         )
         from app.utils.outbound_url_guard import OutboundUrlBlockedError, safe_request
 
-        # Determine target URL
+        # Determine target URL (Issue #3533: shared with model discovery)
         default_base = "https://api.openai.com"
-        target_base = (base_url or default_base).rstrip("/")
-
-        # Handle base_url that already contains version suffix
-        if target_base.endswith("/v1") or target_base.endswith("/v2"):
-            if model:
-                url = f"{target_base}/models/{model}"
-            else:
-                url = f"{target_base}/models"
-        else:
-            if model:
-                url = f"{target_base}/v1/models/{model}"
-            else:
-                url = f"{target_base}/v1/models"
+        url = build_models_url(base_url, default_base, with_model=model)
 
         # SSRF validation
         validation_result = validate_llm_proxy_url(url, tenant_id, "api-key-test")

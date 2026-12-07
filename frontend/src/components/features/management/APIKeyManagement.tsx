@@ -285,13 +285,25 @@ export const APIKeyManagement: React.FC = () => {
   };
 
   const handleFetchModels = async () => {
-    if (!editTarget) return;
     setModelsError(null);
     setModelsUnsupported(false);
+    // Issue #3533: with no saved key to fall back to, require an inline key
+    // so the user gets a clear hint instead of a misleading "not found".
+    if (!editTarget && !formData.api_key.trim()) {
+      setModelsError(t('enterApiKey', language));
+      return;
+    }
     try {
       const response = await fetchModels.mutateAsync({
-        keyId: editTarget.id,
+        // Issue #3533: unsaved form values are sent inline so models can be
+        // fetched before saving; empty key falls back to the saved key id.
+        keyId: editTarget?.id ?? null,
         tenantId: effectiveTenantId ?? undefined,
+        inline: {
+          apiKey: formData.api_key,
+          baseUrl: formData.base_url,
+          provider: formData.provider,
+        },
       });
       const data = response.data;
       if (!data.ok) {
@@ -428,9 +440,17 @@ export const APIKeyManagement: React.FC = () => {
     return emitTable(value as Record<string, unknown>).join('\n');
   };
 
+  const closeEditDialog = () => {
+    setShowEditDialog(false);
+    // Issue #3533: never let a stale edit target leak into the add dialog's
+    // model fetch (it would use the old key id instead of the inline form key).
+    setEditTarget(null);
+  };
+
   const handleOpenAdd = () => {
     setFormError(null);
     resetModelPicker();
+    setEditTarget(null);
     setFormData({
       provider: 'anthropic',
       key_name: '',
@@ -818,6 +838,108 @@ export const APIKeyManagement: React.FC = () => {
     return <Error message={error?.message || t('error', language)} onRetry={() => refetch()} />;
   }
 
+  // Issue #3533: shared by the add and edit dialogs so both can fetch models
+  // from the values currently in the form, before anything is saved.
+  const renderModelPicker = () => (
+    <div className="mb-3 border rounded p-3 bg-light" data-testid="model-picker">
+      <div className="d-flex align-items-center justify-content-between mb-2">
+        <label className="form-label mb-0">{t('availableModels', language)}</label>
+        <Button
+          variant="outline-primary"
+          size="sm"
+          onClick={handleFetchModels}
+          loading={fetchModels.isPending}
+          data-testid="fetch-models"
+        >
+          <i className="bi bi-cloud-download me-1" />
+          {t('fetchModels', language)}
+        </Button>
+      </div>
+      <small className="text-muted d-block mb-2">{t('modelPickerHint', language)}</small>
+
+      {modelsUnsupported && (
+        <div className="alert alert-info py-2 px-3" role="status">
+          {t('modelsUnsupportedHint', language)}
+        </div>
+      )}
+      {modelsError && (
+        <div className="alert alert-warning py-2 px-3" role="alert">
+          {modelsError}
+        </div>
+      )}
+
+      {fetchedModels.length > 0 && (
+        <>
+          <div className="d-flex gap-3 mb-2">
+            <button
+              type="button"
+              className="btn btn-link btn-sm p-0"
+              onClick={() => setAllModelSelection(true)}
+            >
+              {t('selectAllModels', language)}
+            </button>
+            <button
+              type="button"
+              className="btn btn-link btn-sm p-0"
+              onClick={() => setAllModelSelection(false)}
+            >
+              {t('clearModels', language)}
+            </button>
+            <small className="text-muted ms-auto">
+              {t('selectedModelsCount', language, { count: selectedModelIds.length })}
+            </small>
+          </div>
+          <div
+            className="model-picker-list border rounded bg-white p-2"
+            style={{ maxHeight: '220px', overflowY: 'auto' }}
+          >
+            {fetchedModels.map((model) => (
+              <div key={model.id} className="form-check">
+                <input
+                  type="checkbox"
+                  className="form-check-input"
+                  id={`model-${model.id}`}
+                  checked={selectedModelIds.includes(model.id)}
+                  onChange={() => toggleModelSelection(model.id)}
+                />
+                <label className="form-check-label" htmlFor={`model-${model.id}`}>
+                  {model.name}
+                </label>
+              </div>
+            ))}
+          </div>
+          {modelsTruncated && (
+            <small className="text-muted d-block mt-2">{t('modelsTruncatedHint', language)}</small>
+          )}
+        </>
+      )}
+
+      {selectedModelIds.length > 0 && (
+        <div className="mt-3">
+          <div className="d-flex align-items-center justify-content-between mb-1">
+            <label className="form-label mb-0">{t('generatedConfig', language)}</label>
+            <button
+              type="button"
+              className="btn btn-link btn-sm p-0"
+              onClick={copyRedactedPreview}
+              data-testid="copy-config"
+            >
+              <i className="bi bi-clipboard me-1" />
+              {t('copyConfig', language)}
+            </button>
+          </div>
+          <textarea
+            className="form-control font-monospace"
+            rows={6}
+            readOnly
+            value={redactedPreview}
+            data-testid="config-preview"
+          />
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="api-key-management">
       {/* Tenant Selector - Show when there are tenants to choose from */}
@@ -1124,6 +1246,9 @@ export const APIKeyManagement: React.FC = () => {
           <small className="text-muted">{t('cliToolsDescription', language)}</small>
         </div>
 
+        {/* Issue #3533: model picker in the add dialog too */}
+        {activeModelTool && renderModelPicker()}
+
         {/* Claude Code Settings */}
         {formData.cli_tools.includes('claude-code') && (
           <div className="mb-3">
@@ -1208,12 +1333,12 @@ export const APIKeyManagement: React.FC = () => {
       {/* Edit API Key Dialog */}
       <Modal
         isOpen={showEditDialog}
-        onClose={() => setShowEditDialog(false)}
+        onClose={closeEditDialog}
         title={t('editApiKey', language)}
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowEditDialog(false)}>
+            <Button variant="secondary" onClick={closeEditDialog}>
               {t('cancel', language)}
             </Button>
             <Button variant="primary" onClick={handleEditKey} loading={updateApiKey.isPending}>
@@ -1343,108 +1468,8 @@ export const APIKeyManagement: React.FC = () => {
           </div>
         </div>
 
-        {/* Issue #3510: Model picker, edit dialog only (requires a saved key id) */}
-        {editTarget && activeModelTool && (
-          <div className="mb-3 border rounded p-3 bg-light" data-testid="model-picker">
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <label className="form-label mb-0">{t('availableModels', language)}</label>
-              <Button
-                variant="outline-primary"
-                size="sm"
-                onClick={handleFetchModels}
-                loading={fetchModels.isPending}
-                data-testid="fetch-models"
-              >
-                <i className="bi bi-cloud-download me-1" />
-                {t('fetchModels', language)}
-              </Button>
-            </div>
-            <small className="text-muted d-block mb-2">{t('modelPickerHint', language)}</small>
-
-            {modelsUnsupported && (
-              <div className="alert alert-info py-2 px-3" role="status">
-                {t('modelsUnsupportedHint', language)}
-              </div>
-            )}
-            {modelsError && (
-              <div className="alert alert-warning py-2 px-3" role="alert">
-                {modelsError}
-              </div>
-            )}
-
-            {fetchedModels.length > 0 && (
-              <>
-                <div className="d-flex gap-3 mb-2">
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm p-0"
-                    onClick={() => setAllModelSelection(true)}
-                  >
-                    {t('selectAllModels', language)}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm p-0"
-                    onClick={() => setAllModelSelection(false)}
-                  >
-                    {t('clearModels', language)}
-                  </button>
-                  <small className="text-muted ms-auto">
-                    {t('selectedModelsCount', language, { count: selectedModelIds.length })}
-                  </small>
-                </div>
-                <div
-                  className="model-picker-list border rounded bg-white p-2"
-                  style={{ maxHeight: '220px', overflowY: 'auto' }}
-                >
-                  {fetchedModels.map((model) => (
-                    <div key={model.id} className="form-check">
-                      <input
-                        type="checkbox"
-                        className="form-check-input"
-                        id={`model-${model.id}`}
-                        checked={selectedModelIds.includes(model.id)}
-                        onChange={() => toggleModelSelection(model.id)}
-                      />
-                      <label className="form-check-label" htmlFor={`model-${model.id}`}>
-                        {model.name}
-                      </label>
-                    </div>
-                  ))}
-                </div>
-                {modelsTruncated && (
-                  <small className="text-muted d-block mt-2">
-                    {t('modelsTruncatedHint', language)}
-                  </small>
-                )}
-              </>
-            )}
-
-            {selectedModelIds.length > 0 && (
-              <div className="mt-3">
-                <div className="d-flex align-items-center justify-content-between mb-1">
-                  <label className="form-label mb-0">{t('generatedConfig', language)}</label>
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm p-0"
-                    onClick={copyRedactedPreview}
-                    data-testid="copy-config"
-                  >
-                    <i className="bi bi-clipboard me-1" />
-                    {t('copyConfig', language)}
-                  </button>
-                </div>
-                <textarea
-                  className="form-control font-monospace"
-                  rows={6}
-                  readOnly
-                  value={redactedPreview}
-                  data-testid="config-preview"
-                />
-              </div>
-            )}
-          </div>
-        )}
+        {/* Issue #3510 / #3533: Model picker available in both dialogs */}
+        {activeModelTool && renderModelPicker()}
 
         {/* Raw configuration editor: independent of the priority/weight advanced section */}
         <div className="mb-3">

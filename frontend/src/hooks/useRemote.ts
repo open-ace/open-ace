@@ -166,8 +166,15 @@ export function useUpdateApiKey() {
 
 export function useFetchApiKeyModels() {
   return useMutation({
-    mutationFn: ({ keyId, tenantId }: { keyId: number; tenantId?: number }) =>
-      remoteApi.fetchApiKeyModels(keyId, tenantId),
+    mutationFn: ({
+      keyId,
+      tenantId,
+      inline,
+    }: {
+      keyId: number | null;
+      tenantId?: number;
+      inline?: { apiKey?: string; baseUrl?: string; provider?: string };
+    }) => remoteApi.fetchApiKeyModels(keyId, tenantId, inline),
   });
 }
 
