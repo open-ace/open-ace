@@ -520,7 +520,8 @@ def _validate_ldap_group_mappings(
             return False, "group_mappings entries must be objects"
         if not item.get("group_dn") or not item.get("target_value"):
             return False, "group_mappings entries require group_dn and target_value"
-        if item.get("target_type") not in {"role", "team"}:
+        target_type = item.get("target_type")
+        if not isinstance(target_type, str) or target_type not in {"role", "team"}:
             return False, "group_mappings target_type must be 'role' or 'team'"
     return True, None
 
