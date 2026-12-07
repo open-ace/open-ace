@@ -606,6 +606,32 @@ def test_predefined_ldap_registration_cannot_bypass_ldap_validation(client, sso_
     assert "server_url" in resp.get_json()["error"]
 
 
+def test_predefined_ldap_spoof_still_runs_group_mapping_validation(client, sso_manager):
+    """Predefined LDAP validation runs even when provider_type is disguised."""
+    resp = client.post(
+        "/api/sso/providers",
+        headers={"Authorization": "Bearer t"},
+        json={
+            "name": "ldap",
+            "predefined": True,
+            "provider_type": "oauth2",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=Admins,dc=example,dc=com",
+                        "target_type": ["role"],
+                        "target_value": "1",
+                    }
+                ],
+            },
+        },
+    )
+    assert resp.status_code == 400
+    assert "target_type" in resp.get_json()["error"]
+
+
 def test_ldap_registration_rejects_invalid_group_mapping_target(client, sso_manager):
     resp = client.post(
         "/api/sso/providers",
@@ -647,6 +673,39 @@ def test_tenant_admin_cannot_register_ldap_for_another_tenant(client, sso_manage
                     "base_dn": "dc=example,dc=com",
                 },
             },
+        )
+    assert resp.status_code == 403
+    assert "无权" in resp.get_json()["error"]
+
+
+def test_tenant_admin_cannot_update_ldap_provider_in_another_tenant(client, sso_manager):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "corporate-ad",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("corporate-ad", "ldap", config, 2, adapt_boolean_value(True), now),
+    )
+
+    with patch(
+        "app.routes.sso.user_repo.get_user_by_id",
+        return_value={"role": "tenant_admin", "tenant_id": 1},
+    ):
+        resp = client.put(
+            "/api/sso/providers/corporate-ad",
+            headers={"Authorization": "Bearer t"},
+            json={"extra_params": {"server_url": "ldaps://new.example.com"}},
         )
     assert resp.status_code == 403
     assert "无权" in resp.get_json()["error"]
