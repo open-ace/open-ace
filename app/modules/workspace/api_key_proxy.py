@@ -79,21 +79,20 @@ def build_models_url(
     """Build a models endpoint from a provider base URL.
 
     Handles: no version suffix (``/v1/models`` appended), any ``/vN`` suffix
-    (``/vN/models``), trailing slashes, and a base URL that already ends in
-    ``/models`` (left untouched). Used by both model discovery and connection
-    testing so the two cannot drift apart (Issue #3533).
+    (``/vN/models``), trailing slashes, query strings, and a base URL that
+    already ends in ``/models`` (left untouched). Used by both model discovery
+    and connection testing so the two cannot drift apart (Issue #3533).
     """
-    target = (base_url or default_base).rstrip("/")
+    from urllib.parse import urlsplit, urlunsplit
+
+    parts = urlsplit((base_url or default_base).strip())
+    target = parts.path.rstrip("/")
     if target.endswith("/models"):
-        path = "" if with_model is None else f"/{with_model}"
-        return f"{target}{path}"
-    if _VERSION_SUFFIX_RE.search(target):
-        prefix = target
+        path = target if with_model is None else f"{target}/{with_model}"
     else:
-        prefix = f"{target}/v1"
-    if with_model is None:
-        return f"{prefix}/models"
-    return f"{prefix}/models/{with_model}"
+        prefix = target if _VERSION_SUFFIX_RE.search(target) else f"{target}/v1"
+        path = f"{prefix}/models" if with_model is None else f"{prefix}/models/{with_model}"
+    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
 
 
 def get_terminal_groups() -> list[dict[str, Any]]:
