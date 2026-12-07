@@ -7,9 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v2.1.2] - 2026-12-07
+
+### Security
+
+- Dependency lock files upgraded to clear 61 pip-audit advisories across 9 packages (aiohttp, virtualenv, filelock, urllib3, certifi, black, msgpack, multidict, werkzeug) reported in Issue #3512.
+
+### Added
+
+- LDAP / Active Directory integration (Issue #3505): direct LDAP bind authentication with domain credentials, `memberOf` group-to-role/team mapping, and periodic AD user/organisation directory sync aligned with the existing Feishu/DingTalk sync. Outbound URL SSRF guards, TLS verification and encrypted credential storage apply. Configuration guide at `docs/guide/AD_LDAP_CONFIG.md` covers ADFS SAML, Entra ID OIDC and direct LDAP.
+- External issuer policy management UI and API (Issue #3500): administrators can view and maintain issuer settings (issuer, audience, providers, allowed models, TTL, user mappings) at runtime without editing deployment files. Changes are audited, take effect immediately, and preserve the existing fail-closed enforcement; non-admins and external callers cannot modify policy.
+- API key model picker with upstream model discovery (Issue #3510): after saving a key, the edit dialog fetches the provider's available models and lets the operator select them to generate tool configuration. A redacted read-only preview and copy action are provided; the raw JSON/TOML editor moves into a collapsed section. No database migration; model-pool and HA routing are unchanged.
+
 ### Fixed
 
+- API key model fetching no longer fails with HTTP 500 when `fetch_upstream_models()` passed `resolver=None`, which overrode the default DNS resolver and raised `TypeError` in the SSRF check (Issue #3523). The saved-key and inline-key paths now share the resolver and URL handling.
+- API key model selection works in both the add and edit dialogs, accepts a newly entered key/Base URL before saving, and correctly handles `/vN` Base URLs (including query strings, trailing slashes and existing `/models`) without producing `/vN/v1/models` 404s (Issue #3533). Inline keys stay in memory only — never persisted, logged or echoed; tenant authorisation and SSRF checks remain in force.
+- The capabilities probe now returns the authenticated issuer's configured `allowed_models` in the `exchange` response, so external integrators can preflight model permissions at startup instead of discovering them via `403 model_not_allowed` (Issue #3501). Fail-closed semantics and issuer isolation are unchanged; English and Chinese API docs updated.
 - Package installs under `os_user` isolation now provision a dedicated regular host account (UID >= 1000) for the default `admin` and update its mapping, instead of leaving it mapped to the reserved service account (Issue #3516). Installer preflight rejects invalid mappings; `OPENACE_ADMIN_OS_USER_PROVISION=off` opts out, and `OPENACE_ADMIN_SYSTEM_ACCOUNT` overrides the account name. The admin API now rejects reserved accounts with 400 in package + `os_user` mode (`OPENACE_ALLOW_RESERVED_SYSTEM_ACCOUNT=1` restores legacy behaviour); the web UI shows the actionable isolation error instead of a generic auth failure.
+- Local install/upgrade runs the `os_user` mapping preflight as the service account, so dependencies installed in that account's site-packages are visible and the upgrade no longer aborts with `ModuleNotFoundError: sqlalchemy` (Issue #3521).
+- The `os_user` mapping preflight reads mapping rows by shape (dict or positional), fixing `KeyError: 0` under PostgreSQL `RealDictCursor` that blocked package upgrades even with valid mappings (Issue #3527).
+- Package installs on PostgreSQL with a psycopg2-only environment complete database migration preflight: SQLAlchemy URL normalisation is applied only to SQLAlchemy call sites, leaving psycopg2 direct URLs untouched, and the installer distinguishes schema incompatibility from validation execution failures instead of misreporting a below-baseline revision (Issue #3508).
+- The scheduler worker stays alive when the optional metrics port is already in use: werkzeug's `SystemExit` on `EADDRINUSE` is now caught and downgraded to a warning, and the package install default metrics port is 9091 with an installer-configurable value (Issue #3529).
+- Local package installs define `as_root` globally so `provision_shared_namespace()` can create the `openace-shared` group and shared root with correct ownership; previously the helper existed only inside a remote SSH here-doc and local installs logged `command not found` as a warning (Issue #3531).
+- Test infrastructure: shared DNS resolver stub so the allowlist regression suite exercises the default resolver path (Issue #3525).
 
 ## [v2.1.1] - 2026-09-30
 
@@ -255,5 +276,6 @@ Open ACE 2.0 turns the self-hosted workspace into a multi-user, sandbox-isolated
 [v2.0.1]: https://github.com/open-ace/open-ace/releases/tag/v2.0.1
 [v2.1.0]: https://github.com/open-ace/open-ace/releases/tag/v2.1.0
 [v2.1.1]: https://github.com/open-ace/open-ace/releases/tag/v2.1.1
-[Unreleased]: https://github.com/open-ace/open-ace/compare/v2.1.1...HEAD
+[v2.1.2]: https://github.com/open-ace/open-ace/releases/tag/v2.1.2
+[Unreleased]: https://github.com/open-ace/open-ace/compare/v2.1.2...HEAD
 [1.0.0]: https://github.com/open-ace/open-ace/releases/tag/v1.0.0
