@@ -25,6 +25,10 @@ class UserRole(Enum):
 # Admin roles that have system-wide access (includes legacy 'admin' for compatibility)
 ADMIN_ROLES = frozenset({"admin", "platform_admin", "tenant_admin"})
 
+# Roles that may operate across tenants. tenant_admin is deliberately excluded:
+# it may administer its own tenant but must not target another tenant.
+PLATFORM_ADMIN_ROLES = frozenset({"admin", "platform_admin"})
+
 # Roles that can be persisted to the database (excludes legacy 'admin')
 # These are the only roles accepted in create/update/restore operations
 PERSISTABLE_ROLES = frozenset({"platform_admin", "tenant_admin", "manager", "user", "readonly"})
@@ -170,6 +174,16 @@ class User:
             bool: True if the role is an admin role
         """
         return role in ADMIN_ROLES
+
+    @staticmethod
+    def is_platform_admin_role(role: str | None) -> bool:
+        """Check whether a role may operate across tenant boundaries.
+
+        Unlike :meth:`is_admin_role`, tenant admins are not included. This is
+        used for fields that can redirect writes into another tenant (for
+        example LDAP ``default_tenant_id`` / ``org_sync_tenant_id``).
+        """
+        return role in PLATFORM_ADMIN_ROLES
 
     def can_access_tenant(self, target_tenant_id: int | None) -> bool:
         """Check if user can access the specified tenant.

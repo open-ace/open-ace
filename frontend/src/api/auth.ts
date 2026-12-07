@@ -15,6 +15,12 @@ export interface LoginRequest {
   password: string;
 }
 
+/** LDAP/Active Directory direct-bind login payload. */
+export interface LDAPLoginRequest {
+  username: string;
+  password: string;
+}
+
 export interface LoginResponse {
   success: boolean;
   user?: User;
@@ -35,6 +41,15 @@ export const authApi = {
    */
   async login(credentials: LoginRequest): Promise<LoginResponse> {
     const response = await apiClient.post<LoginResponse>('/api/auth/login', credentials);
+    return response;
+  },
+
+  /**
+   * LDAP / Active Directory direct-bind login.
+   * The backend tries every enabled LDAP provider and sets the session cookie.
+   */
+  async ldapLogin(credentials: LDAPLoginRequest): Promise<LoginResponse> {
+    const response = await apiClient.post<LoginResponse>('/api/auth/ldap/login', credentials);
     return response;
   },
 

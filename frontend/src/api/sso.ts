@@ -31,8 +31,8 @@ export interface PredefinedProvider {
 export interface RegisterProviderRequest {
   name: string;
   provider_type?: ProviderType;
-  client_id: string;
-  client_secret: string;
+  client_id?: string;
+  client_secret?: string;
   redirect_uri?: string;
   scope?: string;
   predefined?: boolean;
@@ -79,6 +79,19 @@ export interface SSOSession {
   created_at: string;
 }
 
+export interface TestConnectionCheck {
+  check: string;
+  success: boolean;
+  error?: string | null;
+  skipped?: boolean;
+  url?: string;
+}
+
+export interface TestConnectionResult {
+  success: boolean;
+  results: TestConnectionCheck[];
+}
+
 // API
 export const ssoApi = {
   async getProviders(tenantId?: number): Promise<{
@@ -106,6 +119,10 @@ export const ssoApi = {
 
   async getProviderDetail(providerName: string): Promise<SSOProviderDetail> {
     return apiClient.get<SSOProviderDetail>(`/api/sso/providers/${providerName}`);
+  },
+
+  async testProviderConnection(providerName: string): Promise<TestConnectionResult> {
+    return apiClient.post<TestConnectionResult>(`/api/sso/providers/${providerName}/test`);
   },
 
   async updateProvider(providerName: string, data: UpdateProviderRequest): Promise<void> {

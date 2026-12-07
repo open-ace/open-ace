@@ -177,6 +177,16 @@
   margin-top: 25px;
 }
 
+.login-ldap-section .login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-ldap-section .login-error {
+  margin-bottom: 14px;
+}
+
 .login-sso-divider {
   text-align: center;
   position: relative;

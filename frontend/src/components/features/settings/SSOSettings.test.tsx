@@ -119,6 +119,10 @@ vi.mock('@/api', () => ({
     }),
     registerProvider: vi.fn(),
     disableProvider: vi.fn(),
+    enableProvider: vi.fn(),
+    getProviderDetail: vi.fn(),
+    updateProvider: vi.fn(),
+    testProviderConnection: vi.fn(),
   },
   systemApi: {
     getSSOEnabled: vi.fn().mockResolvedValue({ sso_enabled: false }),
@@ -529,5 +533,150 @@ describe('SSOSettings OAuth Form Autofill Prevention (Issue #2895)', () => {
       expect(registerButton).toHaveAttribute('type', 'submit');
       expect(registerButton).toHaveAttribute('form', 'register-provider-form');
     });
+  });
+});
+
+import { ssoApi } from '@/api';
+
+describe('SSOSettings LDAP provider form', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('registers an LDAP provider with normalized extra_params', async () => {
+    render(<SSOSettings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Add Provider/i }));
+
+    const typeSelect = screen
+      .getAllByRole('combobox')
+      .find((element) => Array.from(element.options).some((option) => option.value === 'ldap'));
+    expect(typeSelect).toBeDefined();
+    fireEvent.change(typeSelect!, { target: { value: 'ldap' } });
+
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(document.getElementById('register-base_dn')!, {
+      target: { value: 'dc=example,dc=com' },
+    });
+    fireEvent.change(document.getElementById('register-group-mappings')!, {
+      target: {
+        value: JSON.stringify([
+          {
+            group_dn: 'cn=Admins,dc=example,dc=com',
+            target_type: 'role',
+            target_value: 'tenant_admin',
+          },
+        ]),
+      },
+    });
+    fireEvent.change(document.getElementById('register-use_ssl')!, {
+      target: { checked: false },
+    });
+
+    const registerButton = screen
+      .getAllByRole('button', { name: /Register/i })
+      .find((button) => button.getAttribute('type') === 'submit');
+    expect(registerButton).toBeDefined();
+    fireEvent.click(registerButton!);
+
+    await vi.waitFor(() => {
+      expect(ssoApi.registerProvider).toHaveBeenCalled();
+    });
+    const payload = vi.mocked(ssoApi.registerProvider).mock.calls[0][0];
+    expect(payload.provider_type).toBe('ldap');
+    expect(payload.client_id).toBeUndefined();
+    expect(Array.isArray(payload.extra_params?.group_mappings)).toBe(true);
+    expect(payload.extra_params?.server_url).toBe('ldaps://ad.example.com');
+    expect(payload.extra_params?.base_dn).toBe('dc=example,dc=com');
+    expect(payload.extra_params).not.toHaveProperty('bind_password');
+  });
+
+  it('rejects unsupported group mapping target types', async () => {
+    render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Add Provider/i }));
+
+    const typeSelect = screen
+      .getAllByRole('combobox')
+      .find((element) => Array.from(element.options).some((option) => option.value === 'ldap'));
+    fireEvent.change(typeSelect!, { target: { value: 'ldap' } });
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(document.getElementById('register-base_dn')!, {
+      target: { value: 'dc=example,dc=com' },
+    });
+    fireEvent.change(document.getElementById('register-group-mappings')!, {
+      target: {
+        value: JSON.stringify([
+          {
+            group_dn: 'cn=Admins,dc=example,dc=com',
+            target_type: 'org',
+            target_value: '1',
+          },
+        ]),
+      },
+    });
+
+    const registerButton = screen
+      .getAllByRole('button', { name: /Register/i })
+      .find((button) => button.getAttribute('type') === 'submit');
+    fireEvent.click(registerButton!);
+
+    expect(ssoApi.registerProvider).not.toHaveBeenCalled();
+  });
+
+  it('requires a bind password when service-account search is enabled', async () => {
+    render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Add Provider/i }));
+
+    const typeSelect = screen
+      .getAllByRole('combobox')
+      .find((element) => Array.from(element.options).some((option) => option.value === 'ldap'));
+    fireEvent.change(typeSelect!, { target: { value: 'ldap' } });
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(document.getElementById('register-base_dn')!, {
+      target: { value: 'dc=example,dc=com' },
+    });
+    fireEvent.click(document.getElementById('register-search_bind_mode')!);
+
+    const registerButton = screen
+      .getAllByRole('button', { name: /Register/i })
+      .find((button) => button.getAttribute('type') === 'submit');
+    fireEvent.click(registerButton!);
+
+    expect(ssoApi.registerProvider).not.toHaveBeenCalled();
+  });
+
+  it('requires a bind password when editing enables service-account search', async () => {
+    vi.mocked(ssoApi.getProviders).mockResolvedValueOnce({
+      registered: [{ name: 'corporate-ad', type: 'ldap', is_enabled: true }],
+      predefined: [],
+    });
+    vi.mocked(ssoApi.getProviderDetail).mockResolvedValueOnce({
+      name: 'corporate-ad',
+      type: 'ldap',
+      is_enabled: true,
+      extra_params: {
+        server_url: 'ldaps://ad.example.com',
+        base_dn: 'dc=example,dc=com',
+      },
+    });
+
+    render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'edit' }));
+    await vi.waitFor(() => expect(document.getElementById('edit-server_url')).not.toBeNull());
+
+    const editSaveButton = () =>
+      screen
+        .getAllByRole('button', { name: /save/i })
+        .find((button) => button.getAttribute('form') === 'edit-provider-form');
+    fireEvent.click(document.getElementById('edit-search_bind_mode')!);
+    fireEvent.click(editSaveButton()!);
+
+    expect(ssoApi.updateProvider).not.toHaveBeenCalled();
   });
 });

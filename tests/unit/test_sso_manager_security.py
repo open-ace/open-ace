@@ -60,17 +60,14 @@ def sso_manager(tmp_path, monkeypatch):
 
 def test_register_provider_stores_only_encrypted_client_secret(sso_manager):
     """Provider config at rest must not retain plaintext client_secret."""
-    assert (
-        sso_manager.register_provider(
-            name="google",
-            provider_type="oauth2",
-            client_id="client-id-123",
-            client_secret="super-secret-value",
-            authorization_url="https://example.com/oauth/authorize",
-            token_url="https://example.com/oauth/token",
-            redirect_uri="https://app.example.com/callback",
-        )
-        is True
+    assert sso_manager.register_provider(
+        name="google",
+        provider_type="oauth2",
+        client_id="client-id-123",
+        client_secret="super-secret-value",
+        authorization_url="https://example.com/oauth/authorize",
+        token_url="https://example.com/oauth/token",
+        redirect_uri="https://app.example.com/callback",
     )
 
     row = sso_manager.db.fetch_one(

@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/store';
 import { useAuth } from '@/hooks';
 import { Button } from '@/components/common';
-import { ssoApi, systemApi, type SSOProvider, type BrandingConfig } from '@/api';
+import { authApi, ssoApi, systemApi, type SSOProvider, type BrandingConfig } from '@/api';
 import type { Language } from '@/types';
 import './Login.css';
 
@@ -44,6 +44,9 @@ const translations: Record<Language, Record<string, string>> = {
     ssoLoginFailed: 'SSO login failed. Please try again.',
     ssoAuthFailed: 'SSO authentication failed.',
     ssoInvalidRequest: 'Invalid SSO request.',
+    ldapLoginTitle: 'Domain account',
+    ldapLoginHint: 'Sign in with your LDAP / Active Directory account.',
+    ldapLoginFailed: 'LDAP login failed. Check your domain account and password.',
   },
   zh: {
     title: 'Open ACE',
@@ -66,6 +69,9 @@ const translations: Record<Language, Record<string, string>> = {
     ssoLoginFailed: 'SSO 登录失败，请重试。',
     ssoAuthFailed: 'SSO 认证失败。',
     ssoInvalidRequest: '无效的 SSO 请求。',
+    ldapLoginTitle: '域账号登录',
+    ldapLoginHint: '使用 LDAP / Active Directory 域账号和密码登录。',
+    ldapLoginFailed: 'LDAP 登录失败，请检查域账号和密码。',
   },
   ja: {
     title: 'Open ACE',
@@ -88,6 +94,9 @@ const translations: Record<Language, Record<string, string>> = {
     ssoLoginFailed: 'SSOログインに失敗しました。もう一度お試しください。',
     ssoAuthFailed: 'SSO認証に失敗しました。',
     ssoInvalidRequest: '無効なSSOリクエストです。',
+    ldapLoginTitle: 'ドメインアカウント',
+    ldapLoginHint: 'LDAP / Active Directory アカウントでサインインします。',
+    ldapLoginFailed: 'LDAPログインに失敗しました。アカウントとパスワードを確認してください。',
   },
   ko: {
     title: 'Open ACE',
@@ -110,6 +119,9 @@ const translations: Record<Language, Record<string, string>> = {
     ssoLoginFailed: 'SSO 로그인 실패. 다시 시도하세요.',
     ssoAuthFailed: 'SSO 인증 실패.',
     ssoInvalidRequest: '잘못된 SSO 요청.',
+    ldapLoginTitle: '도메인 계정',
+    ldapLoginHint: 'LDAP / Active Directory 계정으로 로그인하세요.',
+    ldapLoginFailed: 'LDAP 로그인에 실패했습니다. 계정과 비밀번호를 확인하세요.',
   },
 };
 
@@ -142,6 +154,12 @@ export const Login: React.FC = () => {
   // SSO state
   const [ssoProviders, setSsoProviders] = useState<SSOProvider[]>([]);
   const [ssoLoading, setSsoLoading] = useState(false);
+
+  // LDAP state (kept separate from the local password login form)
+  const [ldapUsername, setLdapUsername] = useState('');
+  const [ldapPassword, setLdapPassword] = useState('');
+  const [ldapError, setLdapError] = useState('');
+  const [ldapLoading, setLdapLoading] = useState(false);
 
   // Issue #3271: Branding state
   const [branding, setBranding] = useState<BrandingConfig>(DEFAULT_BRANDING);
@@ -241,6 +259,28 @@ export const Login: React.FC = () => {
     }
   };
 
+  const handleLdapSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLdapError('');
+    setLdapLoading(true);
+    try {
+      const response = await authApi.ldapLogin({ username: ldapUsername, password: ldapPassword });
+      if (response.success) {
+        setSuccess(getTranslation('ssoLoginSuccess', language));
+        setTimeout(() => {
+          window.location.reload();
+        }, 500);
+      } else {
+        setLdapError(getTranslation('ldapLoginFailed', language));
+      }
+    } catch (err: unknown) {
+      console.error('LDAP login failed:', err);
+      setLdapError(getTranslation('ldapLoginFailed', language));
+    } finally {
+      setLdapLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -333,6 +373,9 @@ export const Login: React.FC = () => {
     );
   };
 
+  const ldapProviders = ssoProviders.filter((provider) => provider.type === 'ldap');
+  const oauthProviders = ssoProviders.filter((provider) => provider.type !== 'ldap');
+
   return (
     <div className="login-page">
       {/* Language Selector */}
@@ -392,14 +435,64 @@ export const Login: React.FC = () => {
           </Button>
         </form>
 
-        {/* SSO Login Buttons */}
-        {!ssoLoading && ssoProviders.length > 0 && (
+        {/* LDAP / Active Directory login */}
+        {!ssoLoading && ldapProviders.length > 0 && (
+          <div className="login-sso-section login-ldap-section">
+            <div className="login-sso-divider">
+              <span>{getTranslation('ldapLoginTitle', language)}</span>
+            </div>
+            <small className="d-block text-muted mb-2">
+              {getTranslation('ldapLoginHint', language)}
+            </small>
+            {ldapError && <div className="login-error">{ldapError}</div>}
+            <form onSubmit={handleLdapSubmit} className="login-form" id="ldap-login-form">
+              <div className="login-form-group">
+                <label htmlFor="ldap-username">{getTranslation('username', language)}</label>
+                <input
+                  type="text"
+                  id="ldap-username"
+                  value={ldapUsername}
+                  onChange={(e) => setLdapUsername(e.target.value)}
+                  placeholder={getTranslation('usernamePlaceholder', language)}
+                  autoComplete="username"
+                  required
+                />
+              </div>
+              <div className="login-form-group">
+                <label htmlFor="ldap-password">{getTranslation('password', language)}</label>
+                <input
+                  type="password"
+                  id="ldap-password"
+                  value={ldapPassword}
+                  onChange={(e) => setLdapPassword(e.target.value)}
+                  placeholder={getTranslation('passwordPlaceholder', language)}
+                  autoComplete="current-password"
+                  required
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="outline-primary"
+                fullWidth
+                loading={ldapLoading}
+                disabled={ldapLoading}
+              >
+                {ldapLoading
+                  ? getTranslation('signingIn', language)
+                  : getTranslation('signIn', language)}
+              </Button>
+            </form>
+          </div>
+        )}
+
+        {/* SSO Login Buttons (OAuth/OIDC/SAML only) */}
+        {!ssoLoading && oauthProviders.length > 0 && (
           <div className="login-sso-section">
             <div className="login-sso-divider">
               <span>{getTranslation('orSignInWith', language)}</span>
             </div>
             <div className="login-sso-buttons">
-              {ssoProviders.map((provider) => (
+              {oauthProviders.map((provider) => (
                 <Button
                   key={provider.name}
                   variant="outline-secondary"
