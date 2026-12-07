@@ -755,6 +755,13 @@ export const SSOSettings: React.FC = () => {
         setEditError(t(parsed.error, language));
         return;
       }
+      if (
+        (asBool(raw.search_bind_mode) || asBool(raw.group_mapping_enabled)) &&
+        !editFormData.client_secret?.trim()
+      ) {
+        setEditError(t('ldapBindPasswordRequired', language));
+        return;
+      }
       ldapParams = parsed.params;
     } else if (!editFormData.client_id?.trim()) {
       setEditError(t('clientIdRequired', language));
@@ -1952,27 +1959,62 @@ export const SSOSettings: React.FC = () => {
                 </>
               )}
               {providerDetail.type === 'ldap' && (
-                <LdapFields
-                  params={(editFormData.extra_params ?? {}) as LdapParams}
-                  onChange={(field, value) =>
-                    setEditFormData({
-                      ...editFormData,
-                      extra_params: {
-                        ...(editFormData.extra_params as LdapParams),
-                        [field]: value,
-                      },
-                    })
-                  }
-                  mappingsText={editLdapGroupMappings}
-                  onMappingsChange={setEditLdapGroupMappings}
-                  idPrefix="edit"
-                  language={language}
-                  mappingWarning={
-                    !Array.isArray((editFormData.extra_params as LdapParams)?.group_mappings)
-                      ? t('ldapGroupMappingsInvalid', language)
-                      : undefined
-                  }
-                />
+                <>
+                  <LdapFields
+                    params={(editFormData.extra_params ?? {}) as LdapParams}
+                    onChange={(field, value) =>
+                      setEditFormData({
+                        ...editFormData,
+                        extra_params: {
+                          ...(editFormData.extra_params as LdapParams),
+                          [field]: value,
+                        },
+                      })
+                    }
+                    mappingsText={editLdapGroupMappings}
+                    onMappingsChange={setEditLdapGroupMappings}
+                    idPrefix="edit"
+                    language={language}
+                    mappingWarning={
+                      !Array.isArray((editFormData.extra_params as LdapParams)?.group_mappings)
+                        ? t('ldapGroupMappingsInvalid', language)
+                        : undefined
+                    }
+                  />
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-ldap-bind-password">
+                      {t('ldapBindPassword', language)}
+                    </label>
+                    <small className="text-muted d-block mb-1">
+                      {t('ldapBindPasswordHint', language)}
+                    </small>
+                    <TextInput
+                      id="edit-ldap-bind-password"
+                      name="ldap_bind_password_edit"
+                      type="password"
+                      autoComplete="new-password"
+                      value={editFormData.client_secret ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, client_secret: value })
+                      }
+                    />
+                  </div>
+                  {editFormData.client_secret && (
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="edit-ldap-bind-password-confirm">
+                        {t('clientSecretConfirm', language)} *
+                      </label>
+                      <TextInput
+                        id="edit-ldap-bind-password-confirm"
+                        name="ldap_bind_password_confirmation_edit"
+                        type="password"
+                        autoComplete="new-password"
+                        value={editClientSecretConfirm}
+                        onChange={(value: string) => setEditClientSecretConfirm(value)}
+                      />
+                    </div>
+                  )}
+                </>
               )}
               {/* SAML-specific fields for edit */}
               {providerDetail.type === 'saml' && (
