@@ -24,7 +24,7 @@ export type {
   MessageCursor,
 } from './sessions';
 export { authApi } from './auth';
-export type { AuthCheckResponse, LoginRequest, LoginResponse } from './auth';
+export type { AuthCheckResponse, LoginRequest, LDAPLoginRequest, LoginResponse } from './auth';
 export { adminApi } from './admin';
 export type {
   AdminUser,
@@ -137,6 +137,7 @@ export type {
 } from './tenant';
 export { ssoApi } from './sso';
 export type {
+  ProviderType,
   SSOProvider,
   PredefinedProvider,
   RegisterProviderRequest,
@@ -144,6 +145,8 @@ export type {
   UpdateProviderRequest,
   SSOIdentity,
   SSOSession,
+  TestConnectionCheck,
+  TestConnectionResult,
 } from './sso';
 export { fetchApi } from './fetch';
 export type { FetchStatus, FetchResponse } from './fetch';
