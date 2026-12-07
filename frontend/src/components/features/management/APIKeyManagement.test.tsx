@@ -267,12 +267,22 @@ describe('APIKeyManagement model picker', () => {
     // cliToolOptions order: claude-code, qwen-code, codex-cli, zcode.
     fireEvent.click(screen.getAllByRole('checkbox')[1]);
     expect(screen.getByTestId('model-picker')).toBeInTheDocument();
+
+    // Without an inline key there is no saved key to fall back to.
+    fireEvent.click(screen.getByTestId('fetch-models'));
+    expect(fetchModelsMutate).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter key')).toBeInTheDocument();
+
+    // Fill the key (first text input in the add dialog) and fetch inline.
+    fireEvent.change(screen.getAllByRole('textbox')[1], {
+      target: { value: 'unsaved-secret' },
+    });
     fireEvent.click(screen.getByTestId('fetch-models'));
 
     await waitFor(() => expect(fetchModelsMutate).toHaveBeenCalledTimes(1));
     expect(fetchModelsMutate.mock.calls[0][0]).toMatchObject({
       keyId: null,
-      inline: { apiKey: '', baseUrl: '' },
+      inline: { apiKey: 'unsaved-secret' },
     });
   });
 });
