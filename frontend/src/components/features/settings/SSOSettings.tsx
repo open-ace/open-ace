@@ -139,6 +139,10 @@ function parseLdapParams(
     ) {
       return { params, error: 'ldapGroupMappingsInvalid' };
     }
+    const targetType = (item as Record<string, unknown>).target_type;
+    if (targetType !== 'role' && targetType !== 'team') {
+      return { params, error: 'ldapGroupMappingsInvalid' };
+    }
   }
   params.group_mappings = mappings;
   return { params };
@@ -552,6 +556,13 @@ export const SSOSettings: React.FC = () => {
         !asBool(raw.allow_plaintext_bind)
       ) {
         setRegisterError(t('ldapTransportInvalid', language));
+        return;
+      }
+      if (
+        (asBool(raw.search_bind_mode) || asBool(raw.group_mapping_enabled)) &&
+        !formData.client_secret?.trim()
+      ) {
+        setRegisterError(t('ldapBindPasswordRequired', language));
         return;
       }
     } else {
