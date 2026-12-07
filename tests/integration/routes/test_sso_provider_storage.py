@@ -515,10 +515,10 @@ def test_ldap_test_connection_skips_oauth_only_checks(client, sso_manager):
     )
 
     class FakeLDAPProvider:
-        def test_connection(self):
-            return True, None
+        pass
 
     fake_provider = FakeLDAPProvider()
+    fake_provider.test_connection = MagicMock(return_value=(True, None))
     with (
         patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
         patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
