@@ -169,3 +169,16 @@ def test_non_string_body_values_are_ignored(auth_client):
 
     assert response.status_code == 200
     assert service.fetch_upstream_models.call_args.kwargs["inline"] is None
+
+
+def test_non_dict_json_body_does_not_500(auth_client):
+    """Issue #3533: a JSON array body must be rejected cleanly, not 500."""
+    service = MagicMock()
+    service.fetch_upstream_models.return_value = {"ok": True, "models": []}
+    with patch("app.routes.api_keys.get_api_key_proxy_service", return_value=service):
+        response = auth_client.post("/api/api-keys/models", json=[1, 2, 3])
+
+    # The admin decorator validates the body shape and returns 400 before the
+    # route runs; the route's own isinstance guard keeps it safe regardless.
+    assert response.status_code == 400
+    service.fetch_upstream_models.assert_not_called()
