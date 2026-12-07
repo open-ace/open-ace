@@ -440,9 +440,17 @@ export const APIKeyManagement: React.FC = () => {
     return emitTable(value as Record<string, unknown>).join('\n');
   };
 
+  const closeEditDialog = () => {
+    setShowEditDialog(false);
+    // Issue #3533: never let a stale edit target leak into the add dialog's
+    // model fetch (it would use the old key id instead of the inline form key).
+    setEditTarget(null);
+  };
+
   const handleOpenAdd = () => {
     setFormError(null);
     resetModelPicker();
+    setEditTarget(null);
     setFormData({
       provider: 'anthropic',
       key_name: '',
@@ -1325,12 +1333,12 @@ export const APIKeyManagement: React.FC = () => {
       {/* Edit API Key Dialog */}
       <Modal
         isOpen={showEditDialog}
-        onClose={() => setShowEditDialog(false)}
+        onClose={closeEditDialog}
         title={t('editApiKey', language)}
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowEditDialog(false)}>
+            <Button variant="secondary" onClick={closeEditDialog}>
               {t('cancel', language)}
             </Button>
             <Button variant="primary" onClick={handleEditKey} loading={updateApiKey.isPending}>
