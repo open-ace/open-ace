@@ -18,7 +18,11 @@ import app.utils.smtp_crypto as smtp_crypto
 from app.modules.sso.manager import RegisterResult, SSOManager
 from app.repositories.database import Database
 from app.repositories.schema_init import load_schema_from_file
-from app.routes.sso import _validate_ldap_target_tenants
+from app.routes.sso import (
+    _validate_effective_tenant_for_ldap,
+    _validate_ldap_group_mappings,
+    _validate_ldap_target_tenants,
+)
 from app.utils.encryption_key_registry import reset_registry
 
 
@@ -142,5 +146,52 @@ def test_ldap_target_tenant_validation():
 
             manager_mock.db.fetch_one.return_value = {"id": 2}
             ok, error = _validate_ldap_target_tenants({"org_sync_tenant_id": 2}, 1)
+            assert ok
+            assert error is None
+
+
+def test_ldap_group_mapping_validation_rejects_unknown_target_type():
+    ok, error = _validate_ldap_group_mappings(
+        {
+            "group_mappings": [
+                {
+                    "group_dn": "cn=Admins,dc=example,dc=com",
+                    "target_type": "org",
+                    "target_value": "1",
+                }
+            ]
+        }
+    )
+    assert not ok
+    assert "role" in error
+
+    ok, error = _validate_ldap_group_mappings(
+        {
+            "group_mappings": [
+                {
+                    "group_dn": "cn=Admins,dc=example,dc=com",
+                    "target_type": "role",
+                    "target_value": "tenant_admin",
+                }
+            ]
+        }
+    )
+    assert ok
+    assert error is None
+
+
+def test_tenant_admin_cannot_manage_ldap_in_another_tenant():
+    app = Flask(__name__)
+    with app.test_request_context():
+        g.user_id = 1
+        with patch(
+            "app.routes.sso.user_repo.get_user_by_id",
+            return_value={"role": "tenant_admin", "tenant_id": 1},
+        ):
+            ok, error = _validate_effective_tenant_for_ldap(2)
+            assert not ok
+            assert "无权" in error
+
+            ok, error = _validate_effective_tenant_for_ldap(1)
             assert ok
             assert error is None
