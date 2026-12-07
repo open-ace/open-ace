@@ -91,8 +91,30 @@ Role mappings (`target_type: "role"`) only accept persistable roles: `platform_a
 #### Test Connection
 
 ```bash
-curl -X POST /api/sso/providers/corporate-ad/test
+curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <admin-token>"
 ```
+
+For LDAP providers, the top-level `success` is advisory only. Check `results[]` entries
+`ldap_connection` and `base_dn` instead; OAuth-only checks (`authorization_url`, `client_id`,
+`scope`) are skipped for LDAP and must not be treated as failures.
+
+#### Web configuration checklist
+
+1. In **Settings → SSO**, add a provider with type **LDAP / Active Directory** and a unique
+   provider name. Reusing a name owned by another tenant is rejected with HTTP 409.
+2. Fill `server_url` and `base_dn`; configure TLS (LDAPS or `ldap://` + `start_tls`). Cleartext
+   binds require `allow_plaintext_bind: true`.
+3. Enter the bind DN and bind password. The password is stored encrypted as `client_secret`
+   and is never shown again.
+4. Use **Test** next to the provider in the provider list. A green result requires
+   `ldap_connection` and `base_dn` to pass.
+5. Sign out and use the **Domain account** form on the login page. One form covers all enabled
+   LDAP providers; the backend tries them in order.
+6. If directory sync is enabled, `default_tenant_id` and `org_sync_tenant_id` must stay inside
+   your tenant unless you are a platform administrator. Tenant admins receive HTTP 403 when
+   pointing them at another tenant.
+7. LDAP providers cannot be reset to defaults via the API (HTTP 409); edit individual fields
+   instead. Invalid legacy `group_mappings` values load as an empty array with a warning.
 
 #### LDAP Login
 
@@ -225,8 +247,27 @@ POST /api/sso/providers
 #### 测试连接
 
 ```bash
-curl -X POST /api/sso/providers/corporate-ad/test
+curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管理员token>"
 ```
+
+对 LDAP provider，顶层 `success` 仅作参考，请以 `results[]` 中的 `ldap_connection` 和
+`base_dn` 为准；OAuth 专属检查（`authorization_url`、`client_id`、`scope`）对 LDAP 会跳过，
+不应视为失败。
+
+#### Web 配置验收清单
+
+1. 在 **设置 → SSO** 中新增类型为 **LDAP / Active Directory** 的 provider，并使用唯一名称；
+   使用其他租户已占用的名称会被拒绝（HTTP 409）。
+2. 填写 `server_url` 与 `base_dn`，并配置 TLS（LDAPS 或 `ldap://` + `start_tls`）；明文绑定
+   必须显式设置 `allow_plaintext_bind: true`。
+3. 填写 Bind DN 与 Bind 密码。密码会作为 `client_secret` 加密保存，不会再次明文展示。
+4. 在 provider 列表点击 **测试**；只有 `ldap_connection` 与 `base_dn` 通过才视为连接正常。
+5. 退出登录后在登录页使用 **域账号登录** 表单；一个表单覆盖所有启用的 LDAP provider，
+   后端会按顺序尝试。
+6. 如启用目录同步，`default_tenant_id` 与 `org_sync_tenant_id` 必须在本租户范围内；
+   租户管理员指向其他租户会返回 HTTP 403，平台管理员仅可指向已存在的租户。
+7. LDAP provider 不支持“重置为默认”（API 返回 HTTP 409），请逐项编辑；旧配置中非法的
+   `group_mappings` 会按空数组加载并给出提示。
 
 #### LDAP 登录
 
