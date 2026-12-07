@@ -116,6 +116,9 @@ def test_base_url_with_v1_suffix(service):
         ("https://example.com/v4", "https://example.com/v4/models"),
         ("https://example.com/paas/v4/", "https://example.com/paas/v4/models"),
         ("https://example.com/v1/models", "https://example.com/v1/models"),
+        ("https://example.com/v1/models?x=1", "https://example.com/v1/models?x=1"),
+        ("https://example.com/v1?x=1", "https://example.com/v1/models?x=1"),
+        ("https://example.com/paas/v4?x=1", "https://example.com/paas/v4/models?x=1"),
     ],
 )
 def test_build_models_url(base_url, expected):
@@ -213,6 +216,52 @@ def test_ssrf_blocked(service):
     assert result["error_type"] == "ssrf_blocked"
     mock_audit.assert_called_once()
     mock_request.assert_not_called()
+
+
+def test_inline_key_ssrf_blocked(service):
+    """Issue #3533: inline values must not bypass the SSRF guard."""
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=None)
+    with (
+        patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+        patch("app.utils.llm_proxy_url_validator.audit_blocked_url") as mock_audit,
+        patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+    ):
+        mock_validate.return_value = MagicMock(allowed=False, error="blocked private address")
+        result = service.fetch_upstream_models(
+            key_id=0,
+            tenant_id=7,
+            inline={
+                "api_key": "inline-secret",
+                "base_url": "https://internal.example.com/v4",
+                "provider": "openai",
+            },
+        )
+    assert result["error_type"] == "ssrf_blocked"
+    assert "inline-secret" not in str(result)
+    mock_audit.assert_called_once()
+    mock_request.assert_not_called()
+
+
+def test_inline_key_not_echoed_on_upstream_error(service):
+    """Issue #3533: a failing upstream must not leak the inline key."""
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=None)
+    with (
+        patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
+        patch("app.utils.outbound_url_guard.safe_request") as mock_request,
+    ):
+        _setup_request(mock_validate, mock_request, status=401)
+        result = service.fetch_upstream_models(
+            key_id=0,
+            tenant_id=7,
+            inline={
+                "api_key": "inline-secret",
+                "base_url": "https://example.com/v4",
+                "provider": "openai",
+            },
+        )
+    assert result["ok"] is False
+    assert result["error_type"] == "auth_failed"
+    assert "inline-secret" not in str(result)
 
 
 @pytest.mark.parametrize(
