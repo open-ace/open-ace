@@ -20,8 +20,7 @@ from flask import Blueprint, Response, g, jsonify, make_response, redirect, requ
 from app.auth.decorators import admin_required, auth_required, public_endpoint
 from app.models.user import User
 from app.modules.governance.audit_logger import AuditAction, AuditLogger
-from app.modules.sso.manager import SSOManager
-from app.modules.sso.manager import RegisterResult
+from app.modules.sso.manager import RegisterResult, SSOManager
 from app.modules.sso.provider import get_provider_config, list_providers
 from app.modules.sso.saml import NSMAP, SAML_ASSERTION_NS, SAML_PROTOCOL_NS, SAML_SUCCESS_STATUS
 from app.repositories.database import adapt_boolean_value

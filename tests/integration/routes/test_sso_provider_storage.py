@@ -440,7 +440,10 @@ def test_ldap_provider_reset_is_rejected(client, sso_manager):
         {
             "name": "ldap",
             "provider_type": "ldap",
-            "extra_params": {"server_url": "ldaps://ad.example.com", "base_dn": "dc=example,dc=com"},
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
         }
     )
     sso_manager.db.execute(
