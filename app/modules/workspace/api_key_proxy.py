@@ -73,7 +73,9 @@ def get_protocol_for_provider(provider: str) -> str:
 _VERSION_SUFFIX_RE = re.compile(r"/v\d+$")
 
 
-def build_models_url(base_url: str | None, default_base: str, *, with_model: str | None = None) -> str:
+def build_models_url(
+    base_url: str | None, default_base: str, *, with_model: str | None = None
+) -> str:
     """Build a models endpoint from a provider base URL.
 
     Handles: no version suffix (``/v1/models`` appended), any ``/vN`` suffix

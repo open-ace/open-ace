@@ -132,9 +132,7 @@ def test_build_models_url_with_model():
 @pytest.mark.parametrize("base_url", ["https://example.com/paas/v4", "https://example.com/v4/"])
 def test_fetch_models_versioned_base_url(service, base_url):
     """A /vN base URL must not get a second /v1 appended (Issue #3533)."""
-    service.get_key_by_id_with_decrypted_key = MagicMock(
-        return_value=_key_info(base_url=base_url)
-    )
+    service.get_key_by_id_with_decrypted_key = MagicMock(return_value=_key_info(base_url=base_url))
     with (
         patch("app.utils.llm_proxy_url_validator.validate_llm_proxy_url") as mock_validate,
         patch("app.utils.outbound_url_guard.safe_request") as mock_request,
