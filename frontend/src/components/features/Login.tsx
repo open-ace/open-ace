@@ -274,8 +274,8 @@ export const Login: React.FC = () => {
         setLdapError(getTranslation('ldapLoginFailed', language));
       }
     } catch (err: unknown) {
-      const message = (err as Error)?.message;
-      setLdapError(message || getTranslation('ldapLoginFailed', language));
+      console.error('LDAP login failed:', err);
+      setLdapError(getTranslation('ldapLoginFailed', language));
     } finally {
       setLdapLoading(false);
     }
