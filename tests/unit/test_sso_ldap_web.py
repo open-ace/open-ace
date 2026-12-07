@@ -165,6 +165,21 @@ def test_ldap_group_mapping_validation_rejects_unknown_target_type():
     assert not ok
     assert "role" in error
 
+    for invalid_target in ([], {}, None):
+        ok, error = _validate_ldap_group_mappings(
+            {
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=Admins,dc=example,dc=com",
+                        "target_type": invalid_target,
+                        "target_value": "1",
+                    }
+                ]
+            }
+        )
+        assert not ok
+        assert "role" in error
+
     ok, error = _validate_ldap_group_mappings(
         {
             "group_mappings": [
