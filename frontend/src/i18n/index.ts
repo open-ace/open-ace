@@ -1924,6 +1924,8 @@ export const translations: Record<Language, Translations> = {
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind password',
     ldapBindPasswordHint: 'Stored encrypted. Leave empty to keep the existing value when editing.',
+    ldapBindPasswordRequired:
+      'Bind password is required for service-account search or group mapping',
     ldapUsernameAttr: 'Username attribute',
     ldapIdentityAttr: 'Stable identity attribute',
     ldapCaCertPath: 'CA certificate path',
@@ -1949,7 +1951,7 @@ export const translations: Record<Language, Translations> = {
     ldapGroupMappingsHint:
       'JSON array of group_dn, target_type, target_value and optional priority.',
     ldapGroupMappingsInvalid:
-      'Group mappings must be a JSON array with group_dn, target_type and target_value.',
+      'Group mappings must be a JSON array with group_dn, target_type (role or team) and target_value.',
     ldapServerUrlRequired: 'LDAP server URL is required',
     ldapBaseDnRequired: 'Base DN is required',
     ldapTransportInvalid:
@@ -4587,6 +4589,7 @@ export const translations: Record<Language, Translations> = {
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind 密码',
     ldapBindPasswordHint: '密码加密保存；编辑时留空表示保留原值。',
+    ldapBindPasswordRequired: '启用服务账号搜索或组映射时，Bind 密码为必填项',
     ldapUsernameAttr: '用户名字段',
     ldapIdentityAttr: '稳定身份字段',
     ldapCaCertPath: 'CA 证书路径',
@@ -4611,7 +4614,8 @@ export const translations: Record<Language, Translations> = {
     ldapGroupMappings: '组映射（JSON）',
     ldapGroupMappingsHint:
       'JSON 数组，每项包含 group_dn、target_type、target_value，priority 可选。',
-    ldapGroupMappingsInvalid: '组映射必须是包含 group_dn、target_type、target_value 的 JSON 数组。',
+    ldapGroupMappingsInvalid:
+      '组映射必须是包含 group_dn、target_type（role 或 team）、target_value 的 JSON 数组。',
     ldapServerUrlRequired: 'LDAP 服务器地址为必填项',
     ldapBaseDnRequired: 'Base DN 为必填项',
     ldapTransportInvalid:
@@ -5813,6 +5817,8 @@ export const translations: Record<Language, Translations> = {
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind パスワード',
     ldapBindPasswordHint: '暗号化して保存されます。編集時に空欄なら既存値を保持します。',
+    ldapBindPasswordRequired:
+      'サービスアカウント検索またはグループマッピングには Bind パスワードが必要です',
     ldapUsernameAttr: 'ユーザー名属性',
     ldapIdentityAttr: '安定 ID 属性',
     ldapCaCertPath: 'CA 証明書パス',
@@ -5838,7 +5844,7 @@ export const translations: Record<Language, Translations> = {
     ldapGroupMappingsHint:
       'group_dn、target_type、target_value（priority は任意）を含む JSON 配列。',
     ldapGroupMappingsInvalid:
-      'グループマッピングは group_dn、target_type、target_value を含む JSON 配列である必要があります。',
+      'グループマッピングは group_dn、target_type（role または team）、target_value を含む JSON 配列である必要があります。',
     ldapServerUrlRequired: 'LDAP サーバー URL は必須です',
     ldapBaseDnRequired: 'Base DN は必須です',
     ldapTransportInvalid:
@@ -8261,6 +8267,8 @@ export const translations: Record<Language, Translations> = {
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind 비밀번호',
     ldapBindPasswordHint: '암호화되어 저장됩니다. 편집 시 비워 두면 기존 값을 유지합니다.',
+    ldapBindPasswordRequired:
+      '서비스 계정 검색 또는 그룹 매핑을 사용하려면 Bind 비밀번호가 필요합니다',
     ldapUsernameAttr: '사용자 이름 속성',
     ldapIdentityAttr: '안정적 ID 속성',
     ldapCaCertPath: 'CA 인증서 경로',
@@ -8286,7 +8294,7 @@ export const translations: Record<Language, Translations> = {
     ldapGroupMappingsHint:
       'group_dn, target_type, target_value(priority 선택)를 포함한 JSON 배열입니다.',
     ldapGroupMappingsInvalid:
-      '그룹 매핑은 group_dn, target_type, target_value를 포함한 JSON 배열이어야 합니다.',
+      '그룹 매핑은 group_dn, target_type(role 또는 team), target_value를 포함한 JSON 배열이어야 합니다.',
     ldapServerUrlRequired: 'LDAP 서버 URL은 필수입니다',
     ldapBaseDnRequired: 'Base DN은 필수입니다',
     ldapTransportInvalid:
