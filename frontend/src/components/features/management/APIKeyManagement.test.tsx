@@ -99,15 +99,18 @@ vi.mock('@/components/common', () => ({
     isOpen,
     children,
     title,
+    footer,
   }: {
     isOpen: boolean;
     children: React.ReactNode;
     title: string;
+    footer?: React.ReactNode;
   }) =>
     isOpen ? (
       <div role="dialog">
         <h2>{title}</h2>
         {children}
+        {footer}
       </div>
     ) : null,
   TextInput: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
@@ -284,5 +287,19 @@ describe('APIKeyManagement model picker', () => {
       keyId: null,
       inline: { apiKey: 'unsaved-secret' },
     });
+  });
+
+  // Issue #3533: a stale edit target must not leak into the add dialog.
+  it('clears the edit target when switching from edit to add', async () => {
+    render(<APIKeyManagement />);
+    fireEvent.click(screen.getAllByTitle('Edit')[0]);
+    fireEvent.click(screen.getAllByText('Cancel')[0]);
+
+    fireEvent.click(screen.getByText('Add API Key'));
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    fireEvent.click(screen.getByTestId('fetch-models'));
+
+    expect(fetchModelsMutate).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter key')).toBeInTheDocument();
   });
 });
