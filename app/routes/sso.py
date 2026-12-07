@@ -505,6 +505,38 @@ def _ldap_needs_bind_secret(extra_params: dict[str, Any] | None) -> bool:
     )
 
 
+def _validate_ldap_group_mappings(
+    extra_params: dict[str, Any] | None,
+) -> tuple[bool, str | None]:
+    """Reject group mappings that the LDAP provider cannot apply."""
+    params = extra_params or {}
+    if "group_mappings" not in params:
+        return True, None
+    mappings = params.get("group_mappings")
+    if not isinstance(mappings, list):
+        return False, "group_mappings must be a JSON array"
+    for item in mappings:
+        if not isinstance(item, dict):
+            return False, "group_mappings entries must be objects"
+        if not item.get("group_dn") or not item.get("target_value"):
+            return False, "group_mappings entries require group_dn and target_value"
+        if item.get("target_type") not in {"role", "team"}:
+            return False, "group_mappings target_type must be 'role' or 'team'"
+    return True, None
+
+
+def _validate_effective_tenant_for_ldap(tenant_id: int | None) -> tuple[bool, str | None]:
+    """Tenant admins may only manage LDAP providers in their own tenant."""
+    user = user_repo.get_user_by_id(g.user_id)
+    if not user:
+        return False, "User not found"
+    if User.is_platform_admin_role(user.get("role")):
+        return True, None
+    if tenant_id is None or tenant_id != user.get("tenant_id"):
+        return False, "无权管理该租户的 LDAP Provider"
+    return True, None
+
+
 def _get_client_ip() -> str | None:
     """Get client IP address from request."""
     forwarded_for = request.headers.get("X-Forwarded-For")
@@ -652,16 +684,31 @@ def register_provider():
     client_secret = data.get("client_secret", "")
     redirect_uri = data.get("redirect_uri")
 
-    if provider_type == "saml":
+    # Resolve predefined configuration first so validation cannot be bypassed by
+    # declaring a different provider_type in the request.
+    predefined_config = None
+    if data.get("predefined"):
+        predefined_config = get_provider_config(provider_name)
+        if not predefined_config:
+            return jsonify({"error": f"Unknown predefined provider: {provider_name}"}), 400
+
+    resolved_type = (
+        predefined_config["provider_type"] if predefined_config is not None else provider_type
+    )
+    is_ldap = resolved_type == "ldap"
+
+    if resolved_type == "saml":
         if not client_id:
             return jsonify({"error": "client_id is required as the SAML SP entity ID"}), 400
-    elif provider_type == "ldap":
+    elif is_ldap:
         # LDAP providers have different requirements:
         # - server_url in extra_params
         # - base_dn in extra_params
         # - bind_dn (optional) in extra_params
         # - bind_password stored in client_secret
         extra_params = data.get("extra_params", {})
+        if not isinstance(extra_params, dict):
+            return jsonify({"error": "extra_params must be an object"}), 400
         if not extra_params.get("server_url"):
             return (
                 jsonify({"error": "server_url is required in extra_params for LDAP providers"}),
@@ -676,8 +723,6 @@ def register_provider():
         transport_error = LDAPProvider.validate_transport(extra_params)
         if transport_error:
             return jsonify({"error": transport_error}), 400
-        # bind_password for service account searches (optional but recommended)
-        # Stored in client_secret for consistency with other providers
         if _ldap_needs_bind_secret(extra_params) and not _secret_text(client_secret):
             return (
                 jsonify(
@@ -690,6 +735,9 @@ def register_provider():
                 ),
                 400,
             )
+        mappings_ok, mappings_error = _validate_ldap_group_mappings(extra_params)
+        if not mappings_ok:
+            return jsonify({"error": mappings_error}), 400
     elif not client_id or not client_secret:
         return jsonify({"error": "client_id and client_secret are required"}), 400
 
@@ -699,18 +747,12 @@ def register_provider():
     if not allowed:
         return jsonify({"error": error}), 403
 
-    predefined_config = None
-    if data.get("predefined"):
-        predefined_config = get_provider_config(provider_name)
-        if not predefined_config:
-            return jsonify({"error": f"Unknown predefined provider: {provider_name}"}), 400
-
-    resolved_type = (
-        predefined_config["provider_type"] if predefined_config is not None else provider_type
-    )
-    is_ldap = resolved_type == "ldap"
-
-    if is_ldap and data.get("extra_params"):
+    if is_ldap:
+        allowed_ldap_tenant, ldap_tenant_error = _validate_effective_tenant_for_ldap(
+            effective_tenant_id
+        )
+        if not allowed_ldap_tenant:
+            return jsonify({"error": ldap_tenant_error}), 403
         allowed_target, target_error = _validate_ldap_target_tenants(
             data.get("extra_params"), effective_tenant_id
         )
@@ -783,7 +825,7 @@ def register_provider():
 def update_provider(provider_name: str):
     """Update an existing SSO provider configuration."""
     # Validate tenant access
-    allowed, _, error = validate_tenant_access(provider_name=provider_name)
+    allowed, provider_tenant_id, error = validate_tenant_access(provider_name=provider_name)
     if not allowed:
         return jsonify({"error": error}), 403
 
@@ -895,10 +937,21 @@ def update_provider(provider_name: str):
     if provider_type == "ldap":
         from app.modules.sso.ldap import LDAPProvider
 
+        allowed_ldap_tenant, ldap_tenant_error = _validate_effective_tenant_for_ldap(
+            provider_tenant_id
+        )
+        if not allowed_ldap_tenant:
+            return jsonify({"error": ldap_tenant_error}), 403
+
         update_extra = new_config.get("extra_params") or {}
+        if not isinstance(update_extra, dict):
+            return jsonify({"error": "extra_params must be an object"}), 400
         transport_error = LDAPProvider.validate_transport(update_extra)
         if transport_error:
             return jsonify({"error": transport_error}), 400
+        mappings_ok, mappings_error = _validate_ldap_group_mappings(update_extra)
+        if not mappings_ok:
+            return jsonify({"error": mappings_error}), 400
         allowed_target, target_error = _validate_ldap_target_tenants(
             update_extra, existing.get("tenant_id"), existing.get("tenant_id")
         )
