@@ -461,3 +461,135 @@ def test_ldap_provider_reset_is_rejected(client, sso_manager):
     assert resp.status_code == 409
     row = sso_manager.db.fetch_one("SELECT config FROM sso_providers WHERE name = ?", ("ldap",))
     assert json.loads(row["config"])["extra_params"]["base_dn"] == "dc=example,dc=com"
+
+
+def test_custom_named_ldap_provider_reset_is_rejected(client, sso_manager):
+    """Custom-named LDAP providers must also return 409 on reset."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "ldap-1",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("ldap-1", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    resp = client.post(
+        "/api/sso/providers/ldap-1/reset",
+        headers={"Authorization": "Bearer t"},
+    )
+    assert resp.status_code == 409
+
+
+def test_ldap_test_connection_skips_oauth_only_checks(client, sso_manager):
+    """LDAP test results must not fail on missing OAuth fields."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "corporate-ad",
+            "provider_type": "ldap",
+            "client_id": "",
+            "scope": [],
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("corporate-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    class FakeLDAPProvider:
+        def test_connection(self):
+            return True, None
+
+    fake_provider = FakeLDAPProvider()
+    with (
+        patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
+        patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
+        patch.object(sso_manager, "get_provider", return_value=fake_provider),
+    ):
+        resp = client.post(
+            "/api/sso/providers/corporate-ad/test",
+            headers={"Authorization": "Bearer t"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is True
+    checks = {item["check"]: item for item in body["results"]}
+    assert checks["authorization_url"]["skipped"] is True
+    assert checks["client_id"]["skipped"] is True
+    assert checks["scope"]["skipped"] is True
+    assert checks["ldap_connection"]["success"] is True
+    assert checks["base_dn"]["success"] is True
+
+
+def test_ldap_registration_requires_bind_secret_for_service_account(client, sso_manager):
+    """Service-account search cannot work without a bind password."""
+    resp = client.post(
+        "/api/sso/providers",
+        headers={"Authorization": "Bearer t"},
+        json={
+            "name": "corporate-ad",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "search_bind_mode": True,
+            },
+        },
+    )
+    assert resp.status_code == 400
+    assert "bind password" in resp.get_json()["error"]
+
+
+def test_ldap_update_requires_bind_secret_when_enabling_group_mapping(client, sso_manager):
+    """Enabling group mapping on an existing LDAP provider needs a bind secret."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "corporate-ad",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("corporate-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    resp = client.put(
+        "/api/sso/providers/corporate-ad",
+        headers={"Authorization": "Bearer t"},
+        json={
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mapping_enabled": True,
+            }
+        },
+    )
+    assert resp.status_code == 400
+    assert "bind password" in resp.get_json()["error"]
