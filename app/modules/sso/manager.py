@@ -43,6 +43,7 @@ class RegisterResult(Enum):
     FAILED = False
 
     def __bool__(self) -> bool:
+        """Return True only when registration succeeded."""
         return self.value is True
 
 
