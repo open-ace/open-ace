@@ -11,6 +11,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from enum import Enum
 from typing import Any, cast
 
 from app.modules.sso.exceptions import SSOConfigDecryptionError
@@ -28,6 +29,22 @@ from app.repositories.database import Database, adapt_boolean_condition, adapt_b
 from app.utils.smtp_crypto import get_password_manager
 
 logger = logging.getLogger(__name__)
+
+
+class RegisterResult(Enum):
+    """Outcome of registering an SSO provider.
+
+    ``__bool__`` keeps the historical truthiness contract used by existing
+    callers and tests (``assert manager.register_provider(...)``).
+    """
+
+    SUCCESS = True
+    CONFLICT = False
+    FAILED = False
+
+    def __bool__(self) -> bool:
+        return self.value is True
+
 
 # ============================================================================
 # Configuration Constants (Issue #1815)
@@ -271,9 +288,14 @@ class SSOManager:
         issuer_url: str | None = None,
         tenant_id: int | None = None,
         extra_params: dict[str, Any] | None = None,
-    ) -> bool:
+        enforce_tenant_scope: bool = False,
+    ) -> RegisterResult:
         """
         Register a new SSO provider.
+
+        When ``enforce_tenant_scope`` is true, an existing provider with the
+        same name owned by a different tenant causes a CONFLICT instead of
+        being silently overwritten.
 
         Args:
             name: Provider name (e.g., 'google', 'github').
@@ -290,7 +312,7 @@ class SSOManager:
             extra_params: Additional parameters.
 
         Returns:
-            bool: True if successful.
+            RegisterResult: SUCCESS, CONFLICT or FAILED.
         """
         config = SSOProviderConfig(
             name=name,
@@ -308,10 +330,44 @@ class SSOManager:
         )
 
         try:
+            if enforce_tenant_scope:
+                existing = self.db.fetch_one(
+                    "SELECT tenant_id FROM sso_providers WHERE name = ?",
+                    (name,),
+                )
+                if existing:
+                    owner = existing.get("tenant_id")
+                    same_owner = (owner is None and tenant_id is None) or (
+                        owner is not None and tenant_id is not None and owner == tenant_id
+                    )
+                    if not same_owner:
+                        logger.warning(
+                            "Provider name %s is owned by another tenant; refusing overwrite",
+                            name,
+                        )
+                        return RegisterResult.CONFLICT
+
             serialized_config = self.serialize_provider_config(config.__dict__)
             now = datetime.now(timezone.utc).replace(tzinfo=None)
-            self.db.execute(
-                """
+            where_clause = (
+                "WHERE sso_providers.tenant_id IS NULL"
+                if tenant_id is None
+                else "WHERE sso_providers.tenant_id = ?"
+            )
+            params: tuple[Any, ...] = (
+                name,
+                provider_type,
+                serialized_config,
+                tenant_id,
+                provider_type,
+                serialized_config,
+                tenant_id,
+                now,
+            )
+            if enforce_tenant_scope and tenant_id is not None:
+                params += (tenant_id,)
+            cursor = self.db.execute(
+                f"""
                 INSERT INTO sso_providers
                 (name, provider_type, config, tenant_id)
                 VALUES (?, ?, ?, ?)
@@ -320,18 +376,16 @@ class SSOManager:
                     config = ?,
                     tenant_id = ?,
                     updated_at = ?
+                {where_clause}
             """,
-                (
-                    name,
-                    provider_type,
-                    serialized_config,
-                    tenant_id,
-                    provider_type,
-                    serialized_config,
-                    tenant_id,
-                    now,
-                ),
+                params,
             )
+            if enforce_tenant_scope and getattr(cursor, "rowcount", 1) == 0:
+                logger.warning(
+                    "Conditional upsert for provider %s did not match tenant scope",
+                    name,
+                )
+                return RegisterResult.CONFLICT
 
             # Clear cached provider
             with self._providers_lock:
@@ -339,11 +393,11 @@ class SSOManager:
                     del self._providers[name]
 
             logger.info(f"Registered SSO provider: {name}")
-            return True
+            return RegisterResult.SUCCESS
 
         except Exception as e:
             logger.error(f"Failed to register SSO provider: {e}")
-            return False
+            return RegisterResult.FAILED
 
     def register_predefined_provider(
         self,
@@ -353,7 +407,7 @@ class SSOManager:
         redirect_uri: str,
         tenant_id: int | None = None,
         extra_params: dict[str, Any] | None = None,
-    ) -> bool:
+    ) -> RegisterResult:
         """
         Register a predefined SSO provider (e.g., 'google', 'github').
 
@@ -366,12 +420,12 @@ class SSOManager:
             extra_params: Additional parameters.
 
         Returns:
-            bool: True if successful.
+            RegisterResult: SUCCESS, CONFLICT or FAILED.
         """
         predefined = get_provider_config(provider_name)
         if not predefined:
             logger.error(f"Unknown predefined provider: {provider_name}")
-            return False
+            return RegisterResult.FAILED
 
         return self.register_provider(
             name=provider_name,
