@@ -203,7 +203,9 @@ def fetch_api_key_models(key_id=None):
     """
     scope = g.actor_scope
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
     inline = None
     if isinstance(data.get("api_key"), str) and data["api_key"]:
         inline = {
