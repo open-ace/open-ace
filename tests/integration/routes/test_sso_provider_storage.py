@@ -394,3 +394,67 @@ def test_update_provider_returns_400_on_invalid_timestamp(client, sso_manager):
     # Should return 400 for invalid format
     assert resp.status_code == 400
     assert "无效的时间戳格式" in resp.get_json()["error"]
+
+
+def test_ldap_provider_detail_masks_sensitive_extra_params(client, sso_manager):
+    """LDAP detail responses must not echo sensitive extra_params values."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "ldap",
+            "ldap",
+            json.dumps(
+                {
+                    "name": "ldap",
+                    "provider_type": "ldap",
+                    "extra_params": {
+                        "server_url": "ldaps://ad.example.com",
+                        "base_dn": "dc=example,dc=com",
+                        "api_key": "sensitive-value",
+                    },
+                }
+            ),
+            1,
+            adapt_boolean_value(True),
+            now,
+        ),
+    )
+
+    resp = client.get(
+        "/api/sso/providers/ldap",
+        headers={"Authorization": "Bearer t"},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["extra_params"]["api_key"] == "***"
+    assert "client_secret" not in resp.get_json()
+
+
+def test_ldap_provider_reset_is_rejected(client, sso_manager):
+    """Resetting an LDAP provider must not clear its extra_params."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "ldap",
+            "provider_type": "ldap",
+            "extra_params": {"server_url": "ldaps://ad.example.com", "base_dn": "dc=example,dc=com"},
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("ldap", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    resp = client.post(
+        "/api/sso/providers/ldap/reset",
+        headers={"Authorization": "Bearer t"},
+    )
+    assert resp.status_code == 409
+    row = sso_manager.db.fetch_one("SELECT config FROM sso_providers WHERE name = ?", ("ldap",))
+    assert json.loads(row["config"])["extra_params"]["base_dn"] == "dc=example,dc=com"
