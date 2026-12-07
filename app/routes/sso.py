@@ -482,6 +482,29 @@ def _validate_ldap_target_tenants(
     return True, None
 
 
+def _is_truthy_flag(value: Any) -> bool:
+    """Interpret JSON booleans and legacy string booleans consistently."""
+    return value is True or str(value).lower() == "true"
+
+
+def _secret_text(value: Any) -> str:
+    """Read a plain-text secret from a string or SecretHolder-like object."""
+    if hasattr(value, "get"):
+        try:
+            value = value.get()
+        except Exception:
+            return ""
+    return value if isinstance(value, str) else ""
+
+
+def _ldap_needs_bind_secret(extra_params: dict[str, Any] | None) -> bool:
+    """LDAP service-account search and group mapping both need a bind secret."""
+    params = extra_params or {}
+    return _is_truthy_flag(params.get("search_bind_mode")) or _is_truthy_flag(
+        params.get("group_mapping_enabled")
+    )
+
+
 def _get_client_ip() -> str | None:
     """Get client IP address from request."""
     forwarded_for = request.headers.get("X-Forwarded-For")
@@ -655,6 +678,18 @@ def register_provider():
             return jsonify({"error": transport_error}), 400
         # bind_password for service account searches (optional but recommended)
         # Stored in client_secret for consistency with other providers
+        if _ldap_needs_bind_secret(extra_params) and not _secret_text(client_secret):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "client_secret (bind password) is required when service-account "
+                            "search or group mapping is enabled"
+                        )
+                    }
+                ),
+                400,
+            )
     elif not client_id or not client_secret:
         return jsonify({"error": "client_id and client_secret are required"}), 400
 
@@ -869,6 +904,20 @@ def update_provider(provider_name: str):
         )
         if not allowed_target:
             return jsonify({"error": target_error}), 403 if "无权" in str(target_error) else 400
+        if _ldap_needs_bind_secret(update_extra) and not _secret_text(
+            new_config.get("client_secret")
+        ):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "client_secret (bind password) is required when service-account "
+                            "search or group mapping is enabled"
+                        )
+                    }
+                ),
+                400,
+            )
 
     # Update provider
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -1045,12 +1094,7 @@ def reset_provider_to_defaults(provider_name: str):
     if not allowed:
         return jsonify({"error": error}), 403
 
-    # Check if it's a predefined provider
-    predefined_config = get_provider_config(provider_name)
-    if not predefined_config:
-        return jsonify({"error": "Not a predefined provider"}), 400
-
-    # Get existing provider
+    # Get existing provider first so custom-named LDAP providers are also rejected.
     existing = get_sso_manager().db.fetch_one(
         "SELECT * FROM sso_providers WHERE name = ?",
         (provider_name,),
@@ -1066,6 +1110,11 @@ def reset_provider_to_defaults(provider_name: str):
 
     if existing.get("provider_type") == "ldap" or existing_config.get("provider_type") == "ldap":
         return jsonify({"error": "LDAP providers cannot be reset to defaults"}), 409
+
+    # Check if it's a predefined provider
+    predefined_config = get_provider_config(provider_name)
+    if not predefined_config:
+        return jsonify({"error": "Not a predefined provider"}), 400
 
     # Reset to predefined defaults, keeping client_id and client_secret
     new_config = {
