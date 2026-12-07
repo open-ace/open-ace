@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+from flask import Flask, g
 
 project_root = str(Path(__file__).resolve().parent.parent.parent)
 if project_root not in sys.path:
@@ -17,6 +18,7 @@ import app.utils.smtp_crypto as smtp_crypto
 from app.modules.sso.manager import RegisterResult, SSOManager
 from app.repositories.database import Database
 from app.repositories.schema_init import load_schema_from_file
+from app.routes.sso import _validate_ldap_target_tenants
 from app.utils.encryption_key_registry import reset_registry
 
 
@@ -70,3 +72,75 @@ def test_ldap_registration_allows_same_tenant_upsert(manager):
     assert _register(manager, "corporate-ad", 1, True) is RegisterResult.SUCCESS
     row = manager.db.fetch_one("SELECT config FROM sso_providers WHERE name = ?", ("corporate-ad",))
     assert row is not None
+
+
+def test_register_result_states_are_distinct():
+    assert RegisterResult.FAILED is not RegisterResult.CONFLICT
+    assert len(list(RegisterResult)) == 3
+
+
+def _register_oauth(manager, tenant_id: int, client_secret: str) -> RegisterResult:
+    return manager.register_provider(
+        name="google",
+        provider_type="oauth2",
+        client_id="client-id",
+        client_secret=client_secret,
+        authorization_url="https://example.com/authorize",
+        token_url="https://example.com/token",
+        tenant_id=tenant_id,
+    )
+
+
+def test_oauth_registration_with_tenant_id_keeps_unscoped_upsert(manager):
+    assert _register_oauth(manager, 1, "first-secret") is RegisterResult.SUCCESS
+    assert _register_oauth(manager, 1, "second-secret") is RegisterResult.SUCCESS
+
+    row = manager.db.fetch_one("SELECT config FROM sso_providers WHERE name = ?", ("google",))
+    config = manager.deserialize_provider_config(row["config"])
+    assert config["client_secret"].get() == "second-secret"
+
+
+def test_oauth_registration_can_overwrite_other_tenant_provider(manager):
+    assert _register_oauth(manager, 1, "first-secret") is RegisterResult.SUCCESS
+    assert _register_oauth(manager, 2, "second-secret") is RegisterResult.SUCCESS
+
+    row = manager.db.fetch_one("SELECT tenant_id FROM sso_providers WHERE name = ?", ("google",))
+    assert row["tenant_id"] == 2
+
+
+def test_ldap_target_tenant_validation():
+    app = Flask(__name__)
+    with app.test_request_context():
+        g.user_id = 1
+        ok, error = _validate_ldap_target_tenants({"default_tenant_id": "abc"}, 1)
+        assert not ok
+        assert "positive integer" in error
+
+        with (
+            patch(
+                "app.routes.sso.user_repo.get_user_by_id",
+                return_value={"role": "tenant_admin"},
+            ),
+            patch("app.routes.sso.get_sso_manager"),
+        ):
+            ok, error = _validate_ldap_target_tenants({"default_tenant_id": 2}, 1)
+            assert not ok
+            assert "无权" in error
+
+        manager_mock = MagicMock()
+        manager_mock.db.fetch_one.return_value = None
+        with (
+            patch(
+                "app.routes.sso.user_repo.get_user_by_id",
+                return_value={"role": "platform_admin"},
+            ),
+            patch("app.routes.sso.get_sso_manager", return_value=manager_mock),
+        ):
+            ok, error = _validate_ldap_target_tenants({"org_sync_tenant_id": 99}, 1)
+            assert not ok
+            assert "does not exist" in error
+
+            manager_mock.db.fetch_one.return_value = {"id": 2}
+            ok, error = _validate_ldap_target_tenants({"org_sync_tenant_id": 2}, 1)
+            assert ok
+            assert error is None
