@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from enum import Enum
+from enum import Enum, auto
 from typing import Any, cast
 
 from app.modules.sso.exceptions import SSOConfigDecryptionError
@@ -38,13 +38,13 @@ class RegisterResult(Enum):
     callers and tests (``assert manager.register_provider(...)``).
     """
 
-    SUCCESS = True
-    CONFLICT = False
-    FAILED = False
+    SUCCESS = auto()
+    CONFLICT = auto()
+    FAILED = auto()
 
     def __bool__(self) -> bool:
         """Return True only when registration succeeded."""
-        return self.value is True
+        return self is RegisterResult.SUCCESS
 
 
 # ============================================================================
@@ -311,6 +311,7 @@ class SSOManager:
             issuer_url: OIDC issuer URL.
             tenant_id: Associated tenant ID.
             extra_params: Additional parameters.
+            enforce_tenant_scope: Restrict upsert to the same tenant (LDAP only).
 
         Returns:
             RegisterResult: SUCCESS, CONFLICT or FAILED.
@@ -350,11 +351,6 @@ class SSOManager:
 
             serialized_config = self.serialize_provider_config(config.__dict__)
             now = datetime.now(timezone.utc).replace(tzinfo=None)
-            where_clause = (
-                "WHERE sso_providers.tenant_id IS NULL"
-                if tenant_id is None
-                else "WHERE sso_providers.tenant_id = ?"
-            )
             params: tuple[Any, ...] = (
                 name,
                 provider_type,
@@ -365,8 +361,15 @@ class SSOManager:
                 tenant_id,
                 now,
             )
-            if enforce_tenant_scope and tenant_id is not None:
-                params += (tenant_id,)
+            # Only LDAP registration narrows the upsert to the owning tenant.
+            # OAuth/OIDC/SAML keep the historical unconditional upsert semantics.
+            where_clause = ""
+            if enforce_tenant_scope:
+                if tenant_id is None:
+                    where_clause = "WHERE sso_providers.tenant_id IS NULL"
+                else:
+                    where_clause = "WHERE sso_providers.tenant_id = ?"
+                    params += (tenant_id,)
             cursor = self.db.execute(
                 f"""
                 INSERT INTO sso_providers
