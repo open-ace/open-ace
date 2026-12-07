@@ -531,3 +531,61 @@ describe('SSOSettings OAuth Form Autofill Prevention (Issue #2895)', () => {
     });
   });
 });
+
+import { ssoApi } from '@/api';
+
+describe('SSOSettings LDAP provider form', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('registers an LDAP provider with normalized extra_params', async () => {
+    render(<SSOSettings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Add Provider/i }));
+
+    const typeSelect = screen
+      .getAllByRole('combobox')
+      .find((element) => Array.from(element.options).some((option) => option.value === 'ldap'));
+    expect(typeSelect).toBeDefined();
+    fireEvent.change(typeSelect!, { target: { value: 'ldap' } });
+
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(document.getElementById('register-base_dn')!, {
+      target: { value: 'dc=example,dc=com' },
+    });
+    fireEvent.change(document.getElementById('register-group-mappings')!, {
+      target: {
+        value: JSON.stringify([
+          {
+            group_dn: 'cn=Admins,dc=example,dc=com',
+            target_type: 'role',
+            target_value: 'tenant_admin',
+          },
+        ]),
+      },
+    });
+    fireEvent.change(document.getElementById('register-use_ssl')!, {
+      target: { checked: false },
+    });
+
+    const registerButton = screen
+      .getAllByRole('button', { name: /Register/i })
+      .find((button) => button.getAttribute('type') === 'submit');
+    expect(registerButton).toBeDefined();
+    fireEvent.click(registerButton!);
+
+    await vi.waitFor(() => {
+      expect(ssoApi.registerProvider).toHaveBeenCalled();
+    });
+    const payload = vi.mocked(ssoApi.registerProvider).mock.calls[0][0];
+    expect(payload.provider_type).toBe('ldap');
+    expect(payload.client_id).toBeUndefined();
+    expect(Array.isArray(payload.extra_params?.group_mappings)).toBe(true);
+    expect(payload.extra_params?.server_url).toBe('ldaps://ad.example.com');
+    expect(payload.extra_params?.base_dn).toBe('dc=example,dc=com');
+    expect(payload.extra_params).not.toHaveProperty('bind_password');
+  });
+});
