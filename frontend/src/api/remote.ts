@@ -444,12 +444,20 @@ export const remoteApi = {
   },
 
   fetchApiKeyModels(
-    keyId: number,
-    tenantId?: number
+    keyId: number | null,
+    tenantId?: number,
+    inline?: { apiKey?: string; baseUrl?: string; provider?: string }
   ): Promise<{ success: boolean; data: ApiKeyModelsResponse }> {
     const query =
       tenantId !== undefined ? `?tenant_id=${encodeURIComponent(String(tenantId))}` : '';
-    return apiClient.post(`/api/api-keys/${keyId}/models${query}`, {});
+    const endpoint = keyId !== null ? `/api/api-keys/${keyId}/models` : '/api/api-keys/models';
+    const body: Record<string, string> = {};
+    if (inline?.apiKey) {
+      body.api_key = inline.apiKey;
+      if (inline.baseUrl) body.base_url = inline.baseUrl;
+      if (inline.provider) body.provider = inline.provider;
+    }
+    return apiClient.post(`${endpoint}${query}`, body);
   },
 
   // Available machines (for session creation)
