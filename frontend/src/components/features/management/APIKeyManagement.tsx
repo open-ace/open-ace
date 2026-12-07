@@ -287,6 +287,12 @@ export const APIKeyManagement: React.FC = () => {
   const handleFetchModels = async () => {
     setModelsError(null);
     setModelsUnsupported(false);
+    // Issue #3533: with no saved key to fall back to, require an inline key
+    // so the user gets a clear hint instead of a misleading "not found".
+    if (!editTarget && !formData.api_key.trim()) {
+      setModelsError(t('enterApiKey', language));
+      return;
+    }
     try {
       const response = await fetchModels.mutateAsync({
         // Issue #3533: unsaved form values are sent inline so models can be
