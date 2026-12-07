@@ -35,10 +35,14 @@ import {
   tenantApi,
   type SSOProvider,
   type PredefinedProvider,
+  type ProviderType,
   type RegisterProviderRequest,
   type SSOProviderDetail,
+  type TestConnectionResult,
   type UpdateProviderRequest,
 } from '@/api';
+import { getProviderIcon } from '@/constants/ssoFallback';
+import type { Language } from '@/types';
 
 const PREDEFINED_PROVIDERS = [
   { value: '', label: 'Custom Provider' },
@@ -47,7 +51,224 @@ const PREDEFINED_PROVIDERS = [
   { value: 'github', label: 'GitHub' },
   { value: 'okta', label: 'Okta' },
   { value: 'saml', label: 'SAML 2.0' },
+  { value: 'ldap', label: 'LDAP / Active Directory' },
 ];
+
+const LDAP_TEXT_FIELDS = [
+  'server_url',
+  'base_dn',
+  'bind_dn',
+  'username_attr',
+  'identity_attr',
+  'ca_cert_path',
+  'user_base_dn',
+  'group_base_dn',
+  'group_filter',
+  'group_name_attr',
+  'group_member_attr',
+] as const;
+
+const LDAP_BOOL_FIELDS = [
+  'use_ssl',
+  'verify_cert',
+  'start_tls',
+  'allow_plaintext_bind',
+  'search_bind_mode',
+  'group_mapping_enabled',
+  'allow_email_linking',
+  'org_sync_enabled',
+] as const;
+
+const LDAP_NUMBER_FIELDS = [
+  'default_tenant_id',
+  'timeout',
+  'org_sync_tenant_id',
+  'org_sync_interval_minutes',
+  'org_sync_max_runtime_seconds',
+] as const;
+
+type LdapParams = Record<string, unknown>;
+
+function asBool(value: unknown): boolean {
+  return value === true || String(value).toLowerCase() === 'true';
+}
+
+function asString(value: unknown): string {
+  return value === undefined || value === null ? '' : String(value);
+}
+
+function normalizeLdapParams(raw: LdapParams | undefined): LdapParams {
+  const source = raw ?? {};
+  const out: LdapParams = { ...source };
+  for (const field of LDAP_BOOL_FIELDS) out[field] = asBool(source[field]);
+  for (const field of LDAP_NUMBER_FIELDS) {
+    const value = source[field];
+    if (value === undefined || value === null || value === '') continue;
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) out[field] = parsed;
+  }
+  if (!Array.isArray(source.group_mappings)) out.group_mappings = [];
+  return out;
+}
+
+function groupMappingsText(raw: LdapParams | undefined): string {
+  const value = raw?.group_mappings;
+  return Array.isArray(value) ? JSON.stringify(value, null, 2) : '[]';
+}
+
+function parseLdapParams(
+  raw: LdapParams | undefined,
+  mappingsText: string
+): { params: LdapParams; error?: string } {
+  const params = normalizeLdapParams(raw);
+  let mappings: unknown[];
+  try {
+    const parsed = JSON.parse(mappingsText.trim() || '[]');
+    if (!Array.isArray(parsed)) throw new Error('not an array');
+    mappings = parsed;
+  } catch {
+    return { params, error: 'ldapGroupMappingsInvalid' };
+  }
+  for (const item of mappings) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      !(item as Record<string, unknown>).group_dn ||
+      !(item as Record<string, unknown>).target_type ||
+      !(item as Record<string, unknown>).target_value
+    ) {
+      return { params, error: 'ldapGroupMappingsInvalid' };
+    }
+  }
+  params.group_mappings = mappings;
+  return { params };
+}
+
+function defaultLdapName(tenantId: number | null | undefined): string {
+  return `ldap-${tenantId ?? 'default'}`;
+}
+
+function ldapConnectionOk(result: TestConnectionResult): boolean {
+  const checks = result.results.filter(
+    (item) => item.check === 'ldap_connection' || item.check === 'base_dn'
+  );
+  return checks.length > 0 && checks.every((item) => item.success);
+}
+
+const LDAP_LABEL_KEYS: Record<string, string> = {
+  server_url: 'ldapServerUrl',
+  base_dn: 'ldapBaseDn',
+  bind_dn: 'ldapBindDn',
+  username_attr: 'ldapUsernameAttr',
+  identity_attr: 'ldapIdentityAttr',
+  ca_cert_path: 'ldapCaCertPath',
+  user_base_dn: 'ldapUserBaseDn',
+  group_base_dn: 'ldapGroupBaseDn',
+  group_filter: 'ldapGroupFilter',
+  group_name_attr: 'ldapGroupNameAttr',
+  group_member_attr: 'ldapGroupMemberAttr',
+  use_ssl: 'ldapUseSsl',
+  verify_cert: 'ldapVerifyCert',
+  start_tls: 'ldapStartTls',
+  allow_plaintext_bind: 'ldapAllowPlaintextBind',
+  search_bind_mode: 'ldapSearchBindMode',
+  group_mapping_enabled: 'ldapGroupMappingEnabled',
+  allow_email_linking: 'ldapAllowEmailLinking',
+  org_sync_enabled: 'ldapOrgSyncEnabled',
+  default_tenant_id: 'ldapDefaultTenantId',
+  timeout: 'ldapTimeout',
+  org_sync_tenant_id: 'ldapOrgSyncTenantId',
+  org_sync_interval_minutes: 'ldapOrgSyncIntervalMinutes',
+  org_sync_max_runtime_seconds: 'ldapOrgSyncMaxRuntimeSeconds',
+};
+
+interface LdapFieldsProps {
+  params: LdapParams;
+  onChange: (field: string, value: unknown) => void;
+  mappingsText: string;
+  onMappingsChange: (value: string) => void;
+  idPrefix: string;
+  language: Language;
+  mappingWarning?: string;
+}
+
+const LdapFields: React.FC<LdapFieldsProps> = ({
+  params,
+  onChange,
+  mappingsText,
+  onMappingsChange,
+  idPrefix,
+  language,
+  mappingWarning,
+}) => (
+  <>
+    <div className="col-12">
+      <hr />
+      <h6>{t('ldapConfiguration', language)}</h6>
+      <small className="text-muted d-block mb-2">{t('ldapConfigurationHint', language)}</small>
+    </div>
+    {LDAP_TEXT_FIELDS.map((field) => (
+      <div className="col-md-6" key={field}>
+        <label className="form-label" htmlFor={`${idPrefix}-${field}`}>
+          {t(LDAP_LABEL_KEYS[field], language)}
+          {(field === 'server_url' || field === 'base_dn') && ' *'}
+        </label>
+        <TextInput
+          id={`${idPrefix}-${field}`}
+          name={`ldap_${field}`}
+          autoComplete="off"
+          value={asString(params[field])}
+          onChange={(value: string) => onChange(field, value)}
+        />
+      </div>
+    ))}
+    {LDAP_BOOL_FIELDS.map((field) => (
+      <div className="col-md-6" key={field}>
+        <div className="form-check form-switch">
+          <input
+            className="form-check-input"
+            type="checkbox"
+            id={`${idPrefix}-${field}`}
+            checked={asBool(params[field])}
+            onChange={(e) => onChange(field, e.target.checked)}
+          />
+          <label className="form-check-label" htmlFor={`${idPrefix}-${field}`}>
+            {t(LDAP_LABEL_KEYS[field], language)}
+          </label>
+        </div>
+      </div>
+    ))}
+    {LDAP_NUMBER_FIELDS.map((field) => (
+      <div className="col-md-6" key={field}>
+        <label className="form-label" htmlFor={`${idPrefix}-${field}`}>
+          {t(LDAP_LABEL_KEYS[field], language)}
+        </label>
+        <TextInput
+          id={`${idPrefix}-${field}`}
+          name={`ldap_${field}`}
+          type="number"
+          autoComplete="off"
+          value={asString(params[field])}
+          onChange={(value: string) => onChange(field, value)}
+        />
+      </div>
+    ))}
+    <div className="col-12">
+      <label className="form-label" htmlFor={`${idPrefix}-group-mappings`}>
+        {t('ldapGroupMappings', language)}
+      </label>
+      <textarea
+        id={`${idPrefix}-group-mappings`}
+        className="form-control font-monospace"
+        rows={6}
+        value={mappingsText}
+        onChange={(e) => onMappingsChange(e.target.value)}
+      />
+      <small className="text-muted">{t('ldapGroupMappingsHint', language)}</small>
+      {mappingWarning && <div className="small text-warning mt-1">{mappingWarning}</div>}
+    </div>
+  </>
+);
 
 export const SSOSettings: React.FC = () => {
   const language = useLanguage();
@@ -82,6 +303,13 @@ export const SSOSettings: React.FC = () => {
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
   const [clientSecretConfirm, setClientSecretConfirm] = useState('');
+  const [ldapGroupMappings, setLdapGroupMappings] = useState('[]');
+  const [testResult, setTestResult] = useState<{
+    name: string;
+    ok: boolean;
+    result: TestConnectionResult;
+  } | null>(null);
+  const [isTesting, setIsTesting] = useState(false);
   const [formData, setFormData] = useState<RegisterProviderRequest>({
     name: '',
     provider_type: 'oauth2',
@@ -107,6 +335,7 @@ export const SSOSettings: React.FC = () => {
   const [editError, setEditError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [editClientSecretConfirm, setEditClientSecretConfirm] = useState('');
+  const [editLdapGroupMappings, setEditLdapGroupMappings] = useState('[]');
   const [editFormData, setEditFormData] = useState<UpdateProviderRequest>({
     client_id: '',
     client_secret: '',
@@ -202,6 +431,8 @@ export const SSOSettings: React.FC = () => {
       extra_params: {},
     });
     setClientSecretConfirm('');
+    setLdapGroupMappings('[]');
+    setRegisterError(null);
     setShowModal(true);
   };
 
@@ -259,17 +490,19 @@ export const SSOSettings: React.FC = () => {
   };
 
   const handlePredefinedChange = (value: string) => {
-    const isPredefined = value !== '';
+    const isPredefined = value !== '' && value !== 'ldap';
     // Reset credential fields when switching providers to prevent stale values
-    let providerType: 'oauth2' | 'oidc' | 'saml' = 'oauth2';
+    let providerType: ProviderType = 'oauth2';
     if (value === 'okta' || value === 'google' || value === 'microsoft') {
       providerType = 'oidc';
     } else if (value === 'saml') {
       providerType = 'saml';
+    } else if (value === 'ldap') {
+      providerType = 'ldap';
     }
     setFormData({
       ...formData,
-      name: value,
+      name: value === 'ldap' ? defaultLdapName(effectiveTenantId) : value,
       predefined: isPredefined,
       provider_type: providerType,
       client_id: '',
@@ -277,6 +510,7 @@ export const SSOSettings: React.FC = () => {
       extra_params: {},
     });
     setClientSecretConfirm('');
+    setLdapGroupMappings('[]');
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -285,15 +519,51 @@ export const SSOSettings: React.FC = () => {
     }
     setRegisterError(null);
 
-    // Validate required fields
-    if (!formData.client_id.trim()) {
-      setRegisterError(t('clientIdRequired', language));
-      return;
+    const isLdap = formData.provider_type === 'ldap';
+    const isSaml = formData.provider_type === 'saml';
+    let ldapParams: LdapParams | undefined;
+
+    if (isLdap) {
+      const raw = (formData.extra_params ?? {}) as LdapParams;
+      if (!asString(raw.server_url).trim()) {
+        setRegisterError(t('ldapServerUrlRequired', language));
+        return;
+      }
+      if (!asString(raw.base_dn).trim()) {
+        setRegisterError(t('ldapBaseDnRequired', language));
+        return;
+      }
+      const parsed = parseLdapParams(raw, ldapGroupMappings);
+      if (parsed.error) {
+        setRegisterError(t(parsed.error, language));
+        return;
+      }
+      ldapParams = parsed.params;
+      const serverUrl = asString(raw.server_url).toLowerCase();
+      const useSsl = asBool(raw.use_ssl) || serverUrl.startsWith('ldaps://');
+      if (asBool(raw.start_tls) && useSsl) {
+        setRegisterError(t('ldapTransportInvalid', language));
+        return;
+      }
+      if (
+        serverUrl.startsWith('ldap://') &&
+        !useSsl &&
+        !asBool(raw.start_tls) &&
+        !asBool(raw.allow_plaintext_bind)
+      ) {
+        setRegisterError(t('ldapTransportInvalid', language));
+        return;
+      }
+    } else {
+      // Validate required fields for OAuth/OIDC/SAML
+      if (!formData.client_id?.trim()) {
+        setRegisterError(t('clientIdRequired', language));
+        return;
+      }
     }
 
-    // SAML providers do not require client_secret
-    const isSaml = formData.provider_type === 'saml';
-    if (!isSaml && !formData.client_secret.trim()) {
+    // SAML/ LDAP providers do not require a client secret
+    if (!isSaml && !isLdap && !formData.client_secret?.trim()) {
       setRegisterError(t('clientSecretRequired', language));
       return;
     }
@@ -331,6 +601,12 @@ export const SSOSettings: React.FC = () => {
     try {
       await ssoApi.registerProvider({
         ...formData,
+        ...(isLdap
+          ? {
+              client_id: undefined,
+              extra_params: ldapParams,
+            }
+          : {}),
         tenant_id: effectiveTenantId ?? undefined,
       });
       handleCloseModal();
@@ -369,6 +645,20 @@ export const SSOSettings: React.FC = () => {
     } catch (err) {
       console.error('Failed to enable provider:', err);
       toastError(t('enableProviderFailed', language));
+    }
+  };
+
+  const handleTestConnection = async (providerName: string) => {
+    setIsTesting(true);
+    setTestResult(null);
+    try {
+      const result = await ssoApi.testProviderConnection(providerName);
+      setTestResult({ name: providerName, ok: ldapConnectionOk(result), result });
+    } catch (err) {
+      console.error('Failed to test provider connection:', err);
+      toastError(t('ldapConnectionFailed', language));
+    } finally {
+      setIsTesting(false);
     }
   };
 
@@ -413,6 +703,7 @@ export const SSOSettings: React.FC = () => {
         updated_at: detail.updated_at,
       });
       setEditClientSecretConfirm('');
+      setEditLdapGroupMappings(groupMappingsText(detail.extra_params));
       setProviderDetail(detail);
     } catch (err) {
       console.error('Failed to fetch provider detail for edit:', err);
@@ -435,8 +726,26 @@ export const SSOSettings: React.FC = () => {
       return;
     }
 
-    // Validate required fields
-    if (!editFormData.client_id?.trim()) {
+    const isLdap = providerDetail.type === 'ldap';
+    let ldapParams: LdapParams | undefined;
+
+    if (isLdap) {
+      const raw = (editFormData.extra_params ?? {}) as LdapParams;
+      if (!asString(raw.server_url).trim()) {
+        setEditError(t('ldapServerUrlRequired', language));
+        return;
+      }
+      if (!asString(raw.base_dn).trim()) {
+        setEditError(t('ldapBaseDnRequired', language));
+        return;
+      }
+      const parsed = parseLdapParams(raw, editLdapGroupMappings);
+      if (parsed.error) {
+        setEditError(t(parsed.error, language));
+        return;
+      }
+      ldapParams = parsed.params;
+    } else if (!editFormData.client_id?.trim()) {
       setEditError(t('clientIdRequired', language));
       return;
     }
@@ -449,7 +758,10 @@ export const SSOSettings: React.FC = () => {
 
     setIsUpdating(true);
     try {
-      await ssoApi.updateProvider(providerDetail.name, editFormData);
+      await ssoApi.updateProvider(providerDetail.name, {
+        ...editFormData,
+        ...(isLdap ? { extra_params: ldapParams } : {}),
+      });
       setShowEditModal(false);
       fetchProviders();
       success(t('providerUpdated', language));
@@ -681,6 +993,27 @@ export const SSOSettings: React.FC = () => {
 
       {/* Registered Providers */}
       <Card title={t('registeredProviders', language)} className="mb-4">
+        {testResult && (
+          <div
+            className={`alert ${testResult.ok ? 'alert-success' : 'alert-danger'} py-2`}
+            role="status"
+          >
+            <i
+              className={`bi ${testResult.ok ? 'bi-check-circle' : 'bi-exclamation-circle'} me-2`}
+            />
+            <strong>{testResult.name}</strong>:{' '}
+            {testResult.ok ? t('ldapConnectionOk', language) : t('ldapConnectionFailed', language)}
+            <ul className="mb-0 mt-1 small">
+              {testResult.result.results
+                .filter((item) => !item.skipped)
+                .map((item) => (
+                  <li key={item.check}>
+                    {item.check}: {item.success ? 'OK' : (item.error ?? 'FAILED')}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
         {registeredProviders.length === 0 ? (
           <EmptyState
             icon="bi-key"
@@ -736,6 +1069,17 @@ export const SSOSettings: React.FC = () => {
                           <i className="bi bi-pencil me-1" />
                           {t('edit', language)}
                         </Button>
+                        {provider.type === 'ldap' && (
+                          <Button
+                            variant="outline-info"
+                            size="sm"
+                            loading={isTesting}
+                            onClick={() => handleTestConnection(provider.name)}
+                          >
+                            <i className="bi bi-plug me-1" />
+                            {t('ldapTestConnection', language)}
+                          </Button>
+                        )}
                         {provider.is_enabled ? (
                           <Button
                             variant="outline-danger"
@@ -854,51 +1198,74 @@ export const SSOSettings: React.FC = () => {
                   { value: 'oauth2', label: 'OAuth 2.0' },
                   { value: 'oidc', label: 'OpenID Connect' },
                   { value: 'saml', label: 'SAML 2.0' },
+                  { value: 'ldap', label: 'LDAP / Active Directory' },
                 ]}
                 value={formData.provider_type ?? 'oauth2'}
-                onChange={(value) =>
-                  setFormData({ ...formData, provider_type: value as 'oauth2' | 'oidc' | 'saml' })
-                }
+                onChange={(value) => {
+                  const providerType = value as ProviderType;
+                  setFormData({
+                    ...formData,
+                    provider_type: providerType,
+                    name:
+                      providerType === 'ldap' && !formData.name
+                        ? defaultLdapName(effectiveTenantId)
+                        : formData.name,
+                  });
+                  setLdapGroupMappings('[]');
+                }}
               />
             </div>
 
             {/* Client ID / SP Entity ID */}
-            <div className="col-md-6">
-              <label className="form-label" htmlFor="register-client-id">
-                {formData.provider_type === 'saml'
-                  ? t('spEntityId', language)
-                  : t('clientId', language)}{' '}
-                *
-              </label>
-              <TextInput
-                id="register-client-id"
-                name="oauth_provider_client_id"
-                autoComplete="off"
-                value={formData.client_id}
-                onChange={(value: string) => setFormData({ ...formData, client_id: value })}
-                placeholder={
-                  formData.provider_type === 'saml'
-                    ? t('enterSpEntityId', language)
-                    : t('enterClientId', language)
-                }
-              />
-            </div>
+            {formData.provider_type !== 'ldap' && (
+              <div className="col-md-6">
+                <label className="form-label" htmlFor="register-client-id">
+                  {formData.provider_type === 'saml'
+                    ? t('spEntityId', language)
+                    : t('clientId', language)}{' '}
+                  *
+                </label>
+                <TextInput
+                  id="register-client-id"
+                  name="oauth_provider_client_id"
+                  autoComplete="off"
+                  value={formData.client_id ?? ''}
+                  onChange={(value: string) => setFormData({ ...formData, client_id: value })}
+                  placeholder={
+                    formData.provider_type === 'saml'
+                      ? t('enterSpEntityId', language)
+                      : t('enterClientId', language)
+                  }
+                />
+              </div>
+            )}
 
-            {/* Client Secret - Not required for SAML */}
+            {/* Client Secret - Not required for SAML; LDAP uses it as the bind password */}
             {formData.provider_type !== 'saml' && (
               <>
                 <div className="col-md-6">
                   <label className="form-label" htmlFor="register-client-secret">
-                    {t('clientSecret', language)} *
+                    {formData.provider_type === 'ldap'
+                      ? t('ldapBindPassword', language)
+                      : `${t('clientSecret', language)} *`}
                   </label>
+                  {formData.provider_type === 'ldap' && (
+                    <small className="text-muted d-block mb-1">
+                      {t('ldapBindPasswordHint', language)}
+                    </small>
+                  )}
                   <TextInput
                     id="register-client-secret"
                     name="oauth_provider_client_secret"
                     type="password"
                     autoComplete="new-password"
-                    value={formData.client_secret}
+                    value={formData.client_secret ?? ''}
                     onChange={(value: string) => setFormData({ ...formData, client_secret: value })}
-                    placeholder={t('enterClientSecret', language)}
+                    placeholder={
+                      formData.provider_type === 'ldap'
+                        ? t('ldapBindPassword', language)
+                        : t('enterClientSecret', language)
+                    }
                   />
                 </div>
 
@@ -918,6 +1285,26 @@ export const SSOSettings: React.FC = () => {
                   />
                 </div>
               </>
+            )}
+
+            {/* LDAP Provider Fields */}
+            {formData.provider_type === 'ldap' && (
+              <LdapFields
+                params={(formData.extra_params ?? {}) as LdapParams}
+                onChange={(field, value) =>
+                  setFormData({
+                    ...formData,
+                    extra_params: {
+                      ...(formData.extra_params as LdapParams),
+                      [field]: value,
+                    },
+                  })
+                }
+                mappingsText={ldapGroupMappings}
+                onMappingsChange={setLdapGroupMappings}
+                idPrefix="register"
+                language={language}
+              />
             )}
 
             {/* SAML Provider Fields */}
@@ -1031,37 +1418,40 @@ export const SSOSettings: React.FC = () => {
             )}
 
             {/* Redirect URI */}
-            <div className="col-md-6">
-              <label className="form-label" htmlFor="register-redirect-uri">
-                {t('redirectUri', language)}
-              </label>
-              <TextInput
-                id="register-redirect-uri"
-                name="oauth_provider_redirect_uri"
-                autoComplete="off"
-                value={formData.redirect_uri ?? ''}
-                onChange={(value: string) => setFormData({ ...formData, redirect_uri: value })}
-                placeholder={t('enterRedirectUri', language)}
-              />
-            </div>
+            {formData.provider_type !== 'ldap' && (
+              <>
+                <div className="col-md-6">
+                  <label className="form-label" htmlFor="register-redirect-uri">
+                    {t('redirectUri', language)}
+                  </label>
+                  <TextInput
+                    id="register-redirect-uri"
+                    name="oauth_provider_redirect_uri"
+                    autoComplete="off"
+                    value={formData.redirect_uri ?? ''}
+                    onChange={(value: string) => setFormData({ ...formData, redirect_uri: value })}
+                    placeholder={t('enterRedirectUri', language)}
+                  />
+                </div>
 
-            {/* Scope */}
-            <div className="col-md-6">
-              <label className="form-label" htmlFor="register-scope">
-                {t('scope', language)}
-              </label>
-              <TextInput
-                id="register-scope"
-                name="oauth_provider_scope"
-                autoComplete="off"
-                value={formData.scope ?? ''}
-                onChange={(value: string) => setFormData({ ...formData, scope: value })}
-                placeholder="openid profile email"
-              />
-            </div>
-
+                {/* Scope */}
+                <div className="col-md-6">
+                  <label className="form-label" htmlFor="register-scope">
+                    {t('scope', language)}
+                  </label>
+                  <TextInput
+                    id="register-scope"
+                    name="oauth_provider_scope"
+                    autoComplete="off"
+                    value={formData.scope ?? ''}
+                    onChange={(value: string) => setFormData({ ...formData, scope: value })}
+                    placeholder="openid profile email"
+                  />
+                </div>
+              </>
+            )}
             {/* Custom Provider URLs */}
-            {!formData.predefined && (
+            {!formData.predefined && formData.provider_type !== 'ldap' && (
               <>
                 <div className="col-12">
                   <hr />
@@ -1278,6 +1668,46 @@ export const SSOSettings: React.FC = () => {
                   )}
                 </>
               )}
+              {providerDetail.type === 'ldap' && providerDetail.extra_params && (
+                <>
+                  <div className="col-12">
+                    <hr />
+                    <h6>{t('ldapConfiguration', language)}</h6>
+                  </div>
+                  {LDAP_TEXT_FIELDS.map((field) => (
+                    <div className="col-md-6" key={field}>
+                      <label className="form-label fw-semibold">
+                        {t(LDAP_LABEL_KEYS[field], language)}
+                      </label>
+                      <p className="form-control-static">
+                        <small>{asString(providerDetail.extra_params?.[field]) || '-'}</small>
+                      </p>
+                    </div>
+                  ))}
+                  {LDAP_BOOL_FIELDS.map((field) => (
+                    <div className="col-md-6" key={field}>
+                      <label className="form-label fw-semibold">
+                        {t(LDAP_LABEL_KEYS[field], language)}
+                      </label>
+                      <p className="form-control-static">
+                        <small>
+                          {asBool(providerDetail.extra_params?.[field])
+                            ? t('yes', language)
+                            : t('no', language)}
+                        </small>
+                      </p>
+                    </div>
+                  ))}
+                  <div className="col-12">
+                    <label className="form-label fw-semibold">
+                      {t('ldapGroupMappings', language)}
+                    </label>
+                    <pre className="form-control-static small">
+                      {groupMappingsText(providerDetail.extra_params)}
+                    </pre>
+                  </div>
+                </>
+              )}
               {providerDetail.created_at && (
                 <div className="col-md-6">
                   <label className="form-label fw-semibold">{t('createdAt', language)}</label>
@@ -1344,167 +1774,195 @@ export const SSOSettings: React.FC = () => {
                 </p>
               </div>
 
-              {/* Client ID / SP Entity ID */}
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-client-id">
-                  {providerDetail.type === 'saml'
-                    ? t('spEntityId', language)
-                    : t('clientId', language)}{' '}
-                  *
-                </label>
-                <TextInput
-                  id="edit-client-id"
-                  name="oauth_provider_client_id_edit"
-                  autoComplete="off"
-                  value={editFormData.client_id ?? ''}
-                  onChange={(value: string) =>
-                    setEditFormData({ ...editFormData, client_id: value })
-                  }
-                  placeholder={
-                    providerDetail.type === 'saml'
-                      ? t('enterSpEntityId', language)
-                      : t('enterClientId', language)
-                  }
-                />
-              </div>
+              {providerDetail.type !== 'ldap' && (
+                <>
+                  {/* Client ID / SP Entity ID */}
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-client-id">
+                      {providerDetail.type === 'saml'
+                        ? t('spEntityId', language)
+                        : t('clientId', language)}{' '}
+                      *
+                    </label>
+                    <TextInput
+                      id="edit-client-id"
+                      name="oauth_provider_client_id_edit"
+                      autoComplete="off"
+                      value={editFormData.client_id ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, client_id: value })
+                      }
+                      placeholder={
+                        providerDetail.type === 'saml'
+                          ? t('enterSpEntityId', language)
+                          : t('enterClientId', language)
+                      }
+                    />
+                  </div>
 
-              {/* Client Secret (optional for edit) */}
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-client-secret">
-                  {t('clientSecret', language)}
-                </label>
-                <small className="text-muted d-block mb-1">
-                  {t('clientSecretEditHint', language)}
-                </small>
-                <TextInput
-                  id="edit-client-secret"
-                  name="oauth_provider_client_secret_edit"
-                  type="password"
-                  autoComplete="new-password"
-                  value={editFormData.client_secret ?? ''}
-                  onChange={(value: string) =>
-                    setEditFormData({ ...editFormData, client_secret: value })
-                  }
-                  placeholder={t('enterClientSecret', language)}
-                />
-              </div>
+                  {/* Client Secret (optional for edit) */}
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-client-secret">
+                      {t('clientSecret', language)}
+                    </label>
+                    <small className="text-muted d-block mb-1">
+                      {t('clientSecretEditHint', language)}
+                    </small>
+                    <TextInput
+                      id="edit-client-secret"
+                      name="oauth_provider_client_secret_edit"
+                      type="password"
+                      autoComplete="new-password"
+                      value={editFormData.client_secret ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, client_secret: value })
+                      }
+                      placeholder={t('enterClientSecret', language)}
+                    />
+                  </div>
 
-              {/* Client Secret Confirm */}
-              {editFormData.client_secret && (
-                <div className="col-md-6">
-                  <label className="form-label" htmlFor="edit-client-secret-confirm">
-                    {t('clientSecretConfirm', language)} *
-                  </label>
-                  <TextInput
-                    id="edit-client-secret-confirm"
-                    name="oauth_provider_client_secret_confirmation_edit"
-                    type="password"
-                    autoComplete="new-password"
-                    value={editClientSecretConfirm}
-                    onChange={(value: string) => setEditClientSecretConfirm(value)}
-                    placeholder={t('enterClientSecretConfirm', language)}
-                  />
-                </div>
+                  {/* Client Secret Confirm */}
+                  {editFormData.client_secret && (
+                    <div className="col-md-6">
+                      <label className="form-label" htmlFor="edit-client-secret-confirm">
+                        {t('clientSecretConfirm', language)} *
+                      </label>
+                      <TextInput
+                        id="edit-client-secret-confirm"
+                        name="oauth_provider_client_secret_confirmation_edit"
+                        type="password"
+                        autoComplete="new-password"
+                        value={editClientSecretConfirm}
+                        onChange={(value: string) => setEditClientSecretConfirm(value)}
+                        placeholder={t('enterClientSecretConfirm', language)}
+                      />
+                    </div>
+                  )}
+
+                  {/* Redirect URI */}
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-redirect-uri">
+                      {t('redirectUri', language)}
+                    </label>
+                    <TextInput
+                      id="edit-redirect-uri"
+                      name="oauth_provider_redirect_uri_edit"
+                      autoComplete="off"
+                      value={editFormData.redirect_uri ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, redirect_uri: value })
+                      }
+                      placeholder={t('enterRedirectUri', language)}
+                    />
+                  </div>
+
+                  {/* Scope */}
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-scope">
+                      {t('scope', language)}
+                    </label>
+                    <TextInput
+                      id="edit-scope"
+                      name="oauth_provider_scope_edit"
+                      autoComplete="off"
+                      value={editFormData.scope ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, scope: value })
+                      }
+                      placeholder="openid profile email"
+                    />
+                  </div>
+
+                  {/* Provider URLs */}
+                  <div className="col-12">
+                    <hr />
+                    <h6>{t('providerUrls', language)}</h6>
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-authorization-url">
+                      {t('authorizationUrl', language)}
+                    </label>
+                    <TextInput
+                      id="edit-authorization-url"
+                      name="oauth_provider_authorization_url_edit"
+                      autoComplete="off"
+                      value={editFormData.authorization_url ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, authorization_url: value })
+                      }
+                      placeholder="https://provider.com/oauth/authorize"
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-token-url">
+                      {t('tokenUrl', language)}
+                    </label>
+                    <TextInput
+                      id="edit-token-url"
+                      name="oauth_provider_token_url_edit"
+                      autoComplete="off"
+                      value={editFormData.token_url ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, token_url: value })
+                      }
+                      placeholder="https://provider.com/oauth/token"
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-userinfo-url">
+                      {t('userinfoUrl', language)}
+                    </label>
+                    <TextInput
+                      id="edit-userinfo-url"
+                      name="oauth_provider_userinfo_url_edit"
+                      autoComplete="off"
+                      value={editFormData.userinfo_url ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, userinfo_url: value })
+                      }
+                      placeholder="https://provider.com/oauth/userinfo"
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label" htmlFor="edit-issuer-url">
+                      {t('issuerUrl', language)}
+                    </label>
+                    <TextInput
+                      id="edit-issuer-url"
+                      name="oauth_provider_issuer_url_edit"
+                      autoComplete="off"
+                      value={editFormData.issuer_url ?? ''}
+                      onChange={(value: string) =>
+                        setEditFormData({ ...editFormData, issuer_url: value })
+                      }
+                      placeholder="https://provider.com"
+                    />
+                  </div>
+                </>
               )}
-
-              {/* Redirect URI */}
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-redirect-uri">
-                  {t('redirectUri', language)}
-                </label>
-                <TextInput
-                  id="edit-redirect-uri"
-                  name="oauth_provider_redirect_uri_edit"
-                  autoComplete="off"
-                  value={editFormData.redirect_uri ?? ''}
-                  onChange={(value: string) =>
-                    setEditFormData({ ...editFormData, redirect_uri: value })
+              {providerDetail.type === 'ldap' && (
+                <LdapFields
+                  params={(editFormData.extra_params ?? {}) as LdapParams}
+                  onChange={(field, value) =>
+                    setEditFormData({
+                      ...editFormData,
+                      extra_params: {
+                        ...(editFormData.extra_params as LdapParams),
+                        [field]: value,
+                      },
+                    })
                   }
-                  placeholder={t('enterRedirectUri', language)}
-                />
-              </div>
-
-              {/* Scope */}
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-scope">
-                  {t('scope', language)}
-                </label>
-                <TextInput
-                  id="edit-scope"
-                  name="oauth_provider_scope_edit"
-                  autoComplete="off"
-                  value={editFormData.scope ?? ''}
-                  onChange={(value: string) => setEditFormData({ ...editFormData, scope: value })}
-                  placeholder="openid profile email"
-                />
-              </div>
-
-              {/* Provider URLs */}
-              <div className="col-12">
-                <hr />
-                <h6>{t('providerUrls', language)}</h6>
-              </div>
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-authorization-url">
-                  {t('authorizationUrl', language)}
-                </label>
-                <TextInput
-                  id="edit-authorization-url"
-                  name="oauth_provider_authorization_url_edit"
-                  autoComplete="off"
-                  value={editFormData.authorization_url ?? ''}
-                  onChange={(value: string) =>
-                    setEditFormData({ ...editFormData, authorization_url: value })
+                  mappingsText={editLdapGroupMappings}
+                  onMappingsChange={setEditLdapGroupMappings}
+                  idPrefix="edit"
+                  language={language}
+                  mappingWarning={
+                    !Array.isArray((editFormData.extra_params as LdapParams)?.group_mappings)
+                      ? t('ldapGroupMappingsInvalid', language)
+                      : undefined
                   }
-                  placeholder="https://provider.com/oauth/authorize"
                 />
-              </div>
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-token-url">
-                  {t('tokenUrl', language)}
-                </label>
-                <TextInput
-                  id="edit-token-url"
-                  name="oauth_provider_token_url_edit"
-                  autoComplete="off"
-                  value={editFormData.token_url ?? ''}
-                  onChange={(value: string) =>
-                    setEditFormData({ ...editFormData, token_url: value })
-                  }
-                  placeholder="https://provider.com/oauth/token"
-                />
-              </div>
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-userinfo-url">
-                  {t('userinfoUrl', language)}
-                </label>
-                <TextInput
-                  id="edit-userinfo-url"
-                  name="oauth_provider_userinfo_url_edit"
-                  autoComplete="off"
-                  value={editFormData.userinfo_url ?? ''}
-                  onChange={(value: string) =>
-                    setEditFormData({ ...editFormData, userinfo_url: value })
-                  }
-                  placeholder="https://provider.com/oauth/userinfo"
-                />
-              </div>
-              <div className="col-md-6">
-                <label className="form-label" htmlFor="edit-issuer-url">
-                  {t('issuerUrl', language)}
-                </label>
-                <TextInput
-                  id="edit-issuer-url"
-                  name="oauth_provider_issuer_url_edit"
-                  autoComplete="off"
-                  value={editFormData.issuer_url ?? ''}
-                  onChange={(value: string) =>
-                    setEditFormData({ ...editFormData, issuer_url: value })
-                  }
-                  placeholder="https://provider.com"
-                />
-              </div>
-
+              )}
               {/* SAML-specific fields for edit */}
               {providerDetail.type === 'saml' && (
                 <>
@@ -1623,13 +2081,3 @@ export const SSOSettings: React.FC = () => {
     </div>
   );
 };
-
-function getProviderIcon(name: string): string {
-  const icons: Record<string, string> = {
-    google: 'bi-google',
-    microsoft: 'bi-microsoft',
-    github: 'bi-github',
-    okta: 'bi-shield-lock',
-  };
-  return icons[name.toLowerCase()] || 'bi-key';
-}
