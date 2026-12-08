@@ -490,7 +490,7 @@ export const Login: React.FC = () => {
                   </label>
                   <select
                     id="ldap-provider"
-                    value={selectedLdapProvider || ''}
+                    value={selectedLdapProvider ?? ''}
                     onChange={(e) => setSelectedLdapProvider(e.target.value || null)}
                     required
                   >
