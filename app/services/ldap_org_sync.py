@@ -639,7 +639,8 @@ class LdapOrgSyncService:
 
             # Get user configuration
             user_base_dn = provider.config.extra_params.get("user_base_dn", base_dn)
-            user_filter = provider.config.extra_params.get("user_filter", "(objectClass=user)")
+            # Issue #3542: Use build_sync_user_filter() to handle template placeholders
+            user_filter = provider.build_sync_user_filter()
             username_attr = provider.username_attr
 
             for entry in self._paged_ldap_search(
@@ -976,6 +977,13 @@ class LdapOrgSyncService:
                         f"owned by tenant {email_user.get('tenant_id')}"
                     )
                     return None, False, False, False
+                # Issue #3539: LDAP 同租户 email 冲突采用 fail-closed 跳过策略。
+                # 与 DingTalk 不同（DingTalk email 未验证，允许创建新用户），
+                # LDAP email 验证状态不确定，为避免账户混乱，安全起见跳过。
+                return skip_conflict(
+                    f"email {user.email} is already used by another local account "
+                    f"in the same tenant (user_id={email_user.get('id')})"
+                )
 
         if existing_user is None:
             username = self._build_username(user)

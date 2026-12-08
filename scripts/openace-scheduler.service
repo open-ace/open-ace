@@ -22,6 +22,8 @@ StandardError=journal
 # starts NO background services — the two roles are split since #2187.
 Environment=SCHEDULER_MODE=scheduler
 Environment=HOME=__HOME__
+# Issue #3557: scheduler must resolve CLI tools installed under /usr/local/node/bin
+Environment=PATH=__OPENACE_PATH__
 Environment=SECRET_KEY=__SECRET_KEY__
 Environment=WORKSPACE_BASE_DIR=__WORKSPACE_BASE_DIR__
 # Optional Prometheus metrics/health endpoint. Package installs default to

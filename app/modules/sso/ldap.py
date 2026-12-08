@@ -13,6 +13,7 @@ Supports:
 from __future__ import annotations
 
 import logging
+import re
 import ssl
 import uuid
 from dataclasses import dataclass
@@ -239,6 +240,84 @@ class LDAPProvider(SSOProvider):
     def timeout(self) -> int:
         """Get LDAP operation timeout in seconds."""
         return int(self.config.extra_params.get("timeout", LDAP_TIMEOUT))
+
+    def build_sync_user_filter(self) -> str:
+        """Build a user filter suitable for directory sync (no user-specific placeholders).
+
+        Issue #3542: The user_filter config is a template that supports {username}
+        placeholder for login path, but directory sync has no specific user to search.
+        This method converts the template filter to a sync-safe filter by:
+        1. Replacing {username} with wildcard '*'
+        2. Filling {object_class} and {username_attr} placeholders
+        3. Falling back to default filter on any error
+
+        Returns:
+            A valid LDAP filter string for directory sync.
+        """
+        raw_filter = self.user_filter
+        object_class = self.config.extra_params.get("object_class", "user")
+
+        # Step 1: Replace {username} with wildcard
+        # Handle patterns like ({username_attr}={username}) -> ({username_attr}=*)
+        if "{username}" in raw_filter:
+            # Simple approach: replace all {username} with wildcard
+            raw_filter = raw_filter.replace("{username}", "*")
+
+        # Step 2: Fill remaining placeholders
+        try:
+            result_filter = raw_filter.format(
+                object_class=object_class,
+                username_attr=self.username_attr,
+                username="*",  # Fallback in case any {username} remains
+            )
+
+            # Step 3: Validate no unsupported placeholders remain
+            remaining_placeholders = set(re.findall(r"\{[^}]+\}", result_filter))
+            if remaining_placeholders:
+                logger.warning(
+                    "user_filter contains unsupported placeholders %s, using default filter",
+                    remaining_placeholders,
+                )
+                return f"(objectClass={object_class})"
+
+            return result_filter
+
+        except (KeyError, ValueError) as e:
+            logger.warning("Failed to format user_filter for sync: %s, using default", e)
+            return f"(objectClass={object_class})"
+
+    @staticmethod
+    def validate_user_filter_template(filter_template: str) -> list[str]:
+        """Validate user_filter template and return warnings.
+
+        Issue #3542: Warn about potential issues when using template filters.
+
+        Args:
+            filter_template: The user_filter template string to validate.
+
+        Returns:
+            List of warning messages (non-blocking, informational only).
+        """
+        warnings: list[str] = []
+
+        if not filter_template:
+            return warnings
+
+        # Check for {username} placeholder - will be replaced with wildcard during sync
+        if "{username}" in filter_template:
+            warnings.append(
+                "user_filter contains {username} placeholder; "
+                "directory sync will replace it with wildcard (*)"
+            )
+
+        # Check for unsupported/unknown placeholders
+        supported = {"{object_class}", "{username_attr}", "{username}"}
+        found_placeholders = set(re.findall(r"\{[^}]+\}", filter_template))
+        unknown = found_placeholders - supported
+        if unknown:
+            warnings.append(f"Unsupported placeholders in user_filter: {unknown}")
+
+        return warnings
 
     @staticmethod
     def validate_transport(config: dict[str, Any]) -> str | None:
