@@ -538,18 +538,27 @@ def _apply_ldap_group_mapping(
 ) -> None:
     """Apply LDAP group-to-role mapping to a user.
 
+    Issue #3544: Updated to handle RoleMappingResult with demotion support.
+
     Args:
         user_id: User ID.
         member_of: List of group DNs the user belongs to.
         provider: LDAP provider instance.
         current_role: User's current role.
     """
-    mapped_role = provider.map_groups_to_role(member_of, current_role)
+    result = provider.map_groups_to_role(member_of, current_role)
+    mapped_role = result.role
+    action = result.action
+
+    # Only update if there's a role to set and it differs from current
     if mapped_role and mapped_role != current_role:
+        # Determine direction for audit log
+        direction = "promotion" if action == "upgrade" else "demotion"
+
         try:
             user_repo.update_user(user_id=user_id, role=mapped_role)
             logger.info(
-                f"Applied LDAP group mapping: user {user_id} role changed "
+                f"Applied LDAP group mapping ({direction}): user {user_id} role changed "
                 f"from {current_role} to {mapped_role}"
             )
             # Audit the role change
@@ -563,6 +572,8 @@ def _apply_ldap_group_mapping(
                     "provider": provider.name,
                     "old_role": current_role,
                     "new_role": mapped_role,
+                    "direction": direction,
+                    "policy": provider.role_demotion_policy,
                 },
             )
         except Exception as e:

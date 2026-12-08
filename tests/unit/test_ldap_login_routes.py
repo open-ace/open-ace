@@ -744,9 +744,12 @@ class TestLdapGroupRoleMappingRoute:
 
     def test_current_role_passed_to_provider(self, mock_provider):
         """Test that current_role is correctly passed to provider.map_groups_to_role."""
+        from app.modules.sso.ldap import RoleMappingResult
         from app.routes.auth import _apply_ldap_group_mapping
 
-        with patch.object(mock_provider, "map_groups_to_role", return_value=None) as mock_map:
+        with patch.object(
+            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role=None, action="keep")
+        ) as mock_map:
             _apply_ldap_group_mapping(
                 user_id=1,
                 member_of=["cn=managers,ou=groups,dc=example,dc=com"],
@@ -763,10 +766,13 @@ class TestLdapGroupRoleMappingRoute:
 
     def test_role_update_called_on_mapping_success(self, mock_provider):
         """Test that user_repo.update_user is called when mapping succeeds."""
+        from app.modules.sso.ldap import RoleMappingResult
         from app.routes.auth import _apply_ldap_group_mapping
 
         # Mock provider to return a mapped role
-        with patch.object(mock_provider, "map_groups_to_role", return_value="manager"):
+        with patch.object(
+            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role="manager", action="upgrade")
+        ):
             with patch("app.routes.auth.user_repo") as mock_user_repo:
                 _apply_ldap_group_mapping(
                     user_id=1,
@@ -781,10 +787,13 @@ class TestLdapGroupRoleMappingRoute:
                 assert call_kwargs.get("role") == "manager"
 
     def test_no_update_when_mapping_returns_none(self, mock_provider):
-        """Test that no role update happens when mapping returns None."""
+        """Test that no role update happens when mapping returns None role."""
+        from app.modules.sso.ldap import RoleMappingResult
         from app.routes.auth import _apply_ldap_group_mapping
 
-        with patch.object(mock_provider, "map_groups_to_role", return_value=None):
+        with patch.object(
+            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role=None, action="keep")
+        ):
             with patch("app.routes.auth.user_repo") as mock_user_repo:
                 _apply_ldap_group_mapping(
                     user_id=1,
@@ -798,9 +807,12 @@ class TestLdapGroupRoleMappingRoute:
 
     def test_no_update_when_mapped_role_equals_current(self, mock_provider):
         """Test that no role update happens when mapped role equals current."""
+        from app.modules.sso.ldap import RoleMappingResult
         from app.routes.auth import _apply_ldap_group_mapping
 
-        with patch.object(mock_provider, "map_groups_to_role", return_value="user"):
+        with patch.object(
+            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role="user", action="upgrade")
+        ):
             with patch("app.routes.auth.user_repo") as mock_user_repo:
                 _apply_ldap_group_mapping(
                     user_id=1,
@@ -811,3 +823,112 @@ class TestLdapGroupRoleMappingRoute:
 
                 # Verify no role update was called
                 mock_user_repo.update_user.assert_not_called()
+
+
+class TestRoleDemotionRoute:
+    """Test role demotion behavior in _apply_ldap_group_mapping (Issue #3544)."""
+
+    @pytest.fixture
+    def mock_provider_with_demotion(self):
+        """Create a mock LDAP provider with demotion policy enabled."""
+        from app.modules.sso.ldap import LDAPProvider
+        from app.modules.sso.provider import SSOProviderConfig
+
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=x",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admins,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
+                ],
+                "role_demotion_policy": "on_login",
+                "role_demotion_default": "user",
+            },
+        )
+        provider = LDAPProvider(config)
+        return provider
+
+    def test_role_demotion_on_login(self, mock_provider_with_demotion):
+        """Test that role is demoted when user not in mapped group and policy=on_login."""
+        from app.modules.sso.ldap import RoleMappingResult
+        from app.routes.auth import _apply_ldap_group_mapping
+
+        with patch.object(
+            mock_provider_with_demotion,
+            "map_groups_to_role",
+            return_value=RoleMappingResult(role="user", action="demote"),
+        ):
+            with patch("app.routes.auth.user_repo") as mock_user_repo:
+                _apply_ldap_group_mapping(
+                    user_id=1,
+                    member_of=["cn=other,ou=groups,dc=example,dc=com"],
+                    provider=mock_provider_with_demotion,
+                    current_role="manager",
+                )
+
+                # Verify role update was called with demotion role
+                mock_user_repo.update_user.assert_called_once()
+                call_kwargs = mock_user_repo.update_user.call_args[1]
+                assert call_kwargs.get("role") == "user"
+
+    def test_audit_log_includes_direction_and_policy(self, mock_provider_with_demotion):
+        """Test that audit log includes direction and policy fields."""
+        from app.modules.sso.ldap import RoleMappingResult
+        from app.routes.auth import _apply_ldap_group_mapping
+
+        with patch.object(
+            mock_provider_with_demotion,
+            "map_groups_to_role",
+            return_value=RoleMappingResult(role="manager", action="upgrade"),
+        ):
+            with patch("app.routes.auth.user_repo"):
+                with patch("app.routes.auth.audit_logger") as mock_audit:
+                    _apply_ldap_group_mapping(
+                        user_id=1,
+                        member_of=["cn=managers,ou=groups,dc=example,dc=com"],
+                        provider=mock_provider_with_demotion,
+                        current_role="user",
+                    )
+
+                    # Verify audit log includes direction and policy
+                    mock_audit.log_action.assert_called_once()
+                    call_kwargs = mock_audit.log_action.call_args[1]
+                    details = call_kwargs.get("details", {})
+                    assert details.get("direction") == "promotion"
+                    assert details.get("policy") == "on_login"
+
+    def test_audit_log_demotion_direction(self, mock_provider_with_demotion):
+        """Test that audit log has 'demotion' direction for role demotion."""
+        from app.modules.sso.ldap import RoleMappingResult
+        from app.routes.auth import _apply_ldap_group_mapping
+
+        with patch.object(
+            mock_provider_with_demotion,
+            "map_groups_to_role",
+            return_value=RoleMappingResult(role="user", action="demote"),
+        ):
+            with patch("app.routes.auth.user_repo"):
+                with patch("app.routes.auth.audit_logger") as mock_audit:
+                    _apply_ldap_group_mapping(
+                        user_id=1,
+                        member_of=["cn=other,ou=groups,dc=example,dc=com"],
+                        provider=mock_provider_with_demotion,
+                        current_role="manager",
+                    )
+
+                    # Verify audit log direction is 'demotion'
+                    mock_audit.log_action.assert_called_once()
+                    call_kwargs = mock_audit.log_action.call_args[1]
+                    details = call_kwargs.get("details", {})
+                    assert details.get("direction") == "demotion"
+                    assert details.get("policy") == "on_login"

@@ -2,6 +2,7 @@
 Tests for LDAP provider functionality.
 
 Issue #3505: Active Directory / LDAP integration
+Issue #3544: LDAP group-to-role mapping demotion support
 """
 
 import datetime
@@ -17,10 +18,11 @@ from app.modules.sso.ldap import (
     LDAPS_PORT,
     LdapGroupMapping,
     LDAPProvider,
+    RoleMappingResult,
 )
 from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory, SSOProviderConfig, SSOUser
 
-pytestmark = [pytest.mark.issue(3505), pytest.mark.issue(3541)]
+pytestmark = [pytest.mark.issue(3505), pytest.mark.issue(3541), pytest.mark.issue(3544)]
 
 
 class MockLDAPEntry:
@@ -194,8 +196,9 @@ class TestLDAPGroupMappings:
         ]
 
         # Non-admin user cannot get admin role via group mapping (privilege escalation prevention)
-        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
-        assert role is None  # Blocked because tenant_admin is an admin role
+        result = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None  # Blocked because tenant_admin is an admin role
+        assert result.action == "keep"
 
     def test_map_groups_to_role_non_admin_role(self, ldap_provider):
         """Non-admin role can be assigned to non-admin user."""
@@ -223,13 +226,15 @@ class TestLDAPGroupMappings:
         provider = LDAPProvider(config)
 
         member_of = ["cn=managers,ou=groups,dc=example,dc=com"]
-        role = provider.map_groups_to_role(member_of, current_role="user")
-        assert role == "manager"  # Non-admin role is allowed
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role == "manager"  # Non-admin role is allowed
+        assert result.action == "upgrade"
 
     def test_map_groups_to_role_no_match(self, ldap_provider):
         member_of = ["cn=other,ou=groups,dc=example,dc=com"]
-        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
-        assert role is None
+        result = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
 
     def test_map_groups_to_role_prevents_privilege_escalation(self, ldap_provider):
         """Non-admin user cannot get admin role via group mapping."""
@@ -237,20 +242,22 @@ class TestLDAPGroupMappings:
         member_of = ["cn=admins,ou=groups,dc=example,dc=com"]
 
         # Current role is user (not admin)
-        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        result = ldap_provider.map_groups_to_role(member_of, current_role="user")
 
         # Should refuse to grant admin role
-        assert role is None
+        assert result.role is None
+        assert result.action == "keep"
 
     def test_map_groups_to_role_allows_admin_to_admin(self, ldap_provider):
         """Admin user can get admin role via group mapping."""
         member_of = ["cn=admins,ou=groups,dc=example,dc=com"]
 
         # Current role is already tenant_admin
-        role = ldap_provider.map_groups_to_role(member_of, current_role="tenant_admin")
+        result = ldap_provider.map_groups_to_role(member_of, current_role="tenant_admin")
 
         # Should allow
-        assert role == "tenant_admin"
+        assert result.role == "tenant_admin"
+        assert result.action == "upgrade"
 
     def test_map_groups_to_teams(self, ldap_provider):
         member_of = [
@@ -296,9 +303,10 @@ class TestLDAPGroupMappings:
 
         # member_of contains the full DN, which includes the substring
         member_of = ["cn=john,ou=admins,dc=example,dc=com"]
-        role = provider.map_groups_to_role(member_of, current_role="user")
+        result = provider.map_groups_to_role(member_of, current_role="user")
         # The substring match should work
-        assert role == "manager"
+        assert result.role == "manager"
+        assert result.action == "upgrade"
 
     def test_map_groups_to_role_no_substring_match(self, ldap_provider):
         """Test that unrelated group DNs do not match."""
@@ -326,8 +334,9 @@ class TestLDAPGroupMappings:
 
         # member_of contains a completely different group
         member_of = ["cn=other,ou=groups,dc=example,dc=com"]
-        role = provider.map_groups_to_role(member_of, current_role="user")
-        assert role is None
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
 
     def test_map_groups_to_role_priority_ordering(self):
         """Test that mappings are processed in priority order (highest first)."""
@@ -402,6 +411,302 @@ class TestLDAPGroupMappings:
         assert mappings[0].target_value == "manager"
         assert mappings[1].priority == -10
         assert mappings[1].target_value == "user"
+
+
+class TestRoleDemotionPolicy:
+    """Issue #3544: Test role demotion policy configuration and behavior."""
+
+    def test_role_demotion_policy_default(self):
+        """Test that role_demotion_policy defaults to 'never'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "manager"},
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "never"
+
+    def test_role_demotion_policy_on_login(self):
+        """Test that role_demotion_policy can be set to 'on_login'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": "on_login",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "on_login"
+
+    def test_role_demotion_policy_invalid_defaults_to_never(self):
+        """Test that invalid role_demotion_policy defaults to 'never' with warning."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": "invalid_value",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "never"
+
+    def test_role_demotion_policy_wrong_type_defaults_to_never(self):
+        """Test that non-string role_demotion_policy defaults to 'never'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": 123,  # Wrong type
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "never"
+
+    def test_role_demotion_default_defaults_to_user(self):
+        """Test that role_demotion_default defaults to 'user'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_default == "user"
+
+    def test_role_demotion_default_can_be_null(self):
+        """Test that role_demotion_default can be set to null."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_default": None,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_default is None
+
+    def test_role_demotion_default_invalid_defaults_to_user(self):
+        """Test that invalid role_demotion_default defaults to 'user'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_default": "invalid_role",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_default == "user"
+
+    def test_no_match_policy_never_returns_keep(self):
+        """Test that with policy=never, no match returns keep action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                ],
+                "role_demotion_policy": "never",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # User not in any mapped group
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_no_match_policy_on_login_returns_demote(self):
+        """Test that with policy=on_login, no match returns demote action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                ],
+                "role_demotion_policy": "on_login",
+                "role_demotion_default": "user",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # User not in any mapped group
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role == "user"
+        assert result.action == "demote"
+
+    def test_no_match_policy_on_login_null_default_returns_keep(self):
+        """Test that with policy=on_login and default=null, no match returns keep."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                ],
+                "role_demotion_policy": "on_login",
+                "role_demotion_default": None,
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # User not in any mapped group
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_no_group_mappings_returns_keep(self):
+        """Test that with no group mappings, result is keep action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": "on_login",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_admin_demotion_protection(self):
+        """Test that admin users cannot be demoted to non-admin role."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                ],
+                "role_demotion_policy": "on_login",
+                "role_demotion_default": "user",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # Admin user not in any mapped group - should not be demoted
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="tenant_admin")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_group_mapping_disabled_returns_keep(self):
+        """Test that with group_mapping_enabled=False, result is keep action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "manager"},
+                ],
+                "group_mapping_enabled": False,
+                "role_demotion_policy": "on_login",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        result = provider.map_groups_to_role(["cn=admins,dc=example,dc=com"], current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_role_mapping_result_dataclass(self):
+        """Test RoleMappingResult dataclass behavior."""
+        # Test default values
+        result1 = RoleMappingResult()
+        assert result1.role is None
+        assert result1.action == "keep"
+
+        # Test explicit values
+        result2 = RoleMappingResult(role="manager", action="upgrade")
+        assert result2.role == "manager"
+        assert result2.action == "upgrade"
+
+        result3 = RoleMappingResult(role="user", action="demote")
+        assert result3.role == "user"
+        assert result3.action == "demote"
 
 
 class TestLDAPBuildServer:
