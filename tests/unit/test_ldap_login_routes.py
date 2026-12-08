@@ -388,7 +388,13 @@ class TestDirectoryErrorHandling:
             _patch_manager(mgr),
             patch(
                 "app.repositories.user_repo.UserRepository.get_user_by_id",
-                return_value={"id": 42, "is_active": True, "tenant_id": 1, "role": "user", "username": "alice"},
+                return_value={
+                    "id": 42,
+                    "is_active": True,
+                    "tenant_id": 1,
+                    "role": "user",
+                    "username": "alice",
+                },
             ),
             patch("app.routes.auth._create_session_for_user", return_value="token123"),
         ):

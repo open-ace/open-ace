@@ -19,7 +19,13 @@ from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory, SSOProvider, SSOProviderConfig, SSOUser
+from app.modules.sso.provider import (
+    SSOAuthResult,
+    SSOErrorCategory,
+    SSOProvider,
+    SSOProviderConfig,
+    SSOUser,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -811,7 +817,7 @@ class LDAPProvider(SSOProvider):
 
             return LDAPSearchResult(user_dn=user_dn, user_attrs=entry)
 
-        except ldap3.core.exceptions.LDAPBindError as e:
+        except ldap3.core.exceptions.LDAPBindError:
             # Service account bind failure - directory error
             logger.error(
                 "LDAP bind error during user search",
@@ -827,7 +833,7 @@ class LDAPProvider(SSOProvider):
                 error="ldap_bind_error",
                 error_category=SSOErrorCategory.DIRECTORY,
             )
-        except ldap3.core.exceptions.LDAPStartTLSError as e:
+        except ldap3.core.exceptions.LDAPStartTLSError:
             # StartTLS failure - directory error
             logger.error(
                 "LDAP StartTLS error during user search",
@@ -843,7 +849,7 @@ class LDAPProvider(SSOProvider):
                 error="ldap_starttls_error",
                 error_category=SSOErrorCategory.DIRECTORY,
             )
-        except ldap3.core.exceptions.LDAPSocketOpenError as e:
+        except ldap3.core.exceptions.LDAPSocketOpenError:
             # Connection failure - directory error
             logger.error(
                 "LDAP connection error during user search",
@@ -859,7 +865,7 @@ class LDAPProvider(SSOProvider):
                 error="ldap_connection_error",
                 error_category=SSOErrorCategory.DIRECTORY,
             )
-        except ldap3.core.exceptions.LDAPSocketReceiveError as e:
+        except ldap3.core.exceptions.LDAPSocketReceiveError:
             # Timeout - directory error
             logger.error(
                 "LDAP timeout error during user search",

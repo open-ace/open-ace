@@ -265,7 +265,9 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
                 # Credential error - count toward lockout
                 if result.error_category == SSOErrorCategory.CREDENTIAL:
                     matched_provider = True
-                    logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
+                    logger.debug(
+                        f"LDAP auth failed for {username} via {provider_name}: {result.error}"
+                    )
                     continue
 
                 # Unknown error category - treat as directory error (conservative)
@@ -280,7 +282,9 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
                 # Fallback: treat credential-related errors as matched provider
                 if result.error in ("invalid_credentials", "user_not_found"):
                     matched_provider = True
-                    logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
+                    logger.debug(
+                        f"LDAP auth failed for {username} via {provider_name}: {result.error}"
+                    )
                     continue
 
                 logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
@@ -419,20 +423,24 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
                 continue
 
             logger.info(f"User logged in via LDAP ({provider_name}): {username}")
-            return {
-                "id": user_data["id"],
-                "username": user_data["username"],
-                "email": user_data.get("email"),
-                "role": user_data["role"],
-                "must_change_password": bool(user_data.get("must_change_password")),
-                "avatar_url": user_data.get("avatar_url"),
-                "_ldap_meta": {
-                    "provider": provider_name,
-                    "method": "ldap",
-                    "email_linked": email_linked,
-                    "email_linking_enabled": email_linking_enabled,
+            return (
+                {
+                    "id": user_data["id"],
+                    "username": user_data["username"],
+                    "email": user_data.get("email"),
+                    "role": user_data["role"],
+                    "must_change_password": bool(user_data.get("must_change_password")),
+                    "avatar_url": user_data.get("avatar_url"),
+                    "_ldap_meta": {
+                        "provider": provider_name,
+                        "method": "ldap",
+                        "email_linked": email_linked,
+                        "email_linking_enabled": email_linking_enabled,
+                    },
                 },
-            }, token, None
+                token,
+                None,
+            )
 
         except Exception as e:
             logger.warning(f"LDAP login error via {provider_name}: {e}")

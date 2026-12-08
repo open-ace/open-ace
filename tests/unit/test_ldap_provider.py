@@ -810,19 +810,25 @@ class TestLDAPErrorCategory:
         from app.modules.sso.provider import SSOErrorCategory
 
         # Success case
-        result = LDAPSearchResult(user_dn="cn=test,dc=example,dc=com", user_attrs={"mail": ["test@example.com"]})
+        result = LDAPSearchResult(
+            user_dn="cn=test,dc=example,dc=com", user_attrs={"mail": ["test@example.com"]}
+        )
         assert result.success is True
         assert result.error is None
         assert result.error_category is None
 
         # User not found case
-        result = LDAPSearchResult(error="user_not_found", error_category=SSOErrorCategory.CREDENTIAL)
+        result = LDAPSearchResult(
+            error="user_not_found", error_category=SSOErrorCategory.CREDENTIAL
+        )
         assert result.success is False
         assert result.error == "user_not_found"
         assert result.error_category == SSOErrorCategory.CREDENTIAL
 
         # Directory error case
-        result = LDAPSearchResult(error="ldap_bind_error", error_category=SSOErrorCategory.DIRECTORY)
+        result = LDAPSearchResult(
+            error="ldap_bind_error", error_category=SSOErrorCategory.DIRECTORY
+        )
         assert result.success is False
         assert result.error == "ldap_bind_error"
         assert result.error_category == SSOErrorCategory.DIRECTORY
@@ -931,7 +937,9 @@ class TestLDAPErrorCategory:
         import ldap3
 
         mock_connection = MagicMock()
-        mock_connection.entries = [MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})]
+        mock_connection.entries = [
+            MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})
+        ]
         mock_connection.unbind = MagicMock()
 
         with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
@@ -953,7 +961,9 @@ class TestLDAPErrorCategory:
         import ldap3
 
         mock_connection = MagicMock()
-        mock_connection.entries = [MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})]
+        mock_connection.entries = [
+            MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})
+        ]
         mock_connection.unbind = MagicMock()
 
         with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
@@ -961,7 +971,9 @@ class TestLDAPErrorCategory:
                 # First call for search succeeds, second for user bind fails with connection error
                 mock_open.side_effect = [
                     mock_connection,  # search bind
-                    ldap3.core.exceptions.LDAPSocketOpenError("connection failed"),  # user bind fails
+                    ldap3.core.exceptions.LDAPSocketOpenError(
+                        "connection failed"
+                    ),  # user bind fails
                 ]
 
                 result = ldap_provider.authenticate_user("testuser", "password")
@@ -1022,7 +1034,9 @@ class TestLDAPErrorCategory:
 
         with patch.object(provider, "_build_server", return_value=MagicMock()):
             with patch.object(provider, "open_connection") as mock_open:
-                mock_open.side_effect = ldap3.core.exceptions.LDAPSocketOpenError("connection failed")
+                mock_open.side_effect = ldap3.core.exceptions.LDAPSocketOpenError(
+                    "connection failed"
+                )
 
                 result = provider.authenticate_user("testuser", "password")
 
@@ -1040,7 +1054,9 @@ class TestLDAPErrorCategory:
         import ldap3
 
         mock_search_connection = MagicMock()
-        mock_search_connection.entries = [MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})]
+        mock_search_connection.entries = [
+            MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})
+        ]
         mock_search_connection.unbind = MagicMock()
 
         with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
@@ -1048,7 +1064,9 @@ class TestLDAPErrorCategory:
                 # First call for search succeeds, second for user bind raises exception
                 mock_open.side_effect = [
                     mock_search_connection,  # search bind succeeds
-                    ldap3.core.exceptions.LDAPBindError("bind failed"),  # user bind raises exception
+                    ldap3.core.exceptions.LDAPBindError(
+                        "bind failed"
+                    ),  # user bind raises exception
                 ]
 
                 result = ldap_provider.authenticate_user("testuser", "wrongpassword")

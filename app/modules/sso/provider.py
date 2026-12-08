@@ -170,7 +170,9 @@ class SSOAuthResult:
     token: SSOToken | None = None
     error: str | None = None
     error_description: str | None = None
-    error_category: SSOErrorCategory | None = None  # Issue #3538: distinguish credential vs directory errors
+    error_category: SSOErrorCategory | None = (
+        None  # Issue #3538: distinguish credential vs directory errors
+    )
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
