@@ -20,7 +20,7 @@ from app.modules.sso.ldap import (
 )
 from app.modules.sso.provider import SSOAuthResult, SSOProviderConfig, SSOUser
 
-pytestmark = [pytest.mark.issue(3505)]
+pytestmark = [pytest.mark.issue(3505), pytest.mark.issue(3541)]
 
 
 class MockLDAPEntry:
@@ -260,6 +260,148 @@ class TestLDAPGroupMappings:
 
         teams = ldap_provider.map_groups_to_teams(member_of)
         assert teams == ["team-123"]
+
+    # Issue #3541: Additional boundary tests for group mapping
+
+    def test_map_groups_to_role_substring_match(self, ldap_provider):
+        """Test that group_dn matching uses substring containment.
+
+        The code uses `group_dn_lower in dn_lower` which checks if
+        the configured group_dn is a substring of any member_of DN.
+        This allows partial DN matching (e.g., matching by OU).
+        """
+        # Create a config where group_dn is a substring of member_of
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        # This is a substring of the full member_of DN
+                        "group_dn": "ou=admins,dc=example",
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains the full DN, which includes the substring
+        member_of = ["cn=john,ou=admins,dc=example,dc=com"]
+        role = provider.map_groups_to_role(member_of, current_role="user")
+        # The substring match should work
+        assert role == "manager"
+
+    def test_map_groups_to_role_no_substring_match(self, ldap_provider):
+        """Test that unrelated group DNs do not match."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admin,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains a completely different group
+        member_of = ["cn=other,ou=groups,dc=example,dc=com"]
+        role = provider.map_groups_to_role(member_of, current_role="user")
+        assert role is None
+
+    def test_map_groups_to_role_priority_ordering(self):
+        """Test that mappings are processed in priority order (highest first)."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=users,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "user",
+                        "priority": 1,  # Lower priority
+                    },
+                    {
+                        "group_dn": "cn=managers,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 10,  # Higher priority
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        mappings = provider.get_group_mappings()
+
+        # Should be sorted by priority (highest first)
+        assert mappings[0].priority == 10
+        assert mappings[0].target_value == "manager"
+        assert mappings[1].priority == 1
+        assert mappings[1].target_value == "user"
+
+    def test_map_groups_to_role_negative_priority(self):
+        """Test that negative priority values work correctly."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=users,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "user",
+                        "priority": -10,  # Negative priority
+                    },
+                    {
+                        "group_dn": "cn=managers,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 0,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        mappings = provider.get_group_mappings()
+
+        # 0 is higher than -10
+        assert mappings[0].priority == 0
+        assert mappings[0].target_value == "manager"
+        assert mappings[1].priority == -10
+        assert mappings[1].target_value == "user"
 
 
 class TestLDAPBuildServer:
