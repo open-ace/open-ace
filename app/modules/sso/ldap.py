@@ -13,6 +13,7 @@ Supports:
 from __future__ import annotations
 
 import logging
+import re
 import ssl
 import uuid
 from dataclasses import dataclass
@@ -228,8 +229,6 @@ class LDAPProvider(SSOProvider):
         Returns:
             A valid LDAP filter string for directory sync.
         """
-        import re
-
         raw_filter = self.user_filter
         object_class = self.config.extra_params.get("object_class", "user")
 
@@ -274,8 +273,6 @@ class LDAPProvider(SSOProvider):
         Returns:
             List of warning messages (non-blocking, informational only).
         """
-        import re
-
         warnings: list[str] = []
 
         if not filter_template:

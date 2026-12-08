@@ -780,3 +780,189 @@ class TestLDAPRoleWhitelist:
         roles = {m.target_value for m in provider.get_group_mappings() if m.target_type == "role"}
         assert roles == {"manager"}
         assert "superuser" not in roles
+
+
+class TestBuildSyncUserFilter:
+    """Issue #3542: user_filter template handling for directory sync."""
+
+    def test_simple_filter_with_username_placeholder(self):
+        """Test that {username} is replaced with wildcard for sync."""
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "user_filter": "(&(objectClass={object_class})({username_attr}={username}))",
+            },
+        )
+        provider = LDAPProvider(config)
+        result = provider.build_sync_user_filter()
+        # {username} should be replaced with *, {object_class} with user, {username_attr} with sAMAccountName
+        assert result == "(&(objectClass=user)(sAMAccountName=*))"
+
+    def test_complex_filter_or_syntax(self):
+        """Test complex filter with OR syntax."""
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "user_filter": "(|({username_attr}={username})(cn={username}))",
+            },
+        )
+        provider = LDAPProvider(config)
+        result = provider.build_sync_user_filter()
+        # Both {username} should be replaced with *
+        assert result == "(|(sAMAccountName=*)(cn=*))"
+
+    def test_filter_without_placeholders(self):
+        """Test filter without placeholders is returned unchanged."""
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "user_filter": "(objectClass=person)",
+            },
+        )
+        provider = LDAPProvider(config)
+        result = provider.build_sync_user_filter()
+        assert result == "(objectClass=person)"
+
+    def test_default_filter(self):
+        """Test default filter when user_filter is not configured."""
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        result = provider.build_sync_user_filter()
+        # Default filter template filled with defaults
+        assert result == "(&(objectClass=user)(sAMAccountName=*))"
+
+    def test_custom_object_class(self):
+        """Test that custom object_class is used."""
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "object_class": "person",
+                "user_filter": "(objectClass={object_class})",
+            },
+        )
+        provider = LDAPProvider(config)
+        result = provider.build_sync_user_filter()
+        assert result == "(objectClass=person)"
+
+    def test_custom_username_attr(self):
+        """Test that custom username_attr is used."""
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "username_attr": "uid",
+                "user_filter": "({username_attr}={username})",
+            },
+        )
+        provider = LDAPProvider(config)
+        result = provider.build_sync_user_filter()
+        assert result == "(uid=*)"
+
+    def test_unsupported_placeholder_falls_back(self):
+        """Test that unsupported placeholders cause fallback to default."""
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "user_filter": "(objectClass={unknown_placeholder})",
+            },
+        )
+        provider = LDAPProvider(config)
+        result = provider.build_sync_user_filter()
+        # Should fall back to default filter
+        assert result == "(objectClass=user)"
+
+
+class TestValidateUserFilterTemplate:
+    """Issue #3542: user_filter template validation."""
+
+    def test_no_warnings_for_simple_filter(self):
+        """Test that simple filter without placeholders has no warnings."""
+        warnings = LDAPProvider.validate_user_filter_template("(objectClass=user)")
+        assert warnings == []
+
+    def test_warning_for_username_placeholder(self):
+        """Test that {username} placeholder generates a warning."""
+        warnings = LDAPProvider.validate_user_filter_template(
+            "(&(objectClass=user)(sAMAccountName={username}))"
+        )
+        assert len(warnings) == 1
+        assert "wildcard" in warnings[0].lower()
+
+    def test_warning_for_unsupported_placeholder(self):
+        """Test that unsupported placeholders generate warnings."""
+        warnings = LDAPProvider.validate_user_filter_template("(cn={unknown})")
+        assert len(warnings) == 1
+        assert "unsupported" in warnings[0].lower()
+
+    def test_multiple_warnings(self):
+        """Test that multiple issues generate multiple warnings."""
+        warnings = LDAPProvider.validate_user_filter_template(
+            "(&(objectClass=user)(sAMAccountName={username})(cn={unknown}))"
+        )
+        assert len(warnings) == 2
+
+    def test_empty_filter_no_warnings(self):
+        """Test that empty filter has no warnings."""
+        warnings = LDAPProvider.validate_user_filter_template("")
+        assert warnings == []
+
+    def test_supported_placeholders_no_warnings(self):
+        """Test that all supported placeholders are recognized."""
+        warnings = LDAPProvider.validate_user_filter_template(
+            "(&(objectClass={object_class})({username_attr}={username}))"
+        )
+        # {username} generates a warning about wildcard replacement
+        assert len(warnings) == 1
+        assert "wildcard" in warnings[0].lower()
