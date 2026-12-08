@@ -200,6 +200,7 @@ class TestLDAPGroupMappings:
     def test_map_groups_to_role_non_admin_role(self, ldap_provider):
         """Non-admin role can be assigned to non-admin user."""
         # Create a config with a non-admin role mapping
+        # Issue #3543: bind_dn and client_secret must both be configured for group mapping
         config = SSOProviderConfig(
             name="test_ldap",
             provider_type="ldap",
@@ -210,6 +211,7 @@ class TestLDAPGroupMappings:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group mapping
                 "group_mappings": [
                     {
                         "group_dn": "cn=managers,ou=groups,dc=example,dc=com",
@@ -269,6 +271,8 @@ class TestLDAPGroupMappings:
         The code uses `group_dn_lower in dn_lower` which checks if
         the configured group_dn is a substring of any member_of DN.
         This allows partial DN matching (e.g., matching by OU).
+
+        Issue #3543: bind_dn and client_secret must both be configured for group mapping.
         """
         # Create a config where group_dn is a substring of member_of
         config = SSOProviderConfig(
@@ -281,6 +285,7 @@ class TestLDAPGroupMappings:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group mapping
                 "group_mappings": [
                     {
                         # This is a substring of the full member_of DN
@@ -1075,3 +1080,302 @@ class TestLDAPErrorCategory:
                 assert result.success is False
                 assert result.error == "ldap_bind_error"
                 assert result.error_category == SSOErrorCategory.DIRECTORY
+
+
+class TestLDAPInferSearchBindMode:
+    """Issue #3543: Test search_bind_mode inference logic."""
+
+    def test_infer_explicit_true(self):
+        """Explicitly set search_bind_mode=true returns True."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": True}, has_bind_dn=True, has_password=True
+        )
+        assert result is True
+
+    def test_infer_explicit_false(self):
+        """Explicitly set search_bind_mode=false returns False."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": False}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+    def test_infer_implicit_with_credentials(self):
+        """With bind_dn and password, implicit default is True."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {}, has_bind_dn=True, has_password=True
+        )
+        assert result is True
+
+    def test_infer_implicit_without_credentials(self):
+        """Without bind_dn and password, implicit default is False."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {}, has_bind_dn=False, has_password=False
+        )
+        assert result is False
+
+    def test_infer_implicit_with_bind_dn_only(self):
+        """With bind_dn but no password, implicit default is False."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {}, has_bind_dn=True, has_password=False
+        )
+        assert result is False
+
+    def test_infer_implicit_with_password_only(self):
+        """With password but no bind_dn, implicit default is False."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {}, has_bind_dn=False, has_password=True
+        )
+        assert result is False
+
+    def test_infer_explicit_true_overrides_credentials(self):
+        """Explicit true overrides the credential-based inference."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": True}, has_bind_dn=False, has_password=False
+        )
+        assert result is True
+
+    def test_infer_explicit_false_overrides_credentials(self):
+        """Explicit false overrides the credential-based inference."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": False}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+
+class TestLDAPInferGroupMappingEnabled:
+    """Issue #3543: Test group_mapping_enabled inference logic."""
+
+    def test_infer_explicit_true(self):
+        """Explicitly set group_mapping_enabled=true returns True."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": True}, has_bind_dn=True, has_password=True
+        )
+        assert result is True
+
+    def test_infer_explicit_false(self):
+        """Explicitly set group_mapping_enabled=false returns False."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": False}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+    def test_infer_implicit_with_credentials_and_mappings(self):
+        """With bind_dn, password, and group_mappings, implicit default is True."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mappings": [{"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}]},
+            has_bind_dn=True,
+            has_password=True,
+        )
+        assert result is True
+
+    def test_infer_implicit_without_mappings(self):
+        """Without group_mappings, implicit default is False."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+    def test_infer_implicit_without_credentials(self):
+        """Without bind_dn and password, implicit default is False."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mappings": [{"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}]},
+            has_bind_dn=False,
+            has_password=False,
+        )
+        assert result is False
+
+    def test_infer_implicit_partial_credentials(self):
+        """With only bind_dn (no password), implicit default is False."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mappings": [{"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}]},
+            has_bind_dn=True,
+            has_password=False,
+        )
+        assert result is False
+
+    def test_infer_empty_mappings_is_false(self):
+        """Empty group_mappings is treated as no mappings."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mappings": []}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+
+class TestLDAPSearchBindModeProperty:
+    """Issue #3543: Test search_bind_mode property uses inference logic."""
+
+    def test_property_default_with_credentials(self):
+        """Property returns True when bind_dn and password are configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is True
+
+    def test_property_default_without_credentials(self):
+        """Property returns False when bind_dn and password are not configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is False
+
+    def test_property_explicit_true(self):
+        """Property returns True when explicitly set to true."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "search_bind_mode": True,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is True
+
+    def test_property_explicit_false(self):
+        """Property returns False when explicitly set to false."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "search_bind_mode": False,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is False
+
+
+class TestLDAPGroupMappingEnabledProperty:
+    """Issue #3543: Test group_mapping_enabled property uses inference logic."""
+
+    def test_property_default_with_credentials_and_mappings(self):
+        """Property returns True when bind_dn, password, and group_mappings are configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is True
+
+    def test_property_default_without_mappings(self):
+        """Property returns False when group_mappings is not configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is False
+
+    def test_property_default_without_credentials(self):
+        """Property returns False when bind_dn and password are not configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is False
+
+    def test_property_explicit_true(self):
+        """Property returns True when explicitly set to true."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mapping_enabled": True,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is True
+
+    def test_property_explicit_false(self):
+        """Property returns False when explicitly set to false."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ],
+                "group_mapping_enabled": False,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is False

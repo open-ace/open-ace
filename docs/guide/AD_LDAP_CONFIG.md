@@ -74,17 +74,37 @@ POST /api/sso/providers
 |-----------|----------|-------------|
 | `server_url` | Yes | LDAP server URL (`ldap://` or `ldaps://`) |
 | `base_dn` | Yes | Base DN for user searches |
-| `bind_dn` | Recommended | Service account DN for searches |
-| `bind_password` | If bind_dn set | Stored in `client_secret` (encrypted) |
+| `bind_dn` | Recommended | Service account DN for searches. Must be paired with `bind_password` (stored in `client_secret`) |
+| `bind_password` | If bind_dn set | Stored in `client_secret` (encrypted). Must be paired with `bind_dn` |
 | `username_attr` | No | Attribute for username (default: `sAMAccountName`) |
 | `use_ssl` | No | Use SSL/TLS (default: true for `ldaps://`) |
 | `verify_cert` | No | Verify server certificate (default: true) |
 | `start_tls` | No | Upgrade `ldap://` with StartTLS (default: false). Cannot be combined with `ldaps://`/`use_ssl` |
 | `identity_attr` | No | Stable identity attribute (default: `dn`). AD deployments should set `objectGUID` so OU moves do not break identity |
-| `search_bind_mode` | No | Use the service account for user searches (default: true). When false, direct bind uses `<username_attr>=<username>,<base_dn>` |
+| `search_bind_mode` | No | Use the service account for user searches. Default is `true` when `bind_dn` + `bind_password` are both configured; otherwise `false` (direct bind mode). Set to `false` explicitly to disable service account search |
+| `group_mapping_enabled` | No | Enable group-to-role/team mapping. Default is `true` when `bind_dn` + `bind_password` + `group_mappings` are all configured; otherwise `false` |
 | `allow_email_linking` | No | Opt-in to linking a directory user to an existing local account by matching email (default: false). Leave off unless directory emails are trusted |
 | `allow_plaintext_bind` | No | Explicitly permit `ldap://` without TLS (default: false). Not recommended — credentials cross the network in cleartext |
 | `default_tenant_id` | Recommended | Target tenant for new users |
+
+#### Bind Mode Selection
+
+Open ACE supports two LDAP authentication modes:
+
+**Service Account Search Mode (Recommended)**
+- **Use case**: Hierarchical OU structures, Active Directory environments, group mapping required
+- **Configuration**: Set `bind_dn` + `bind_password` (stored in `client_secret`)
+- **Behavior**: The system first binds as the service account to search for the user DN, then binds as the user to verify the password
+- **Default**: Automatically enabled when `bind_dn` and `bind_password` are both configured
+
+**Direct Bind Mode**
+- **Use case**: Flat OU structures, simple OpenLDAP deployments
+- **Configuration**: Only `base_dn` and `username_attr` required
+- **Behavior**: User DN is constructed as `<username_attr>=<username>,<base_dn>` and used directly for binding
+- **Limitations**: Cannot perform group mapping; user DN must be constructible from username
+- **Note**: This mode often fails in hierarchical AD environments because user DNs cannot be predicted
+
+**Important**: `bind_dn` and `bind_password` must be configured together or both left empty. Configuring only one is a configuration error.
 
 Role mappings (`target_type: "role"`) only accept persistable roles: `platform_admin`, `tenant_admin`, `manager`, `user`, `readonly`. Mapping a group to an admin role is refused unless the user already holds an admin role. New users are subject to the tenant's `auto_provision_users` policy: if auto-provisioning is disabled, LDAP first login returns `403 auto_provision_disabled`.
 
@@ -230,17 +250,37 @@ POST /api/sso/providers
 |------|------|------|
 | `server_url` | 是 | LDAP 服务器 URL (`ldap://` 或 `ldaps://`) |
 | `base_dn` | 是 | 用户搜索的 Base DN |
-| `bind_dn` | 推荐 | 用于搜索的服务账户 DN |
-| `bind_password` | 如果设置了 bind_dn | 存储在 `client_secret`（加密） |
+| `bind_dn` | 推荐 | 用于搜索的服务账户 DN。必须与 `bind_password`（存储在 `client_secret`）成对配置 |
+| `bind_password` | 如果设置了 bind_dn | 存储在 `client_secret`（加密）。必须与 `bind_dn` 成对配置 |
 | `username_attr` | 否 | 用户名属性（默认：`sAMAccountName`） |
 | `use_ssl` | 否 | 使用 SSL/TLS（`ldaps://` 默认为 true） |
 | `verify_cert` | 否 | 验证服务器证书（默认为 true） |
 | `start_tls` | 否 | 对 `ldap://` 连接启用 StartTLS 升级（默认 false），不能与 `ldaps://`/`use_ssl` 同时使用 |
 | `identity_attr` | 否 | 稳定标识属性（默认：`dn`）。AD 环境建议设为 `objectGUID`，避免 OU 移动后身份断裂 |
-| `search_bind_mode` | 否 | 是否用服务账户搜索用户（默认 true）；为 false 时直接用 `<username_attr>=<username>,<base_dn>` 绑定 |
+| `search_bind_mode` | 否 | 是否用服务账户搜索用户。默认值：当 `bind_dn` + `bind_password` 都配置时为 `true`，否则为 `false`（直接绑定模式）。显式设为 `false` 可禁用服务账户搜索 |
+| `group_mapping_enabled` | 否 | 启用组到角色/团队映射。默认值：当 `bind_dn` + `bind_password` + `group_mappings` 都配置时为 `true`，否则为 `false` |
 | `allow_email_linking` | 否 | 是否允许按 email 将目录用户关联到已有本地账户（默认 false）。仅在目录 email 可信时开启 |
 | `allow_plaintext_bind` | 否 | 显式允许无 TLS 的 `ldap://` 明文绑定（默认 false），凭据会以明文传输，不推荐 |
 | `default_tenant_id` | 推荐 | 新用户的目标租户 |
+
+#### 绑定模式选择
+
+Open ACE 支持两种 LDAP 认证模式：
+
+**服务账号搜索模式（推荐）**
+- **适用场景**：分层 OU 结构、Active Directory 环境、需要组映射
+- **配置要求**：设置 `bind_dn` + `bind_password`（存储在 `client_secret`）
+- **行为**：系统先以服务账号绑定搜索用户 DN，再以用户身份绑定验证密码
+- **默认值**：当 `bind_dn` 和 `bind_password` 都配置时自动启用
+
+**直接绑定模式**
+- **适用场景**：扁平 OU 结构、OpenLDAP 简单部署
+- **配置要求**：仅需 `base_dn` 和 `username_attr`
+- **行为**：用户 DN 通过 `<username_attr>=<username>,<base_dn>` 构造，直接用于绑定
+- **限制**：无法进行组映射；用户 DN 必须可从用户名构造
+- **注意**：在分层 AD 环境中此模式通常无法定位用户
+
+**重要**：`bind_dn` 和 `bind_password` 必须成对配置或同时留空。仅配置其中一个是配置错误。
 
 角色映射（`target_type: "role"`）只接受可持久化角色：`platform_admin`、`tenant_admin`、`manager`、`user`、`readonly`；将组映射到管理员角色时，仅当用户已具备管理员角色才会生效。新建用户受租户 `auto_provision_users` 策略约束：若租户关闭自动开通，LDAP 首次登录返回 `403 auto_provision_disabled`。
 

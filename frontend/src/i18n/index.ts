@@ -1956,6 +1956,10 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN is required',
     ldapTransportInvalid:
       'Use LDAPS, StartTLS, or explicitly allow plaintext bind. StartTLS cannot be combined with LDAPS.',
+    ldapBindPairRequired:
+      'bind_dn and bind password must be configured together, or both left empty',
+    ldapBindPasswordHint:
+      'Required when bind_dn is set. This password is stored encrypted.',
     ldapTestConnection: 'Test',
     ldapConnectionOk: 'LDAP connection OK',
     ldapConnectionFailed: 'LDAP connection failed',
@@ -4620,6 +4624,8 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN 为必填项',
     ldapTransportInvalid:
       '请使用 LDAPS 或 StartTLS，或显式允许明文绑定；StartTLS 不能与 LDAPS 同时使用。',
+    ldapBindPairRequired: 'bind_dn 和 bind 密码必须同时配置，或同时留空',
+    ldapBindPasswordHint: '配置 bind_dn 时必须提供，密码将被加密存储',
     ldapTestConnection: '测试',
     ldapConnectionOk: 'LDAP 连接正常',
     ldapConnectionFailed: 'LDAP 连接失败',
@@ -5849,6 +5855,8 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN は必須です',
     ldapTransportInvalid:
       'LDAPS か StartTLS を使用するか、平文バインドを明示的に許可してください。StartTLS は LDAPS と併用できません。',
+    ldapBindPairRequired: 'bind_dn と bind パスワードは一緒に設定するか、両方とも空にしてください',
+    ldapBindPasswordHint: 'bind_dn を設定する場合に必須。パスワードは暗号化されて保存されます',
     ldapTestConnection: 'テスト',
     ldapConnectionOk: 'LDAP 接続正常',
     ldapConnectionFailed: 'LDAP 接続失敗',
@@ -8299,6 +8307,8 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN은 필수입니다',
     ldapTransportInvalid:
       'LDAPS 또는 StartTLS를 사용하거나 평문 바인드를 명시적으로 허용하세요. StartTLS는 LDAPS와 함께 사용할 수 없습니다.',
+    ldapBindPairRequired: 'bind_dn과 bind 비밀번호는 함께 설정하거나 모두 비워두세요',
+    ldapBindPasswordHint: 'bind_dn을 설정할 때 필수입니다. 비밀번호는 암호화되어 저장됩니다',
     ldapTestConnection: '테스트',
     ldapConnectionOk: 'LDAP 연결 정상',
     ldapConnectionFailed: 'LDAP 연결 실패',

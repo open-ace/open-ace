@@ -558,11 +558,15 @@ export const SSOSettings: React.FC = () => {
         setRegisterError(t('ldapTransportInvalid', language));
         return;
       }
-      if (
-        (asBool(raw.search_bind_mode) || asBool(raw.group_mapping_enabled)) &&
-        !formData.client_secret?.trim()
-      ) {
-        setRegisterError(t('ldapBindPasswordRequired', language));
+      // Issue #3543: Validate bind_dn and password are configured together
+      const hasBindDn = asString(raw.bind_dn).trim().length > 0;
+      const hasPassword = (formData.client_secret ?? '').trim().length > 0;
+      if (hasBindDn && !hasPassword) {
+        setRegisterError(t('ldapBindPairRequired', language));
+        return;
+      }
+      if (hasPassword && !hasBindDn) {
+        setRegisterError(t('ldapBindPairRequired', language));
         return;
       }
     } else {
@@ -755,11 +759,15 @@ export const SSOSettings: React.FC = () => {
         setEditError(t(parsed.error, language));
         return;
       }
-      if (
-        (asBool(raw.search_bind_mode) || asBool(raw.group_mapping_enabled)) &&
-        !editFormData.client_secret?.trim()
-      ) {
-        setEditError(t('ldapBindPasswordRequired', language));
+      // Issue #3543: Validate bind_dn and password are configured together
+      const hasBindDn = asString(raw.bind_dn).trim().length > 0;
+      const hasPassword = (editFormData.client_secret ?? '').trim().length > 0;
+      if (hasBindDn && !hasPassword) {
+        setEditError(t('ldapBindPairRequired', language));
+        return;
+      }
+      if (hasPassword && !hasBindDn) {
+        setEditError(t('ldapBindPairRequired', language));
         return;
       }
       ldapParams = parsed.params;
