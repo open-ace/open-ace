@@ -748,7 +748,9 @@ class TestLdapGroupRoleMappingRoute:
         from app.routes.auth import _apply_ldap_group_mapping
 
         with patch.object(
-            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role=None, action="keep")
+            mock_provider,
+            "map_groups_to_role",
+            return_value=RoleMappingResult(role=None, action="keep"),
         ) as mock_map:
             _apply_ldap_group_mapping(
                 user_id=1,
@@ -771,7 +773,9 @@ class TestLdapGroupRoleMappingRoute:
 
         # Mock provider to return a mapped role
         with patch.object(
-            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role="manager", action="upgrade")
+            mock_provider,
+            "map_groups_to_role",
+            return_value=RoleMappingResult(role="manager", action="upgrade"),
         ):
             with patch("app.routes.auth.user_repo") as mock_user_repo:
                 _apply_ldap_group_mapping(
@@ -792,7 +796,9 @@ class TestLdapGroupRoleMappingRoute:
         from app.routes.auth import _apply_ldap_group_mapping
 
         with patch.object(
-            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role=None, action="keep")
+            mock_provider,
+            "map_groups_to_role",
+            return_value=RoleMappingResult(role=None, action="keep"),
         ):
             with patch("app.routes.auth.user_repo") as mock_user_repo:
                 _apply_ldap_group_mapping(
@@ -811,7 +817,9 @@ class TestLdapGroupRoleMappingRoute:
         from app.routes.auth import _apply_ldap_group_mapping
 
         with patch.object(
-            mock_provider, "map_groups_to_role", return_value=RoleMappingResult(role="user", action="upgrade")
+            mock_provider,
+            "map_groups_to_role",
+            return_value=RoleMappingResult(role="user", action="upgrade"),
         ):
             with patch("app.routes.auth.user_repo") as mock_user_repo:
                 _apply_ldap_group_mapping(

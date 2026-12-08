@@ -429,7 +429,11 @@ class TestRoleDemotionPolicy:
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
                 "group_mappings": [
-                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "manager"},
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                    },
                 ],
             },
         )
@@ -556,7 +560,11 @@ class TestRoleDemotionPolicy:
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
                 "group_mappings": [
-                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
                 ],
                 "role_demotion_policy": "never",
             },
@@ -581,7 +589,11 @@ class TestRoleDemotionPolicy:
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
                 "group_mappings": [
-                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
                 ],
                 "role_demotion_policy": "on_login",
                 "role_demotion_default": "user",
@@ -607,7 +619,11 @@ class TestRoleDemotionPolicy:
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
                 "group_mappings": [
-                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
                 ],
                 "role_demotion_policy": "on_login",
                 "role_demotion_default": None,
@@ -654,7 +670,11 @@ class TestRoleDemotionPolicy:
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
                 "group_mappings": [
-                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "tenant_admin"},
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
                 ],
                 "role_demotion_policy": "on_login",
                 "role_demotion_default": "user",
@@ -663,7 +683,9 @@ class TestRoleDemotionPolicy:
         provider = LDAPProvider(config)
 
         # Admin user not in any mapped group - should not be demoted
-        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="tenant_admin")
+        result = provider.map_groups_to_role(
+            ["cn=other,dc=example,dc=com"], current_role="tenant_admin"
+        )
         assert result.role is None
         assert result.action == "keep"
 
@@ -680,7 +702,11 @@ class TestRoleDemotionPolicy:
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
                 "group_mappings": [
-                    {"group_dn": "cn=admins,dc=example,dc=com", "target_type": "role", "target_value": "manager"},
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                    },
                 ],
                 "group_mapping_enabled": False,
                 "role_demotion_policy": "on_login",
