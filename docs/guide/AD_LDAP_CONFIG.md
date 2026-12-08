@@ -108,8 +108,10 @@ For LDAP providers, the top-level `success` is advisory only. Check `results[]` 
    and is never shown again.
 4. Use **Test** next to the provider in the provider list. A green result requires
    `ldap_connection` and `base_dn` to pass.
-5. Sign out and use the **Domain account** form on the login page. One form covers all enabled
-   LDAP providers; the backend tries them in order.
+5. Sign out and use the **Domain account** form on the login page. **Select the
+   target LDAP directory from the dropdown** (if multiple providers exist) or it
+   will be auto-selected if only one provider is configured. The password is
+   only sent to the selected provider (Issue #3540).
 6. If directory sync is enabled, `default_tenant_id` and `org_sync_tenant_id` must stay inside
    your tenant unless you are a platform administrator. Tenant admins receive HTTP 403 when
    pointing them at another tenant.
@@ -122,9 +124,13 @@ For LDAP providers, the top-level `success` is advisory only. Check `results[]` 
 POST /api/auth/ldap/login
 {
   "username": "jsmith",
-  "password": "user-password"
+  "password": "user-password",
+  "provider_name": "corporate-ad"
 }
 ```
+
+> **Note**: The `provider_name` parameter is required (Issue #3540). This ensures
+> passwords are only sent to the user's selected LDAP directory.
 
 ### LDAP Directory Sync
 
@@ -157,6 +163,28 @@ POST /api/admin/ldap/corporate-ad/sync
 - Set `identity_attr` to `objectGUID` in AD so moving a user between OUs does not create a duplicate account or deactivate the old one
 - Keep `allow_email_linking` disabled unless directory-controlled email attributes are trusted; an email match binds the directory identity onto an existing local account
 - Directory sync fails closed: if a full paged snapshot cannot be read, no users are deactivated and the run is marked FAILED with a recorded error
+
+### Multi-Tenant Security Considerations
+
+**Password Isolation Principle**: In multi-tenant deployments, user passwords are only sent to the LDAP provider explicitly selected by the user. The system does not send passwords to LDAP servers configured by other tenants.
+
+**Permission Recommendations**:
+- Allowing only platform administrators (`platform_admin`) to create LDAP providers minimizes risk
+- If tenant administrators are allowed to create LDAP providers, ensure you understand the password isolation mechanism described above
+
+**Login Flow**: Users must explicitly select the target LDAP directory when logging in, ensuring passwords are only sent to the intended server.
+
+**Breaking Change Notice**: Starting from the current version, the LDAP login API requires a `provider_name` parameter. Older clients must be updated to support this parameter.
+
+```bash
+# Updated LDAP login API (Issue #3540)
+POST /api/auth/ldap/login
+{
+  "username": "jsmith",
+  "password": "user-password",
+  "provider_name": "corporate-ad"
+}
+```
 
 ---
 
@@ -262,8 +290,9 @@ curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管
    必须显式设置 `allow_plaintext_bind: true`。
 3. 填写 Bind DN 与 Bind 密码。密码会作为 `client_secret` 加密保存，不会再次明文展示。
 4. 在 provider 列表点击 **测试**；只有 `ldap_connection` 与 `base_dn` 通过才视为连接正常。
-5. 退出登录后在登录页使用 **域账号登录** 表单；一个表单覆盖所有启用的 LDAP provider，
-   后端会按顺序尝试。
+5. 退出登录后在登录页使用 **域账号登录** 表单；**从下拉菜单选择目标 LDAP 目录**
+   （若存在多个 provider），若仅配置一个 provider 则会自动选择。密码仅发送到用户
+   选择的 provider（Issue #3540）。
 6. 如启用目录同步，`default_tenant_id` 与 `org_sync_tenant_id` 必须在本租户范围内；
    租户管理员指向其他租户会返回 HTTP 403，平台管理员仅可指向已存在的租户。
 7. LDAP provider 不支持“重置为默认”（API 返回 HTTP 409），请逐项编辑；旧配置中非法的
@@ -275,9 +304,12 @@ curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管
 POST /api/auth/ldap/login
 {
   "username": "zhangsan",
-  "password": "用户密码"
+  "password": "用户密码",
+  "provider_name": "corporate-ad"
 }
 ```
+
+> **注意**：`provider_name` 参数为必填项（Issue #3540）。这确保密码仅发送到用户选择的 LDAP 目录。
 
 ### LDAP 目录同步
 
@@ -310,3 +342,25 @@ POST /api/admin/ldap/corporate-ad/sync
 - AD 环境建议将 `identity_attr` 设为 `objectGUID`，避免用户在 OU 间移动后产生重复账户或误停用旧账户
 - 除非目录 email 属性可信，否则保持 `allow_email_linking` 关闭；email 匹配会将目录身份绑定到已有本地账户
 - 目录同步采用 fail-closed 策略：当无法读取完整分页快照时，不会停用任何用户，同步标记为 FAILED 并记录可审计的错误
+
+### 多租户环境下的安全考量
+
+**密码隔离原则**：在多租户部署中，用户密码仅被发送到其明确选择的 LDAP provider。系统不会将密码发送到其他租户配置的 LDAP 服务器。
+
+**权限建议**：
+- 仅允许平台管理员（platform_admin）创建 LDAP provider 可最大程度降低风险
+- 如需允许租户管理员创建 LDAP provider，请确保理解上述密码隔离机制
+
+**登录流程**：用户登录时必须明确选择目标 LDAP 目录，确保密码仅发送到预期的服务器。
+
+**Breaking Change 说明**：当前版本起，LDAP 登录 API 要求必须传递 `provider_name` 参数。旧客户端需更新以支持此参数。
+
+```bash
+# 更新后的 LDAP 登录 API（Issue #3540）
+POST /api/auth/ldap/login
+{
+  "username": "zhangsan",
+  "password": "用户密码",
+  "provider_name": "corporate-ad"
+}
+```

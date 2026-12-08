@@ -15,10 +15,13 @@ export interface LoginRequest {
   password: string;
 }
 
-/** LDAP/Active Directory direct-bind login payload. */
+/** LDAP/Active Directory direct-bind login payload.
+ * Issue #3540: provider_name is now required.
+ */
 export interface LDAPLoginRequest {
   username: string;
   password: string;
+  provider_name: string;
 }
 
 export interface LoginResponse {
@@ -46,7 +49,8 @@ export const authApi = {
 
   /**
    * LDAP / Active Directory direct-bind login.
-   * The backend tries every enabled LDAP provider and sets the session cookie.
+   * Issue #3540: provider_name is required - password is only sent to the
+   * specified provider, preventing cross-tenant password leakage.
    */
   async ldapLogin(credentials: LDAPLoginRequest): Promise<LoginResponse> {
     const response = await apiClient.post<LoginResponse>('/api/auth/ldap/login', credentials);

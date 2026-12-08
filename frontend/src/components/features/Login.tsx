@@ -47,6 +47,9 @@ const translations: Record<Language, Record<string, string>> = {
     ldapLoginTitle: 'Domain account',
     ldapLoginHint: 'Sign in with your LDAP / Active Directory account.',
     ldapLoginFailed: 'LDAP login failed. Check your domain account and password.',
+    ldapSelectProvider: 'Select directory',
+    ldapUsingProvider: 'Using {provider}',
+    ldapProviderRequired: 'Please select a directory to sign in',
   },
   zh: {
     title: 'Open ACE',
@@ -72,6 +75,9 @@ const translations: Record<Language, Record<string, string>> = {
     ldapLoginTitle: '域账号登录',
     ldapLoginHint: '使用 LDAP / Active Directory 域账号和密码登录。',
     ldapLoginFailed: 'LDAP 登录失败，请检查域账号和密码。',
+    ldapSelectProvider: '选择目录',
+    ldapUsingProvider: '使用 {provider}',
+    ldapProviderRequired: '请选择要登录的目录',
   },
   ja: {
     title: 'Open ACE',
@@ -97,6 +103,9 @@ const translations: Record<Language, Record<string, string>> = {
     ldapLoginTitle: 'ドメインアカウント',
     ldapLoginHint: 'LDAP / Active Directory アカウントでサインインします。',
     ldapLoginFailed: 'LDAPログインに失敗しました。アカウントとパスワードを確認してください。',
+    ldapSelectProvider: 'ディレクトリを選択',
+    ldapUsingProvider: '{provider} を使用',
+    ldapProviderRequired: 'サインインするディレクトリを選択してください',
   },
   ko: {
     title: 'Open ACE',
@@ -122,6 +131,9 @@ const translations: Record<Language, Record<string, string>> = {
     ldapLoginTitle: '도메인 계정',
     ldapLoginHint: 'LDAP / Active Directory 계정으로 로그인하세요.',
     ldapLoginFailed: 'LDAP 로그인에 실패했습니다. 계정과 비밀번호를 확인하세요.',
+    ldapSelectProvider: '디렉토리 선택',
+    ldapUsingProvider: '{provider} 사용',
+    ldapProviderRequired: '로그인할 디렉토리를 선택하세요',
   },
 };
 
@@ -156,6 +168,8 @@ export const Login: React.FC = () => {
   const [ssoLoading, setSsoLoading] = useState(false);
 
   // LDAP state (kept separate from the local password login form)
+  // Issue #3540: User must explicitly select a provider
+  const [selectedLdapProvider, setSelectedLdapProvider] = useState<string | null>(null);
   const [ldapUsername, setLdapUsername] = useState('');
   const [ldapPassword, setLdapPassword] = useState('');
   const [ldapError, setLdapError] = useState('');
@@ -248,6 +262,13 @@ export const Login: React.FC = () => {
     fetchSSOConfig();
   }, []);
 
+  // Issue #3540: Auto-select single LDAP provider
+  useEffect(() => {
+    if (!ssoLoading && ldapProviders.length === 1 && !selectedLdapProvider) {
+      setSelectedLdapProvider(ldapProviders[0].name);
+    }
+  }, [ssoLoading, ldapProviders, selectedLdapProvider]);
+
   const handleSSOLogin = async (providerName: string) => {
     try {
       const redirectUri = `${window.location.origin}/login`;
@@ -261,10 +282,21 @@ export const Login: React.FC = () => {
 
   const handleLdapSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Issue #3540: provider_name is required
+    if (!selectedLdapProvider) {
+      setLdapError(getTranslation('ldapProviderRequired', language));
+      return;
+    }
+
     setLdapError('');
     setLdapLoading(true);
     try {
-      const response = await authApi.ldapLogin({ username: ldapUsername, password: ldapPassword });
+      const response = await authApi.ldapLogin({
+        username: ldapUsername,
+        password: ldapPassword,
+        provider_name: selectedLdapProvider,
+      });
       if (response.success) {
         setSuccess(getTranslation('ssoLoginSuccess', language));
         setTimeout(() => {
@@ -436,6 +468,7 @@ export const Login: React.FC = () => {
         </form>
 
         {/* LDAP / Active Directory login */}
+        {/* Issue #3540: User must explicitly select a provider */}
         {!ssoLoading && ldapProviders.length > 0 && (
           <div className="login-sso-section login-ldap-section">
             <div className="login-sso-divider">
@@ -446,6 +479,31 @@ export const Login: React.FC = () => {
             </small>
             {ldapError && <div className="login-error">{ldapError}</div>}
             <form onSubmit={handleLdapSubmit} className="login-form" id="ldap-login-form">
+              {/* Provider selector: show dropdown for multiple providers, auto-select for single */}
+              {ldapProviders.length > 1 ? (
+                <div className="login-form-group">
+                  <label htmlFor="ldap-provider">{getTranslation('ldapSelectProvider', language)}</label>
+                  <select
+                    id="ldap-provider"
+                    value={selectedLdapProvider || ''}
+                    onChange={(e) => setSelectedLdapProvider(e.target.value || null)}
+                    required
+                  >
+                    <option value="">{getTranslation('ldapSelectProvider', language)}</option>
+                    {ldapProviders.map((provider) => (
+                      <option key={provider.name} value={provider.name}>
+                        {provider.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="login-form-group">
+                  <small className="d-block text-muted mb-2">
+                    {getTranslation('ldapUsingProvider', language).replace('{provider}', ldapProviders[0]?.name || '')}
+                  </small>
+                </div>
+              )}
               <div className="login-form-group">
                 <label htmlFor="ldap-username">{getTranslation('username', language)}</label>
                 <input
@@ -475,7 +533,7 @@ export const Login: React.FC = () => {
                 variant="outline-primary"
                 fullWidth
                 loading={ldapLoading}
-                disabled={ldapLoading}
+                disabled={ldapLoading || (ldapProviders.length > 1 && !selectedLdapProvider)}
               >
                 {ldapLoading
                   ? getTranslation('signingIn', language)
