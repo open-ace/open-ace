@@ -47,9 +47,9 @@ def test_install_sh_installs_scheduler_from_template():
         "(scripts/openace-scheduler.service)."
     )
     # And it writes the rendered unit to the systemd location.
-    assert re.search(r"/etc/systemd/system/openace-scheduler\.service", text), (
-        "install.sh must render the scheduler unit to /etc/systemd/system/"
-    )
+    assert re.search(
+        r"/etc/systemd/system/openace-scheduler\.service", text
+    ), "install.sh must render the scheduler unit to /etc/systemd/system/"
 
 
 def test_install_sh_restarts_scheduler_on_deploy():
@@ -60,17 +60,17 @@ def test_install_sh_restarts_scheduler_on_deploy():
     """
     text = INSTALL_SH.read_text()
     # systemctl restart OR try-restart of the scheduler unit.
-    assert re.search(r"systemctl\s+(restart|try-restart)\s+openace-scheduler\.service", text), (
-        "install.sh must restart openace-scheduler.service on install/upgrade"
-    )
+    assert re.search(
+        r"systemctl\s+(restart|try-restart)\s+openace-scheduler\.service", text
+    ), "install.sh must restart openace-scheduler.service on install/upgrade"
 
 
 def test_install_sh_enables_scheduler_service():
     """The scheduler unit must be enabled (start on boot) like open-ace.service."""
     text = INSTALL_SH.read_text()
-    assert re.search(r"systemctl\s+enable\s+openace-scheduler\.service", text), (
-        "install.sh must enable openace-scheduler.service"
-    )
+    assert re.search(
+        r"systemctl\s+enable\s+openace-scheduler\.service", text
+    ), "install.sh must enable openace-scheduler.service"
 
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "scripts" / "openace-scheduler.service"
