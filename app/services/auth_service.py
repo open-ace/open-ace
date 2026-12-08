@@ -575,6 +575,7 @@ class _IPLoginRateLimiter:
         """Remove expired entries from the cache.
 
         Called when cache size exceeds the limit.
+        Uses LRU-like eviction: removes oldest entries when cache is too large.
 
         Args:
             window_start: Timestamp for the start of the window.
@@ -589,6 +590,18 @@ class _IPLoginRateLimiter:
         # Remove IPs with no remaining timestamps
         for ip in expired_ips:
             del self._cache[ip]
+
+        # If still over limit, use LRU-like eviction: remove oldest IPs
+        # Sort IPs by their oldest timestamp and remove the oldest ones
+        if len(self._cache) > _IP_RATE_LIMIT_MAX_CACHE:
+            # Get the oldest timestamp for each IP
+            ip_ages = [(ip, min(timestamps) if timestamps else float('inf')) for ip, timestamps in self._cache.items()]
+            ip_ages.sort(key=lambda x: x[1])  # Sort by oldest timestamp (oldest first)
+
+            # Remove enough IPs to get under the limit
+            ips_to_remove = len(self._cache) - _IP_RATE_LIMIT_MAX_CACHE + 1
+            for ip, _ in ip_ages[:ips_to_remove]:
+                del self._cache[ip]
 
     def clear(self) -> None:
         """Clear all rate limit data (for testing)."""

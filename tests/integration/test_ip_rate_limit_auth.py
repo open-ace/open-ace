@@ -17,7 +17,7 @@ class TestLocalLoginIPRateLimit:
         """IP rate limit should block login after threshold."""
         from app.services import auth_service
         from app.services.auth_service import (
-            _check_login_lockout_with_ip,
+            _check_ip_rate_limit,
             _get_ip_rate_limiter,
             _record_ip_login_failure,
         )
@@ -34,6 +34,9 @@ class TestLocalLoginIPRateLimit:
                     "whitelist": [],
                 },
             )
+
+            # Reset the global limiter to pick up new settings
+            auth_service._ip_login_rate_limiter = None
 
             # Clear the rate limiter
             limiter = _get_ip_rate_limiter()
@@ -59,6 +62,7 @@ class TestLocalLoginIPRateLimit:
             _record_ip_login_failure,
             _record_failed_login,
             _check_login_lockout,
+            _check_ip_rate_limit,
         )
 
         auth_service._security_settings_cache.clear()
@@ -72,6 +76,9 @@ class TestLocalLoginIPRateLimit:
                     "whitelist": [],
                 },
             )
+
+            # Reset the global limiter to pick up new settings
+            auth_service._ip_login_rate_limiter = None
 
             limiter = _get_ip_rate_limiter()
             limiter.clear()

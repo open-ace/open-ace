@@ -259,6 +259,10 @@ class TestCheckIPRateLimit:
     def test_allowed_ip(self):
         """Allowed IP should return (True, None)."""
         from app.services.auth_service import _check_ip_rate_limit
+        import app.services.auth_service as auth_module
+
+        # Reset global limiter to ensure clean state
+        auth_module._ip_login_rate_limiter = None
 
         with patch(
             "app.services.auth_service._get_ip_rate_limit_settings",
@@ -274,7 +278,11 @@ class TestCheckIPRateLimit:
 
     def test_blocked_ip(self):
         """Blocked IP should return (False, error_message)."""
-        from app.services.auth_service import _check_ip_rate_limit, _get_ip_rate_limiter
+        from app.services.auth_service import _check_ip_rate_limit, _get_ip_rate_limiter, _record_ip_login_failure, _ip_login_rate_limiter
+
+        # Reset global limiter to ensure clean state
+        import app.services.auth_service as auth_module
+        auth_module._ip_login_rate_limiter = None
 
         with patch(
             "app.services.auth_service._get_ip_rate_limit_settings",
@@ -284,8 +292,6 @@ class TestCheckIPRateLimit:
             limiter.clear()
 
             # Record failures
-            _check_ip_rate_limit("192.168.1.1")
-            from app.services.auth_service import _record_ip_login_failure
             _record_ip_login_failure("192.168.1.1")
             _record_ip_login_failure("192.168.1.1")
 
@@ -301,6 +307,10 @@ class TestCheckLoginLockoutWithIP:
     def test_both_checks_pass(self):
         """Should return (True, None) when both checks pass."""
         from app.services.auth_service import _check_login_lockout_with_ip
+        import app.services.auth_service as auth_module
+
+        # Reset global limiter to ensure clean state
+        auth_module._ip_login_rate_limiter = None
 
         with patch(
             "app.services.auth_service._get_ip_rate_limit_settings",
@@ -320,6 +330,10 @@ class TestCheckLoginLockoutWithIP:
     def test_ip_rate_limit_triggered(self):
         """Should return (False, error) when IP rate limit triggers."""
         from app.services.auth_service import _check_login_lockout_with_ip, _get_ip_rate_limiter, _record_ip_login_failure
+        import app.services.auth_service as auth_module
+
+        # Reset global limiter to ensure clean state
+        auth_module._ip_login_rate_limiter = None
 
         with patch(
             "app.services.auth_service._get_ip_rate_limit_settings",
@@ -339,6 +353,10 @@ class TestCheckLoginLockoutWithIP:
     def test_username_lockout_triggered(self):
         """Should return (False, error) when username lockout triggers."""
         from app.services.auth_service import _check_login_lockout_with_ip
+        import app.services.auth_service as auth_module
+
+        # Reset global limiter to ensure clean state
+        auth_module._ip_login_rate_limiter = None
 
         with patch(
             "app.services.auth_service._get_ip_rate_limit_settings",
