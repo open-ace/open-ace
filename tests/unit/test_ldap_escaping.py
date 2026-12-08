@@ -191,7 +191,7 @@ class TestLDAPInjectionPrevention:
         malicious = "admin*)(objectClass=*"
         escaped = _escape_ldap_filter_value(malicious)
         search_filter = f"(uid={escaped})"
-        
+
         # Verify the filter structure is preserved
         assert search_filter.startswith("(uid=")
         assert search_filter.endswith(")")
@@ -206,7 +206,7 @@ class TestLDAPInjectionPrevention:
         # Try to escape the DN and inject a new RDN
         payload = "cn=hacker+objectClass=*,ou=users,dc=example,dc=com"
         escaped = _escape_ldap_dn_value(payload)
-        
+
         # Verify equals and plus are escaped
         assert "\\3d" in escaped or "=" not in escaped
         assert "\\2b" in escaped or "+" not in escaped
@@ -216,7 +216,7 @@ class TestLDAPInjectionPrevention:
         # Try to bypass authentication with filter injection
         payload = "admin)(&(objectClass=*"
         escaped = _escape_ldap_filter_value(payload)
-        
+
         # Verify filter structure characters are escaped
         assert "\\29" in escaped or ")" not in escaped
         assert "\\28" in escaped or "(" not in escaped
@@ -253,7 +253,7 @@ class TestBuildUserDnUsesEscaping:
         # Username with comma (injection attempt)
         malicious = "admin,ou=admins,dc=evil"
         dn = ldap_provider._build_user_dn(malicious)
-        
+
         # Verify the comma is escaped
         assert "\\2c" in dn
         # Verify DN structure is correct
@@ -267,7 +267,7 @@ class TestBuildUserDnUsesEscaping:
         """Test that _build_user_dn works correctly for normal usernames."""
         username = "johndoe"
         dn = ldap_provider._build_user_dn(username)
-        
+
         assert dn == f"uid={username},ou=users,dc=example,dc=com"
 
 
@@ -300,22 +300,22 @@ class TestSearchForUserUsesEscaping:
         """Test that _search_for_user escapes the username in the filter."""
         # Username with injection attempt
         malicious = "admin*)(uid=*"
-        
+
         mock_server = MagicMock()
         mock_connection = MagicMock()
         mock_connection.entries = []
         mock_connection.unbind = MagicMock()
-        
+
         with patch("ldap3.Server", return_value=mock_server):
             with patch.object(ldap_provider, "open_connection", return_value=mock_connection):
                 ldap_provider._search_for_user(mock_server, malicious)
-                
+
                 # Verify search was called
                 assert mock_connection.search.called
                 # Get the filter used in the search
                 call_args = mock_connection.search.call_args
                 search_filter = call_args[1]["search_filter"]
-                
+
                 # Verify the injection payload was escaped
                 assert "\\2a" in search_filter  # * escaped
                 assert "\\29" in search_filter  # ) escaped
@@ -324,17 +324,17 @@ class TestSearchForUserUsesEscaping:
     def test_search_for_user_normal_username(self, ldap_provider):
         """Test that _search_for_user works correctly for normal usernames."""
         username = "johndoe"
-        
+
         mock_server = MagicMock()
         mock_entry = MagicMock()
         mock_entry.entry_dn = f"uid={username},ou=users,dc=example,dc=com"
         mock_connection = MagicMock()
         mock_connection.entries = [mock_entry]
         mock_connection.unbind = MagicMock()
-        
+
         with patch("ldap3.Server", return_value=mock_server):
             with patch.object(ldap_provider, "open_connection", return_value=mock_connection):
                 user_dn, entry = ldap_provider._search_for_user(mock_server, username)
-                
+
                 assert user_dn == mock_entry.entry_dn
                 assert entry == mock_entry
