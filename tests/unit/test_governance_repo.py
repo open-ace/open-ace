@@ -342,6 +342,7 @@ class TestSecuritySettings:
         return {
             "session_timeout",
             "max_login_attempts",
+            "lockout_duration_minutes",
             "password_min_length",
             "password_require_uppercase",
             "password_require_lowercase",
@@ -354,6 +355,11 @@ class TestSecuritySettings:
             "audit_off_hours_threshold",
             "audit_role_change_threshold",
             "audit_permission_change_threshold",
+            # Issue #3546: IP rate limiting settings
+            "ip_rate_limit_max_failures",
+            "ip_rate_limit_window_seconds",
+            "ip_rate_limit_whitelist",
+            "trusted_proxies",
         }
 
     def test_get_security_settings_from_db(self):
@@ -407,7 +413,7 @@ class TestSecuritySettings:
         assert result["ip_whitelist"] == []
 
     def test_get_security_settings_all_default_values(self):
-        """Verify ALL 14 default values when no DB or JSON config exists."""
+        """Verify ALL 19 default values when no DB or JSON config exists."""
         self.db.fetch_all.side_effect = Exception("Table not found")
 
         with patch("app.repositories.governance_repo.SETTINGS_FILE", "/nonexistent/file.json"):
@@ -431,8 +437,14 @@ class TestSecuritySettings:
         assert result["password_require_uppercase"] is True
         assert result["two_factor_enabled"] is False
         assert result["ip_whitelist"] == []
+        # Issue #3546: IP rate limiting defaults
+        assert result["lockout_duration_minutes"] == 15
+        assert result["ip_rate_limit_max_failures"] == 20
+        assert result["ip_rate_limit_window_seconds"] == 300
+        assert result["ip_rate_limit_whitelist"] == []
+        assert result["trusted_proxies"] == []
         # Total count of default keys
-        assert len(self._default_keys()) == 14
+        assert len(self._default_keys()) == 19
         assert self._default_keys() == set(result.keys())
 
     def test_get_security_settings_fallback_to_file(self):

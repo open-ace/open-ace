@@ -482,12 +482,12 @@ def _get_client_ip(request) -> str:
         # Take the first (leftmost) IP as the original client
         first_ip = forwarded_for.split(",")[0].strip()
         if first_ip:
-            return first_ip
+            return str(first_ip)
 
     # Try X-Real-IP as fallback
     real_ip = request.headers.get("X-Real-IP")
     if real_ip:
-        return real_ip.strip()
+        return str(real_ip.strip())
 
     return remote_addr
 
@@ -595,7 +595,10 @@ class _IPLoginRateLimiter:
         # Sort IPs by their oldest timestamp and remove the oldest ones
         if len(self._cache) > _IP_RATE_LIMIT_MAX_CACHE:
             # Get the oldest timestamp for each IP
-            ip_ages = [(ip, min(timestamps) if timestamps else float('inf')) for ip, timestamps in self._cache.items()]
+            ip_ages = [
+                (ip, min(timestamps) if timestamps else float("inf"))
+                for ip, timestamps in self._cache.items()
+            ]
             ip_ages.sort(key=lambda x: x[1])  # Sort by oldest timestamp (oldest first)
 
             # Remove enough IPs to get under the limit

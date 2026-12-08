@@ -21,7 +21,7 @@ from app.services.auth_service import (
     AuthService,
     ChangePasswordError,
     _check_change_password_lockout,
-    _check_login_lockout,
+    _check_login_lockout_with_ip,
     _clear_change_password_failures,
     _clear_failed_logins,
     _get_client_ip,
@@ -29,7 +29,6 @@ from app.services.auth_service import (
     _record_change_password_failure,
     _record_failed_login,
     _record_ip_login_failure,
-    _check_login_lockout_with_ip,
 )
 
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
@@ -116,7 +115,12 @@ def api_login():
             details={"denied_reason": denied_reason},
         )
         # Return 429 for rate limiting (both IP and username lockout)
-        return jsonify({"error": rate_limit_error or "Too many failed attempts. Please try again later."}), 429
+        return (
+            jsonify(
+                {"error": rate_limit_error or "Too many failed attempts. Please try again later."}
+            ),
+            429,
+        )
 
     user, token_or_error = auth_service.login(username, password, verify_password)
 
@@ -222,8 +226,7 @@ def api_login():
     policy_denial_messages = {"Account is disabled"}
     system_error_messages = {"Failed to create session"}
     is_credential_error = (
-        token_or_error not in policy_denial_messages
-        and token_or_error not in system_error_messages
+        token_or_error not in policy_denial_messages and token_or_error not in system_error_messages
     )
 
     # Only record IP failure for credential errors (not policy denials or system errors)
@@ -231,8 +234,10 @@ def api_login():
         _record_ip_login_failure(client_ip)
 
     # Log failed login attempt
-    denied_reason = "invalid_credentials" if is_credential_error else (
-        "account_disabled" if token_or_error in policy_denial_messages else "system_error"
+    denied_reason = (
+        "invalid_credentials"
+        if is_credential_error
+        else ("account_disabled" if token_or_error in policy_denial_messages else "system_error")
     )
     audit_logger.log_action(
         action=AuditAction.LOGIN_FAILED,
@@ -699,7 +704,12 @@ def api_ldap_login():
             },
         )
         # Return 429 for rate limiting (both IP and username lockout)
-        return jsonify({"error": rate_limit_error or "Too many failed attempts. Please try again later."}), 429
+        return (
+            jsonify(
+                {"error": rate_limit_error or "Too many failed attempts. Please try again later."}
+            ),
+            429,
+        )
 
     # Try LDAP login
     user, token_or_error, error = _try_ldap_login(username, password)
@@ -773,9 +783,7 @@ def api_ldap_login():
         # record the audit but do NOT increment the failure counter.
         # Do NOT record IP failure (not a credential error).
         denied_reason = error.get("error")
-        logger.warning(
-            f"LDAP login denied for {username} from {client_ip}: {denied_reason}"
-        )
+        logger.warning(f"LDAP login denied for {username} from {client_ip}: {denied_reason}")
         audit_logger.log_action(
             action=AuditAction.LOGIN_FAILED,
             username=username,
