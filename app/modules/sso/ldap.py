@@ -95,7 +95,8 @@ def dn_matches(configured_dn: str, member_of_dn: str) -> bool:
 
     This implements DN matching with RDN boundary safety:
     - Exact match: configured DN equals memberOf DN (case-insensitive)
-    - Suffix match: memberOf DN ends with ",{configured_dn}" (ensures RDN boundary)
+    - Prefix match: memberOf DN starts with "{configured_dn}," (ensures RDN boundary)
+    - Inclusion match: memberOf DN contains ",{configured_dn}," or ends with ",{configured_dn}"
 
     Issue #3545: Prevents false matches like "cn=x" matching "cn=xy,ou=groups".
 
@@ -118,13 +119,27 @@ def dn_matches(configured_dn: str, member_of_dn: str) -> bool:
     if not config_lower or not member_lower:
         return False
 
-    # Exact match (case-insensitive)
+    # 1. Exact match (case-insensitive)
     if config_lower == member_lower:
         return True
 
-    # Suffix match: ensure RDN boundary with leading comma
-    # This prevents "cn=x" from matching "cn=xy,ou=groups"
-    return member_lower.endswith("," + config_lower)
+    # 2. Prefix match: memberOf starts with "configured_dn,"
+    # Example: "cn=x" matches "cn=x,ou=groups,dc=example,dc=com"
+    if member_lower.startswith(config_lower + ","):
+        return True
+
+    # 3. Suffix inclusion: memberOf ends with ",configured_dn"
+    # Example: "ou=groups,dc=example" matches "cn=user,ou=groups,dc=example"
+    suffix = "," + config_lower
+    if member_lower.endswith(suffix):
+        return True
+
+    # 4. Middle inclusion: memberOf contains ",configured_dn,"
+    # Example: "ou=admins" matches "cn=john,ou=admins,dc=example"
+    if suffix + "," in member_lower:
+        return True
+
+    return False
 
 
 @dataclass

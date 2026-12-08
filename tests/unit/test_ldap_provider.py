@@ -1919,7 +1919,7 @@ class TestDNMatches:
         [
             # Exact match cases
             ("cn=x", "cn=x", True, "Exact match - simple DN"),
-            ("CN=Admins,ou=Groups", "cn=admins,ou=groups,dc=example,dc=com", False, "Case insensitive but incomplete match"),
+            ("CN=Admins,ou=Groups", "cn=admins,ou=groups,dc=example,dc=com", True, "Case insensitive prefix match"),
             ("cn=admins,ou=groups,dc=example,dc=com", "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM", True, "Exact match - case insensitive"),
             # Suffix match cases (valid RDN boundary)
             ("cn=x", "cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - single RDN"),
