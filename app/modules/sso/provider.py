@@ -22,6 +22,21 @@ class ProviderType(Enum):
     LDAP = "ldap"
 
 
+class SSOErrorCategory(Enum):
+    """Error category for SSO authentication failures.
+
+    Used to distinguish between credential-related errors (which should
+    count toward login lockout) and infrastructure/policy errors (which
+    should not).
+
+    Issue #3538: LDAP directory failures must not trigger account lockout.
+    """
+
+    CREDENTIAL = "credential"  # User credential errors - should count toward lockout
+    DIRECTORY = "directory"  # Directory service failures - should NOT count toward lockout
+    POLICY = "policy"  # Policy denials (disabled account, etc.) - should NOT count toward lockout
+
+
 @dataclass
 class SSOProviderConfig:
     """Configuration for an SSO provider."""
@@ -155,6 +170,9 @@ class SSOAuthResult:
     token: SSOToken | None = None
     error: str | None = None
     error_description: str | None = None
+    error_category: SSOErrorCategory | None = (
+        None  # Issue #3538: distinguish credential vs directory errors
+    )
 
     def to_dict(self) -> dict:
         """Convert to dictionary."""
@@ -164,6 +182,7 @@ class SSOAuthResult:
             "token": self.token.to_dict() if self.token else None,
             "error": self.error,
             "error_description": self.error_description,
+            "error_category": self.error_category.value if self.error_category else None,
         }
 
 
