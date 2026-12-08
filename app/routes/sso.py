@@ -604,41 +604,117 @@ def _get_client_ip() -> str | None:
 @sso_bp.route("/providers", methods=["GET"])
 @public_endpoint
 def list_sso_providers():
-    """List available SSO providers."""
+    """List available SSO providers.
+
+    Issue #3547: Security hardening for multi-tenant deployments.
+
+    Query Parameters:
+        tenant_slug: Tenant identifier for filtering (string, optional).
+        tenant_id: Tenant ID for filtering (int, optional, deprecated for unauthenticated requests).
+
+    Behavior:
+        - Unauthenticated requests:
+          - Only return active providers (is_active=True)
+          - Remove tenant_id from response to prevent tenant enumeration
+          - Return empty predefined array (login page doesn't need it)
+          - tenant_slug: filter by slug, return only that tenant's providers
+          - No tenant parameter: return only platform-level providers (tenant_id IS NULL)
+        - Authenticated requests:
+          - Keep existing behavior for backward compatibility
+          - tenant_id parameter works as before
+          - predefined array returned normally for admin UI
+    """
+    tenant_slug = request.args.get("tenant_slug")
     tenant_id = request.args.get("tenant_id", type=int)
 
-    providers = get_sso_manager().list_providers(tenant_id=tenant_id)
+    # Check authentication status
+    is_authenticated = hasattr(g, "user_id") and g.user_id is not None
+
+    # Determine effective tenant_id and filter strategy
+    effective_tenant_id = None
+    filter_platform_only = False  # Flag for unauthenticated no-param case
+
+    if tenant_slug:
+        # tenant_slug has highest priority
+        try:
+            from app.services.tenant_service import TenantService
+
+            tenant_service = TenantService()
+            tenant = tenant_service.get_tenant_by_slug(tenant_slug)
+            if tenant and tenant.is_active():
+                effective_tenant_id = tenant.id
+            else:
+                # Tenant not found or inactive - return empty list
+                effective_tenant_id = -1  # Sentinel value to return empty
+        except Exception as e:
+            logger.warning(f"Failed to lookup tenant by slug {tenant_slug}: {e}")
+            effective_tenant_id = -1  # Return empty on error
+    elif tenant_id is not None and is_authenticated:
+        # tenant_id only works for authenticated requests (backward compatibility)
+        effective_tenant_id = tenant_id
+    elif not is_authenticated:
+        # Unauthenticated request without tenant_slug: return only platform-level providers
+        filter_platform_only = True
+
+    # Query providers with appropriate filters
+    sso_manager = get_sso_manager()
+
+    if effective_tenant_id == -1:
+        # Tenant not found or inactive - return empty list
+        providers = []
+    elif filter_platform_only:
+        # Unauthenticated no-param: return only platform-level (tenant_id IS NULL) and active
+        all_providers = sso_manager.list_providers(is_active=True)
+        providers = [p for p in all_providers if p.get("tenant_id") is None]
+    elif effective_tenant_id is not None:
+        # Specific tenant filter
+        providers = sso_manager.list_providers(tenant_id=effective_tenant_id, is_active=True)
+    elif is_authenticated:
+        # Authenticated without tenant filter: return all (backward compatible)
+        # Still filter is_active=True for consistency
+        providers = sso_manager.list_providers(is_active=True)
+    else:
+        # Fallback (should not reach here due to filter_platform_only)
+        providers = []
 
     # Transform provider fields to match frontend SSOProvider type:
     # - provider_type -> type
     # - is_active -> is_enabled
+    # Issue #3547: Remove tenant_id for unauthenticated requests
     registered = [
         {
             "name": p.get("name"),
             "type": p.get("provider_type"),
             "is_enabled": p.get("is_active", True),
-            "tenant_id": p.get("tenant_id"),
+            # Only include tenant_id for authenticated requests
+            **({"tenant_id": p.get("tenant_id")} if is_authenticated else {}),
         }
         for p in providers
     ]
 
-    # Also include predefined providers with full config (type, display_name, icon)
-    predefined_names = list_providers()
-    predefined = []
-    for name in predefined_names:
-        config = get_provider_config(name)
-        if config:
-            # Determine default icon based on provider type if not configured
-            provider_type = config.get("provider_type", "oidc")
-            default_icon = "bi-shield-lock" if provider_type == "oidc" else "bi-key"
-            predefined.append(
-                {
-                    "name": name,
-                    "type": provider_type,
-                    "display_name": config.get("name", name),
-                    "icon": config.get("icon") or default_icon,
-                }
-            )
+    # Handle predefined providers
+    # Issue #3547: Return empty array for unauthenticated requests (login page doesn't need it)
+    if is_authenticated:
+        # Also include predefined providers with full config (type, display_name, icon)
+        predefined_names = list_providers()
+        predefined = []
+        for name in predefined_names:
+            config = get_provider_config(name)
+            if config:
+                # Determine default icon based on provider type if not configured
+                provider_type = config.get("provider_type", "oidc")
+                default_icon = "bi-shield-lock" if provider_type == "oidc" else "bi-key"
+                predefined.append(
+                    {
+                        "name": name,
+                        "type": provider_type,
+                        "display_name": config.get("name", name),
+                        "icon": config.get("icon") or default_icon,
+                    }
+                )
+    else:
+        # Unauthenticated: return empty array to reduce information exposure
+        predefined = []
 
     return jsonify(
         {

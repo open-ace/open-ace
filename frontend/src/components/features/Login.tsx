@@ -171,7 +171,7 @@ export const Login: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     const ssoSuccess = params.get('sso_success');
     const ssoError = params.get('sso_error');
-    const tenantSlug = params.get('tenant'); // Issue #3271: Tenant identification
+    const tenant = params.get('tenant'); // Issue #3271: Tenant identification
 
     // Clean up URL parameters
     if (ssoSuccess || ssoError) {
@@ -212,7 +212,7 @@ export const Login: React.FC = () => {
     // Issue #3271: Fetch branding configuration
     const fetchBranding = async () => {
       try {
-        const brandingConfig = await systemApi.getPublicBranding(tenantSlug ?? undefined);
+        const brandingConfig = await systemApi.getPublicBranding(tenant ?? undefined);
         setBranding(brandingConfig);
       } catch (err) {
         console.log('Branding config fetch failed (using defaults):', err);
@@ -232,8 +232,10 @@ export const Login: React.FC = () => {
         const { sso_enabled } = await systemApi.getSSOEnabled();
 
         if (sso_enabled) {
-          // Get enabled SSO providers (all tenants)
-          const result = await ssoApi.getProviders();
+          // Issue #3547: Read tenant from URL directly to avoid state timing issues
+          const params = new URLSearchParams(window.location.search);
+          const tenant = params.get('tenant');
+          const result = await ssoApi.getProviders(tenant ?? undefined);
           const enabledProviders = result.registered.filter((p) => p.is_enabled);
           setSsoProviders(enabledProviders);
         }
@@ -246,7 +248,7 @@ export const Login: React.FC = () => {
     };
 
     fetchSSOConfig();
-  }, []);
+  }, []); // Issue #3547: Empty deps - tenant read directly from URL to avoid timing issues
 
   const handleSSOLogin = async (providerName: string) => {
     try {
