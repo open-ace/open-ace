@@ -90,6 +90,55 @@ def _escape_ldap_filter_value(value: str) -> str:
     return result
 
 
+def dn_matches(configured_dn: str, member_of_dn: str) -> bool:
+    """Check if a configured group DN matches a user's memberOf DN.
+
+    This implements DN matching with RDN boundary safety:
+    - Exact match: configured DN equals memberOf DN (case-insensitive)
+    - Prefix match: memberOf DN starts with "{configured_dn}," (ensures RDN boundary)
+    - Inclusion match: memberOf DN contains ",{configured_dn}," or ends with ",{configured_dn}"
+
+    Issue #3545: Prevents false matches like "cn=x" matching "cn=xy,ou=groups".
+
+    Args:
+        configured_dn: The group DN configured by administrator.
+        member_of_dn: The group DN from user's memberOf attribute.
+
+    Returns:
+        True if the DNs match, False otherwise.
+    """
+    # Handle empty or whitespace-only values
+    if not configured_dn or not member_of_dn:
+        return False
+
+    # Normalize: strip whitespace and convert to lowercase
+    config_lower = configured_dn.strip().lower()
+    member_lower = member_of_dn.strip().lower()
+
+    # Check for empty after stripping
+    if not config_lower or not member_lower:
+        return False
+
+    # 1. Exact match (case-insensitive)
+    if config_lower == member_lower:
+        return True
+
+    # 2. Prefix match: memberOf starts with "configured_dn,"
+    # Example: "cn=x" matches "cn=x,ou=groups,dc=example,dc=com"
+    if member_lower.startswith(config_lower + ","):
+        return True
+
+    # 3. Suffix inclusion: memberOf ends with ",configured_dn"
+    # Example: "ou=groups,dc=example" matches "cn=user,ou=groups,dc=example"
+    suffix = "," + config_lower
+    if member_lower.endswith(suffix):
+        return True
+
+    # 4. Middle inclusion: memberOf contains ",configured_dn,"
+    # Example: "ou=admins" matches "cn=john,ou=admins,dc=example"
+    return suffix + "," in member_lower
+
+
 @dataclass
 class LdapGroupMapping:
     """Mapping from LDAP group DN to Open ACE role or team."""
@@ -1239,14 +1288,18 @@ class LDAPProvider(SSOProvider):
         if not mappings:
             return RoleMappingResult(role=None, action="keep")
 
-        member_of_lower = [dn.lower() for dn in member_of]
-
         for mapping in mappings:
             if mapping.target_type != "role":
                 continue
 
-            group_dn_lower = mapping.group_dn.lower()
-            if any(group_dn_lower in dn_lower for dn_lower in member_of_lower):
+            # Issue #3545: Use RDN-boundary-safe DN matching
+            matching_dn = None
+            for dn in member_of:
+                if dn_matches(mapping.group_dn, dn):
+                    matching_dn = dn
+                    break
+
+            if matching_dn:
                 target_role = mapping.target_value
 
                 # Security: prevent privilege escalation
@@ -1259,6 +1312,7 @@ class LDAPProvider(SSOProvider):
                     )
                     continue
 
+                logger.debug(f"LDAP group DN match: {mapping.group_dn} matched {matching_dn}")
                 logger.info(f"LDAP group mapping: {mapping.group_dn} -> role={target_role}")
                 return RoleMappingResult(role=target_role, action="upgrade")
 
@@ -1312,19 +1366,21 @@ class LDAPProvider(SSOProvider):
         if not mappings:
             return []
 
-        member_of_lower = [dn.lower() for dn in member_of]
         team_ids: list[str] = []
 
         for mapping in mappings:
             if mapping.target_type != "team":
                 continue
 
-            group_dn_lower = mapping.group_dn.lower()
-            if any(group_dn_lower in dn_lower for dn_lower in member_of_lower):
-                team_ids.append(mapping.target_value)
-                logger.info(
-                    f"LDAP group mapping: {mapping.group_dn} -> team={mapping.target_value}"
-                )
+            # Issue #3545: Use RDN-boundary-safe DN matching
+            for dn in member_of:
+                if dn_matches(mapping.group_dn, dn):
+                    team_ids.append(mapping.target_value)
+                    logger.debug(f"LDAP group DN match: {mapping.group_dn} matched {dn}")
+                    logger.info(
+                        f"LDAP group mapping: {mapping.group_dn} -> team={mapping.target_value}"
+                    )
+                    break  # Only add each team once per mapping
 
         return team_ids
 
