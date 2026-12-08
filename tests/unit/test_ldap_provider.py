@@ -564,6 +564,7 @@ class TestRoleDemotionPolicy:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
                 "group_mappings": [
                     {
                         "group_dn": "cn=admins,dc=example,dc=com",
@@ -593,6 +594,7 @@ class TestRoleDemotionPolicy:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
                 "group_mappings": [
                     {
                         "group_dn": "cn=admins,dc=example,dc=com",
@@ -623,6 +625,7 @@ class TestRoleDemotionPolicy:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
                 "group_mappings": [
                     {
                         "group_dn": "cn=admins,dc=example,dc=com",
@@ -674,6 +677,7 @@ class TestRoleDemotionPolicy:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
                 "group_mappings": [
                     {
                         "group_dn": "cn=admins,dc=example,dc=com",
