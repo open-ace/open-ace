@@ -234,13 +234,29 @@ class LDAPProvider(SSOProvider):
 
     @property
     def group_mapping_enabled(self) -> bool:
-        """Whether group-to-role/team mapping is enabled."""
-        return bool(self.config.extra_params.get("group_mapping_enabled", True))
+        """Whether group-to-role/team mapping is enabled.
+
+        Issue #3543: Default value is inferred based on credentials and mappings:
+        - If explicitly set, use the explicit value
+        - If bind_dn AND password AND group_mappings are all present, default to True
+        - Otherwise, default to False
+        """
+        has_bind_dn = bool(self.bind_dn)
+        has_password = bool(self.bind_password)
+        return self.infer_group_mapping_enabled(self.config.extra_params, has_bind_dn, has_password)
 
     @property
     def search_bind_mode(self) -> bool:
-        """Whether to use service account for searches."""
-        return bool(self.config.extra_params.get("search_bind_mode", True))
+        """Whether to use service account for searches.
+
+        Issue #3543: Default value is inferred based on credential presence:
+        - If explicitly set, use the explicit value
+        - If bind_dn AND password are both present, default to True (service account mode)
+        - Otherwise, default to False (direct bind mode)
+        """
+        has_bind_dn = bool(self.bind_dn)
+        has_password = bool(self.bind_password)
+        return self.infer_search_bind_mode(self.config.extra_params, has_bind_dn, has_password)
 
     @property
     def start_tls(self) -> bool:
@@ -382,6 +398,66 @@ class LDAPProvider(SSOProvider):
             warnings.append(f"Unsupported placeholders in user_filter: {unknown}")
 
         return warnings
+
+    @staticmethod
+    def infer_search_bind_mode(
+        extra_params: dict[str, Any] | None,
+        has_bind_dn: bool,
+        has_password: bool,
+    ) -> bool:
+        """Infer the effective search_bind_mode value from configuration.
+
+        Issue #3543: Default value is inferred based on credential presence:
+        - If explicitly set, return the explicit value
+        - If bind_dn AND password are both present, default to True (service account mode)
+        - Otherwise, default to False (direct bind mode)
+
+        This ensures consistent behavior between validation layer (routes) and
+        runtime layer (provider properties).
+
+        Args:
+            extra_params: The extra_params dict from provider configuration.
+            has_bind_dn: Whether bind_dn is configured.
+            has_password: Whether bind password (client_secret) is configured.
+
+        Returns:
+            bool: The effective search_bind_mode value.
+        """
+        params = extra_params or {}
+        explicit = params.get("search_bind_mode")
+        if explicit is not None:
+            return bool(explicit)
+        # Implicit: if bind_dn + password exist, assume service account mode
+        return has_bind_dn and has_password
+
+    @staticmethod
+    def infer_group_mapping_enabled(
+        extra_params: dict[str, Any] | None,
+        has_bind_dn: bool,
+        has_password: bool,
+    ) -> bool:
+        """Infer the effective group_mapping_enabled value from configuration.
+
+        Issue #3543: Default value is inferred based on credentials and mappings:
+        - If explicitly set, return the explicit value
+        - If bind_dn AND password AND group_mappings are all present, default to True
+        - Otherwise, default to False
+
+        Args:
+            extra_params: The extra_params dict from provider configuration.
+            has_bind_dn: Whether bind_dn is configured.
+            has_password: Whether bind password (client_secret) is configured.
+
+        Returns:
+            bool: The effective group_mapping_enabled value.
+        """
+        params = extra_params or {}
+        explicit = params.get("group_mapping_enabled")
+        if explicit is not None:
+            return bool(explicit)
+        # Implicit: need bind_dn + password + group_mappings for group mapping
+        has_mappings = bool(params.get("group_mappings"))
+        return has_bind_dn and has_password and has_mappings
 
     @staticmethod
     def validate_transport(config: dict[str, Any]) -> str | None:

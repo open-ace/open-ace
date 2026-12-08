@@ -503,6 +503,7 @@ class TestLdapGroupTeamMapping:
             extra_params={
                 "server_url": "ldaps://ad.example.com",
                 "base_dn": "dc=x",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Issue #3543: bind_dn required for group mapping
                 "group_mappings": [
                     {
                         "group_dn": "cn=team-group,ou=groups,dc=example,dc=com",
@@ -730,6 +731,7 @@ class TestLdapGroupRoleMappingRoute:
             extra_params={
                 "server_url": "ldaps://ad.example.com",
                 "base_dn": "dc=x",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Issue #3543: bind_dn required for group mapping
                 "group_mappings": [
                     {
                         "group_dn": "cn=managers,ou=groups,dc=example,dc=com",

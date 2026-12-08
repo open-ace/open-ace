@@ -20,6 +20,7 @@ from app.repositories.database import Database
 from app.repositories.schema_init import load_schema_from_file
 from app.routes.sso import (
     _validate_effective_tenant_for_ldap,
+    _validate_ldap_bind_pair,
     _validate_ldap_group_mappings,
     _validate_ldap_target_tenants,
 )
@@ -210,3 +211,85 @@ def test_tenant_admin_cannot_manage_ldap_in_another_tenant():
             ok, error = _validate_effective_tenant_for_ldap(1)
             assert ok
             assert error is None
+
+
+# =============================================================================
+# Issue #3543: bind_dn and password pair validation tests
+# =============================================================================
+
+
+class TestValidateLdapBindPair:
+    """Test _validate_ldap_bind_pair function for Issue #3543."""
+
+    def test_both_set_is_valid(self):
+        """bind_dn and password both set is valid."""
+        ok, error = _validate_ldap_bind_pair(
+            {"bind_dn": "cn=admin,dc=example,dc=com"},
+            "password123",
+        )
+        assert ok is True
+        assert error is None
+
+    def test_both_empty_is_valid(self):
+        """Both bind_dn and password empty is valid (direct bind mode)."""
+        ok, error = _validate_ldap_bind_pair({}, "")
+        assert ok is True
+        assert error is None
+
+    def test_both_none_is_valid(self):
+        """Both bind_dn and password None is valid."""
+        ok, error = _validate_ldap_bind_pair({}, None)
+        assert ok is True
+        assert error is None
+
+    def test_bind_dn_only_is_invalid(self):
+        """bind_dn set without password is invalid."""
+        ok, error = _validate_ldap_bind_pair(
+            {"bind_dn": "cn=admin,dc=example,dc=com"},
+            "",
+        )
+        assert ok is False
+        assert "must be configured together" in error
+
+    def test_bind_dn_with_none_password_is_invalid(self):
+        """bind_dn set with None password is invalid."""
+        ok, error = _validate_ldap_bind_pair(
+            {"bind_dn": "cn=admin,dc=example,dc=com"},
+            None,
+        )
+        assert ok is False
+        assert "must be configured together" in error
+
+    def test_password_only_is_invalid(self):
+        """Password set without bind_dn is invalid."""
+        ok, error = _validate_ldap_bind_pair({}, "password123")
+        assert ok is False
+        assert "must be configured together" in error
+
+    def test_whitespace_bind_dn_is_treated_as_set(self):
+        """Whitespace-only bind_dn is still treated as set.
+
+        The validation function checks for presence, not validity.
+        bind_dn with whitespace and password present is considered valid.
+        """
+        ok, error = _validate_ldap_bind_pair(
+            {"bind_dn": "   "},
+            "password123",
+        )
+        # bind_dn is truthy (non-empty string), password is present
+        assert ok is True
+        assert error is None
+
+    def test_whitespace_password_is_treated_as_set(self):
+        """Whitespace-only password is still treated as set.
+
+        The validation function checks for presence, not validity.
+        bind_dn and password with whitespace are both considered present.
+        """
+        ok, error = _validate_ldap_bind_pair(
+            {"bind_dn": "cn=admin,dc=example,dc=com"},
+            "   ",
+        )
+        # Both are considered set (non-empty strings)
+        assert ok is True
+        assert error is None

@@ -497,12 +497,62 @@ def _secret_text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _ldap_needs_bind_secret(extra_params: dict[str, Any] | None) -> bool:
-    """LDAP service-account search and group mapping both need a bind secret."""
+def _validate_ldap_bind_pair(
+    extra_params: dict[str, Any] | None,
+    client_secret: Any,
+) -> tuple[bool, str | None]:
+    """Validate that bind_dn and bind password are configured together.
+
+    Issue #3543: bind_dn and bind password must be either both set or both empty.
+    Configuring only one without the other is a configuration error.
+
+    Args:
+        extra_params: The extra_params dict from provider configuration.
+        client_secret: The client_secret (bind password) value.
+
+    Returns:
+        tuple: (is_valid, error_message). error_message is None if valid.
+    """
     params = extra_params or {}
-    return _is_truthy_flag(params.get("search_bind_mode")) or _is_truthy_flag(
-        params.get("group_mapping_enabled")
-    )
+    has_bind_dn = bool(params.get("bind_dn"))
+    has_password = bool(_secret_text(client_secret))
+
+    if has_bind_dn and not has_password:
+        return False, "bind_dn and bind password must be configured together, or both left empty"
+    if has_password and not has_bind_dn:
+        return False, "bind_dn and bind password must be configured together, or both left empty"
+    return True, None
+
+
+def _ldap_needs_bind_secret(
+    extra_params: dict[str, Any] | None,
+    client_secret: Any,
+) -> bool:
+    """Determine if LDAP provider needs a bind secret.
+
+    Issue #3543: Uses the unified inference logic to determine if a bind secret
+    is needed based on the effective search_bind_mode or group_mapping_enabled values.
+
+    This ensures consistency between validation layer and runtime layer.
+
+    Args:
+        extra_params: The extra_params dict from provider configuration.
+        client_secret: The client_secret (bind password) value.
+
+    Returns:
+        bool: True if bind secret is needed, False otherwise.
+    """
+    from app.modules.sso.ldap import LDAPProvider
+
+    params = extra_params or {}
+    has_bind_dn = bool(params.get("bind_dn"))
+    has_password = bool(_secret_text(client_secret))
+
+    # Use the unified inference functions
+    search_bind = LDAPProvider.infer_search_bind_mode(params, has_bind_dn, has_password)
+    group_mapping = LDAPProvider.infer_group_mapping_enabled(params, has_bind_dn, has_password)
+
+    return search_bind or group_mapping
 
 
 def _validate_ldap_group_mappings(
@@ -724,7 +774,11 @@ def register_provider():
         transport_error = LDAPProvider.validate_transport(extra_params)
         if transport_error:
             return jsonify({"error": transport_error}), 400
-        if _ldap_needs_bind_secret(extra_params) and not _secret_text(client_secret):
+        # Issue #3543: Validate bind_dn and password are configured together
+        pair_ok, pair_error = _validate_ldap_bind_pair(extra_params, client_secret)
+        if not pair_ok:
+            return jsonify({"error": pair_error}), 400
+        if _ldap_needs_bind_secret(extra_params, client_secret) and not _secret_text(client_secret):
             return (
                 jsonify(
                     {
@@ -950,6 +1004,12 @@ def update_provider(provider_name: str):
         transport_error = LDAPProvider.validate_transport(update_extra)
         if transport_error:
             return jsonify({"error": transport_error}), 400
+        # Issue #3543: Validate bind_dn and password are configured together
+        pair_ok, pair_error = _validate_ldap_bind_pair(
+            update_extra, new_config.get("client_secret")
+        )
+        if not pair_ok:
+            return jsonify({"error": pair_error}), 400
         mappings_ok, mappings_error = _validate_ldap_group_mappings(update_extra)
         if not mappings_ok:
             return jsonify({"error": mappings_error}), 400
@@ -958,9 +1018,9 @@ def update_provider(provider_name: str):
         )
         if not allowed_target:
             return jsonify({"error": target_error}), 403 if "无权" in str(target_error) else 400
-        if _ldap_needs_bind_secret(update_extra) and not _secret_text(
-            new_config.get("client_secret")
-        ):
+        if _ldap_needs_bind_secret(
+            update_extra, new_config.get("client_secret")
+        ) and not _secret_text(new_config.get("client_secret")):
             return (
                 jsonify(
                     {
