@@ -94,11 +94,28 @@ export interface TestConnectionResult {
 
 // API
 export const ssoApi = {
-  async getProviders(tenantId?: number): Promise<{
+  /**
+   * Get SSO providers.
+   * Issue #3547: Added tenantSlug parameter for unauthenticated requests (login page).
+   *
+   * @param tenantOrSlug - Can be either:
+   *   - tenantSlug (string): Tenant slug for unauthenticated requests (login page)
+   *   - tenantId (number): Tenant ID for authenticated requests (admin UI, backward compatible)
+   */
+  async getProviders(
+    tenantOrSlug?: number | string
+  ): Promise<{
     registered: SSOProvider[];
     predefined: PredefinedProvider[];
   }> {
-    const queryParams: Record<string, string> = tenantId ? { tenant_id: String(tenantId) } : {};
+    const queryParams: Record<string, string> = {};
+    if (typeof tenantOrSlug === 'string' && tenantOrSlug) {
+      // String parameter: treat as tenant_slug (for login page)
+      queryParams.tenant_slug = tenantOrSlug;
+    } else if (typeof tenantOrSlug === 'number') {
+      // Number parameter: treat as tenant_id (for admin UI, backward compatible)
+      queryParams.tenant_id = String(tenantOrSlug);
+    }
     return apiClient.get<{
       registered: SSOProvider[];
       predefined: PredefinedProvider[];

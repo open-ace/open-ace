@@ -533,25 +533,37 @@ class SSOManager:
             logger.error(f"Failed to load SSO provider {name}: {e}")
             return None
 
-    def list_providers(self, tenant_id: int | None = None) -> list[dict[str, Any]]:
+    def list_providers(
+        self,
+        tenant_id: int | None = None,
+        is_active: bool | None = None,
+    ) -> list[dict[str, Any]]:
         """
         List all registered SSO providers.
 
+        Issue #3547: Added is_active parameter for filtering.
+
         Args:
             tenant_id: Filter by tenant ID.
+            is_active: Filter by active status. None returns all (backward compatible),
+                       True returns only active providers, False returns only inactive.
 
         Returns:
             List[Dict]: List of provider info.
         """
-        if tenant_id:
-            rows = self.db.fetch_all(
-                "SELECT name, provider_type, tenant_id, is_active FROM sso_providers WHERE tenant_id = ?",
-                (tenant_id,),
-            )
-        else:
-            rows = self.db.fetch_all(
-                "SELECT name, provider_type, tenant_id, is_active FROM sso_providers"
-            )
+        conditions = []
+        params = []
+
+        if tenant_id is not None:
+            conditions.append("tenant_id = ?")
+            params.append(tenant_id)
+
+        if is_active is not None:
+            conditions.append(adapt_boolean_condition("is_active", is_active))
+
+        where_clause = " AND ".join(conditions) if conditions else "1=1"
+        query = f"SELECT name, provider_type, tenant_id, is_active FROM sso_providers WHERE {where_clause}"
+        rows = self.db.fetch_all(query, tuple(params) if params else ())
 
         return [dict(row) for row in rows]
 

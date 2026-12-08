@@ -165,13 +165,21 @@ export const Login: React.FC = () => {
   const [branding, setBranding] = useState<BrandingConfig>(DEFAULT_BRANDING);
   const [logoLoadError, setLogoLoadError] = useState(false);
 
+  // Issue #3547: Tenant slug for SSO provider filtering
+  const [tenantSlug, setTenantSlug] = useState<string | null>(null);
+
   // Check if already authenticated
   useEffect(() => {
     // Handle SSO callback parameters
     const params = new URLSearchParams(window.location.search);
     const ssoSuccess = params.get('sso_success');
     const ssoError = params.get('sso_error');
-    const tenantSlug = params.get('tenant'); // Issue #3271: Tenant identification
+    const tenant = params.get('tenant'); // Issue #3271: Tenant identification
+
+    // Issue #3547: Save tenant slug for SSO provider filtering
+    if (tenant) {
+      setTenantSlug(tenant);
+    }
 
     // Clean up URL parameters
     if (ssoSuccess || ssoError) {
@@ -212,7 +220,7 @@ export const Login: React.FC = () => {
     // Issue #3271: Fetch branding configuration
     const fetchBranding = async () => {
       try {
-        const brandingConfig = await systemApi.getPublicBranding(tenantSlug ?? undefined);
+        const brandingConfig = await systemApi.getPublicBranding(tenant ?? undefined);
         setBranding(brandingConfig);
       } catch (err) {
         console.log('Branding config fetch failed (using defaults):', err);
@@ -232,8 +240,8 @@ export const Login: React.FC = () => {
         const { sso_enabled } = await systemApi.getSSOEnabled();
 
         if (sso_enabled) {
-          // Get enabled SSO providers (all tenants)
-          const result = await ssoApi.getProviders();
+          // Issue #3547: Pass tenant slug to filter providers by tenant
+          const result = await ssoApi.getProviders(tenantSlug ?? undefined);
           const enabledProviders = result.registered.filter((p) => p.is_enabled);
           setSsoProviders(enabledProviders);
         }
@@ -246,7 +254,7 @@ export const Login: React.FC = () => {
     };
 
     fetchSSOConfig();
-  }, []);
+  }, [tenantSlug]); // Issue #3547: Re-fetch when tenantSlug changes
 
   const handleSSOLogin = async (providerName: string) => {
     try {
