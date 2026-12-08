@@ -330,7 +330,9 @@ class TestSearchForUserUsesEscaping:
 
         with patch("ldap3.Server", return_value=mock_server):
             with patch.object(ldap_provider, "open_connection", return_value=mock_connection):
-                user_dn, entry = ldap_provider._search_for_user(mock_server, username)
+                result = ldap_provider._search_for_user(mock_server, username)
 
-                assert user_dn == mock_entry.entry_dn
-                assert entry == mock_entry
+                # Verify result is LDAPSearchResult with expected values
+                assert result.success
+                assert result.user_dn == mock_entry.entry_dn
+                assert result.user_attrs == mock_entry
