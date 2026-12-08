@@ -32,6 +32,12 @@ __pycache__/
 env/
 venv/
 
+# Python packaging
+*.egg-info/
+*.egg
+dist/
+build/
+
 # Test / coverage artifacts (coverage.py, pytest, html reports)
 .coverage
 .coverage.*
