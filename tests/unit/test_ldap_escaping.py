@@ -10,11 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.modules.sso.ldap import (
-    _escape_ldap_dn_value,
-    _escape_ldap_filter_value,
-    LDAPProvider,
-)
+from app.modules.sso.ldap import LDAPProvider, _escape_ldap_dn_value, _escape_ldap_filter_value
 from app.modules.sso.provider import SSOProviderConfig
 
 pytestmark = [pytest.mark.issue(3541), pytest.mark.security]

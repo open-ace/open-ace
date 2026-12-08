@@ -322,7 +322,9 @@ class TestLdapGroupTeamMapping:
 
         mock_db = MagicMock()
         # Team has sync_source from different provider
-        mock_db.fetch_one.return_value = {"settings": {"sync_source": "dingtalk_provider", "tenant_id": 1}}
+        mock_db.fetch_one.return_value = {
+            "settings": {"sync_source": "dingtalk_provider", "tenant_id": 1}
+        }
         mock_db.execute = MagicMock()
 
         with patch("app.repositories.database.Database", return_value=mock_db):
@@ -382,9 +384,7 @@ class TestLdapGroupTeamMapping:
 
         mock_db = MagicMock()
         # Team belongs to different tenant
-        mock_db.fetch_one.return_value = {
-            "settings": {"sync_source": "ldap_ad", "tenant_id": 2}
-        }
+        mock_db.fetch_one.return_value = {"settings": {"sync_source": "ldap_ad", "tenant_id": 2}}
         mock_db.execute = MagicMock()
 
         with patch("app.repositories.database.Database", return_value=mock_db):
@@ -517,9 +517,7 @@ class TestLdapGroupRoleMappingRoute:
         """Test that current_role is correctly passed to provider.map_groups_to_role."""
         from app.routes.auth import _apply_ldap_group_mapping
 
-        with patch.object(
-            mock_provider, "map_groups_to_role", return_value=None
-        ) as mock_map:
+        with patch.object(mock_provider, "map_groups_to_role", return_value=None) as mock_map:
             _apply_ldap_group_mapping(
                 user_id=1,
                 member_of=["cn=managers,ou=groups,dc=example,dc=com"],
@@ -539,9 +537,7 @@ class TestLdapGroupRoleMappingRoute:
         from app.routes.auth import _apply_ldap_group_mapping
 
         # Mock provider to return a mapped role
-        with patch.object(
-            mock_provider, "map_groups_to_role", return_value="manager"
-        ):
+        with patch.object(mock_provider, "map_groups_to_role", return_value="manager"):
             with patch("app.routes.auth.user_repo") as mock_user_repo:
                 _apply_ldap_group_mapping(
                     user_id=1,
