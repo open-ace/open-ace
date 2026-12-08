@@ -98,7 +98,6 @@ systemctl() {
     esac
 }
 SOURCE_DIR="$SRC_DIR"
-OPENACE_SERVICE_PATH_DEFAULT="/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 """
 
 
@@ -142,6 +141,13 @@ WEB_START = "# Create service file from template"
 WEB_END = '"$service_template" > "$service_file"'
 UPGRADE_START = "# Issue #3557: backfill web unit PATH before scheduler re-render"
 UPGRADE_END = "# END Issue #3557 PATH backfill"
+RESOLVER_START = "# BEGIN Issue #3557 service PATH resolver"
+RESOLVER_END = "# END Issue #3557 service PATH resolver"
+
+
+def _resolver_block() -> str:
+    """Return the production PATH-resolver block from install.sh."""
+    return _extract_block(INSTALL_SH.read_text(encoding="utf-8"), RESOLVER_START, RESOLVER_END)
 
 
 def _extract_block(text: str, start: str, end: str) -> str:
@@ -165,16 +171,11 @@ secret_key="synthetic-secret"
 enc_key="synthetic-enc"
 WORKSPACE_BASE_DIR="/home"
 security_mode="production"
-service_path="/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-service_path_sed="${service_path//\\/\\\\}"
-service_path_sed="${service_path_sed//&/\\&}"
-service_path_sed="${service_path_sed//|/\\|}"
 """
 
 _UPGRADE_HARNESS = r"""
 set -e
 autonomous_service_file="$TEST_TMP/open-ace.service"
-service_path_sed="$SERVICE_PATH_SED"
 """
 
 
@@ -184,29 +185,31 @@ def _render_web_unit(tmp_path: Path) -> str:
     (src / "scripts").mkdir(parents=True)
     shutil.copyfile(WEB_TEMPLATE, src / "scripts" / "open-ace.service")
     service_file = tmp_path / "open-ace.rendered.service"
-    harness = _WEB_HARNESS.replace(
-        'service_path="/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"',
-        f'service_path="{DEFAULT_SERVICE_PATH}"',
-    )
+    harness = _resolver_block() + "\nresolve_service_path\n" + _WEB_HARNESS
     harness += f'\nservice_template="{src}/scripts/open-ace.service"\n'
     harness += f'service_file="{service_file}"\n'
     block = _extract_block(INSTALL_SH.read_text(encoding="utf-8"), WEB_START, WEB_END)
-    proc = _run_bash_script(tmp_path, "render_web.sh", harness + block + "\n")
+    env = os.environ.copy()
+    env.pop("OPENACE_SERVICE_PATH", None)
+    proc = _run_bash_script(tmp_path, "render_web.sh", harness + block + "\n", env=env)
     assert proc.returncode == 0, proc.stderr
     return service_file.read_text(encoding="utf-8")
 
 
 def _apply_upgrade_path_block(
-    tmp_path: Path, web_unit_text: str, service_path_sed: str | None = None
+    tmp_path: Path, web_unit_text: str, service_path_override: str | None = None
 ) -> str:
     """Run the real upgrade PATH-backfill block against a temporary unit."""
     service_file = tmp_path / "open-ace.service"
     service_file.write_text(web_unit_text, encoding="utf-8")
     block = _extract_block(INSTALL_SH.read_text(encoding="utf-8"), UPGRADE_START, UPGRADE_END)
+    script = _resolver_block() + "\nresolve_service_path\n" + _UPGRADE_HARNESS + block + "\n"
     env = os.environ.copy()
     env["TEST_TMP"] = str(tmp_path)
-    env["SERVICE_PATH_SED"] = service_path_sed or DEFAULT_SERVICE_PATH
-    proc = _run_bash_script(tmp_path, "upgrade_path.sh", _UPGRADE_HARNESS + block + "\n", env=env)
+    env.pop("OPENACE_SERVICE_PATH", None)
+    if service_path_override is not None:
+        env["OPENACE_SERVICE_PATH"] = service_path_override
+    proc = _run_bash_script(tmp_path, "upgrade_path.sh", script, env=env)
     assert proc.returncode == 0, proc.stderr
     return service_file.read_text(encoding="utf-8")
 
@@ -262,7 +265,11 @@ def _render_scheduler_unit(
     proc = _run_bash_script(
         tmp_path,
         "render_scheduler.sh",
-        _HARNESS + block + "\nconfigure_scheduler_service\n",
+        _resolver_block()
+        + "\nresolve_service_path\n"
+        + _HARNESS
+        + block
+        + "\nconfigure_scheduler_service\n",
         env=env,
     )
     rendered_path = tmp_path / "scheduler.service"
@@ -430,3 +437,19 @@ def test_upgrade_anchor_precedes_scheduler_render():
     between = text[anchor:scheduler_render]
     assert "systemctl daemon-reload" in between
     assert "systemctl restart open-ace.service" in between
+
+
+def test_install_sh_resolves_path_after_config_file_is_sourced():
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    source_index = text.index('source "$CONFIG_FILE"')
+    call_index = text.index("\nresolve_service_path\n", source_index)
+    assert call_index > source_index
+
+
+def test_install_sh_path_resolver_escapes_special_chars(tmp_path):
+    script = _resolver_block() + "\nresolve_service_path\nprintf '%s\\n' \"$service_path_sed\"\n"
+    env = os.environ.copy()
+    env["OPENACE_SERVICE_PATH"] = "/a&b|c"
+    proc = _run_bash_script(tmp_path, "resolver.sh", script, env=env)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "/a\\&b\\|c"
