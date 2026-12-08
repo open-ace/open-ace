@@ -372,6 +372,7 @@ class GovernanceRepository:
         default_settings = {
             "session_timeout": 30,
             "max_login_attempts": 5,
+            "lockout_duration_minutes": 15,
             "password_min_length": 8,
             "password_require_uppercase": True,
             "password_require_lowercase": True,
@@ -385,6 +386,11 @@ class GovernanceRepository:
             "audit_off_hours_threshold": 10,
             "audit_role_change_threshold": 5,
             "audit_permission_change_threshold": 10,
+            # Issue #3546: IP rate limiting settings
+            "ip_rate_limit_max_failures": 20,  # Max failures per IP within window
+            "ip_rate_limit_window_seconds": 300,  # 5 minutes sliding window
+            "ip_rate_limit_whitelist": [],  # CIDR list to exempt from IP rate limiting
+            "trusted_proxies": [],  # CIDR list of trusted reverse proxies
         }
 
         try:
@@ -397,7 +403,7 @@ class GovernanceRepository:
                     value = row["setting_value"]
 
                     # Parse value based on key
-                    if key == "ip_whitelist":
+                    if key in ("ip_whitelist", "ip_rate_limit_whitelist", "trusted_proxies"):
                         default_settings[key] = json.loads(value) if value else []
                     elif value.lower() in ("true", "false"):
                         default_settings[key] = value.lower() == "true"
