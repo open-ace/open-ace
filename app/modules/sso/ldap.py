@@ -168,6 +168,19 @@ class LDAPSearchResult:
         return self.user_dn is not None and self.error is None
 
 
+@dataclass
+class LDAPTestResult:
+    """Result of LDAP connection test operation.
+
+    Issue #3548: Provides structured result for test_connection method,
+    supporting different modes (service account vs direct bind).
+    """
+
+    success: bool
+    error: str | None = None
+    details: dict[str, Any] | None = None  # Contains skipped, bind_status, search_status, reachable, etc.
+
+
 # Valid values for role_demotion_policy
 VALID_DEMOTION_POLICIES = {"never", "on_login"}
 
@@ -1387,6 +1400,10 @@ class LDAPProvider(SSOProvider):
     def test_connection(self) -> tuple[bool, str | None]:
         """Test connection to LDAP server.
 
+        Issue #3548: Refactored to align with login path behavior:
+        - search_bind_mode=True with service account: test bind + search permissions
+        - search_bind_mode=False or no service account: test socket connectivity only
+
         Returns:
             Tuple of (success, error_message).
         """
@@ -1398,30 +1415,93 @@ class LDAPProvider(SSOProvider):
         if not self.server_url or not self.base_dn:
             return False, "LDAP server URL and base DN must be configured"
 
+        has_bind_dn = bool(self.bind_dn)
+        has_password = bool(self.bind_password)
+
+        # Scenario C: Mixed configuration error (only bind_dn or only bind_password)
+        if has_bind_dn != has_password:
+            return False, "bind_dn and bind_password must be configured together"
+
+        # Scenario A: search_bind_mode=True with service account
+        if self.search_bind_mode and has_bind_dn and has_password:
+            return self._test_service_account_bind_and_search()
+
+        # Scenario B: search_bind_mode=False or no service account
+        return self._test_socket_reachable()
+
+    def _test_service_account_bind_and_search(self) -> tuple[bool, str | None]:
+        """Test service account bind and search permissions.
+
+        Issue #3548: Used when search_bind_mode=True with service account configured.
+        Tests both bind permission and search permission to match login path.
+        """
+        import ldap3
+
         connection = None
         try:
             server = self._build_server()
 
-            # Test anonymous or service account bind
-            if self.bind_dn and self.bind_password:
-                connection = self.open_connection(
-                    server,
-                    user=self.bind_dn,
-                    password=self.bind_password,
-                )
-            else:
-                connection = self.open_connection(server)
+            # Step 1: Test service account bind
+            connection = self.open_connection(
+                server,
+                user=self.bind_dn,
+                password=self.bind_password,
+            )
 
-            # Test search on base DN
+            # Step 2: Test SUBTREE search (1 record, with limits)
             connection.search(
                 search_base=self.base_dn,
                 search_filter="(objectClass=*)",
-                search_scope=ldap3.BASE,
+                search_scope=ldap3.SUBTREE,
                 attributes=["objectClass"],
+                size_limit=1,
+                time_limit=self.timeout,
             )
 
             return True, None
 
+        except ldap3.core.exceptions.LDAPBindError as e:
+            return False, f"Service account bind failed: {e}"
+        except ldap3.core.exceptions.LDAPSearchError as e:
+            return False, f"Service account search failed: {e}"
+        except ldap3.core.exceptions.LDAPExceptionError as e:
+            return False, f"LDAP error: {e}"
+        except Exception as e:
+            return False, f"Connection failed: {e}"
+        finally:
+            if connection is not None:
+                try:
+                    connection.unbind()
+                except Exception:
+                    pass
+
+    def _test_socket_reachable(self) -> tuple[bool, str | None]:
+        """Test socket connectivity without bind.
+
+        Issue #3548: Used when search_bind_mode=False or no service account.
+        Only tests if the LDAP server is reachable via socket.
+        """
+        import ldap3
+
+        connection = None
+        try:
+            server = self._build_server()
+
+            # Create connection without auto_bind
+            connection = ldap3.Connection(
+                server,
+                auto_bind=ldap3.AUTO_BIND_NONE,
+                receive_timeout=self.timeout,
+            )
+
+            # Only open socket, do not bind
+            if not connection.open():
+                return False, "Failed to open LDAP socket"
+
+            return True, None
+
+        except ldap3.core.exceptions.LDAPSocketOpenError as e:
+            return False, f"Server unreachable: {e}"
         except ldap3.core.exceptions.LDAPExceptionError as e:
             return False, f"LDAP error: {e}"
         except Exception as e:

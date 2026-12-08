@@ -162,6 +162,25 @@ For LDAP providers, the top-level `success` is advisory only. Check `results[]` 
 `ldap_connection` and `base_dn` instead; OAuth-only checks (`authorization_url`, `client_id`,
 `scope`) are skipped for LDAP and must not be treated as failures.
 
+**Issue #3548**: Test connection behavior varies by mode:
+
+| Mode | Configuration | Test Behavior |
+|------|---------------|---------------|
+| Service Account | `bind_dn` + `bind_password` + `search_bind_mode=true` | Tests service account bind + SUBTREE search permission |
+| Direct Bind | No `bind_dn`/`bind_password` or `search_bind_mode=false` | Tests socket connectivity only (no permission validation) |
+
+**Direct Bind Mode**: When `skipped: true` appears in `ldap_connection` result, the test only verified that the server is reachable. Permission tests are skipped because:
+- No service account is configured, or
+- `search_bind_mode` is explicitly set to `false`
+
+The result `success: true` with `skipped: true` means the server is reachable but permission validity cannot be confirmed. Ensure your `username_attr` and `base_dn` allow user DN construction from the username.
+
+**Service Account Mode**: The test verifies both:
+1. Service account can bind
+2. Service account has search permission on `base_dn`
+
+If search fails (e.g., "Service account search failed"), the service account lacks read permissions. Contact your AD/LDAP administrator to grant appropriate permissions.
+
 #### Web configuration checklist
 
 1. In **Settings → SSO**, add a provider with type **LDAP / Active Directory** and a unique
@@ -381,6 +400,25 @@ curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管
 对 LDAP provider，顶层 `success` 仅作参考，请以 `results[]` 中的 `ldap_connection` 和
 `base_dn` 为准；OAuth 专属检查（`authorization_url`、`client_id`、`scope`）对 LDAP 会跳过，
 不应视为失败。
+
+**Issue #3548**：测试连接行为因模式不同而异：
+
+| 模式 | 配置 | 测试行为 |
+|------|------|----------|
+| 服务账号模式 | `bind_dn` + `bind_password` + `search_bind_mode=true` | 测试服务账号 bind + SUBTREE 搜索权限 |
+| 直接绑定模式 | 无 `bind_dn`/`bind_password` 或 `search_bind_mode=false` | 仅测试 socket 连通性（不验证权限） |
+
+**直接绑定模式**：当 `ldap_connection` 结果中出现 `skipped: true` 时，表示测试仅验证了服务器可达性。权限测试被跳过，原因如下：
+- 未配置服务账号，或
+- `search_bind_mode` 显式设置为 `false`
+
+`success: true` 配合 `skipped: true` 表示服务器可达但无法确认权限有效性。请确保 `username_attr` 和 `base_dn` 允许从用户名构造用户 DN。
+
+**服务账号模式**：测试验证以下两项：
+1. 服务账号能够 bind
+2. 服务账号对 `base_dn` 有搜索权限
+
+若搜索失败（如 "Service account search failed"），表示服务账号缺少读取权限。请联系 AD/LDAP 管理员授予适当权限。
 
 #### Web 配置验收清单
 
