@@ -18,7 +18,7 @@ import pytest
 from app.modules.sso.provider import SSOAuthResult, SSOUser
 from app.routes import auth as auth_module
 
-pytestmark = [pytest.mark.issue(3505)]
+pytestmark = [pytest.mark.issue(3505), pytest.mark.issue(3541)]
 
 
 def _sso_user(email="alice@example.com", stable_id=None) -> SSOUser:
@@ -245,3 +245,344 @@ class TestTransportValidationBothPaths:
             is not None
         )
         assert LDAPProvider.validate_transport({"server_url": "ldap://x"}) is not None
+
+
+# =============================================================================
+# Issue #3541: Group mapping gate tests
+# =============================================================================
+
+
+class TestLdapGroupTeamMapping:
+    """Test _apply_ldap_group_team_mapping gate checks (Issue #3541).
+
+    Tests the sync_source and tenant_id gates that protect team_members writes.
+    """
+
+    @pytest.fixture
+    def mock_provider(self):
+        """Create a mock LDAP provider with team mappings."""
+        from app.modules.sso.ldap import LDAPProvider
+        from app.modules.sso.provider import SSOProviderConfig
+
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=x",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=team-group,ou=groups,dc=example,dc=com",
+                        "target_type": "team",
+                        "target_value": "team-123",
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        return provider
+
+    def test_sync_source_match_allows_write(self, mock_provider):
+        """Test that matching sync_source allows team_members write."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        mock_db.fetch_one.side_effect = [
+            # First call: team settings with matching sync_source
+            {"settings": {"sync_source": "ldap_ad", "tenant_id": 1}},
+            # Second call: no existing member
+            None,
+        ]
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            with patch(
+                "app.repositories.user_repo.UserRepository.get_user_by_id",
+                return_value={"username": "alice"},
+            ):
+                _apply_ldap_group_team_mapping(
+                    user_id=1,
+                    member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                    provider=mock_provider,
+                    provider_tenant_id=1,
+                )
+
+        # Verify write happened
+        assert mock_db.execute.call_count == 1
+        sql = mock_db.execute.call_args[0][0]
+        assert "INSERT INTO team_members" in sql
+
+    def test_sync_source_mismatch_rejects_write(self, mock_provider):
+        """Test that mismatched sync_source rejects team_members write."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        # Team has sync_source from different provider
+        mock_db.fetch_one.return_value = {"settings": {"sync_source": "dingtalk_provider", "tenant_id": 1}}
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            _apply_ldap_group_team_mapping(
+                user_id=1,
+                member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                provider=mock_provider,
+                provider_tenant_id=1,
+            )
+
+        # Verify write was rejected
+        assert mock_db.execute.call_count == 0
+
+    def test_sync_source_none_rejects_write(self, mock_provider):
+        """Test that None sync_source rejects team_members write."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        # Team has no sync_source (None)
+        mock_db.fetch_one.return_value = {"settings": {"tenant_id": 1}}
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            _apply_ldap_group_team_mapping(
+                user_id=1,
+                member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                provider=mock_provider,
+                provider_tenant_id=1,
+            )
+
+        # Verify write was rejected
+        assert mock_db.execute.call_count == 0
+
+    def test_sync_source_empty_string_rejects_write(self, mock_provider):
+        """Test that empty string sync_source rejects team_members write."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        # Team has empty sync_source
+        mock_db.fetch_one.return_value = {"settings": {"sync_source": "", "tenant_id": 1}}
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            _apply_ldap_group_team_mapping(
+                user_id=1,
+                member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                provider=mock_provider,
+                provider_tenant_id=1,
+            )
+
+        # Verify write was rejected
+        assert mock_db.execute.call_count == 0
+
+    def test_tenant_id_mismatch_rejects_write(self, mock_provider):
+        """Test that tenant_id mismatch rejects team_members write."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        # Team belongs to different tenant
+        mock_db.fetch_one.return_value = {
+            "settings": {"sync_source": "ldap_ad", "tenant_id": 2}
+        }
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            _apply_ldap_group_team_mapping(
+                user_id=1,
+                member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                provider=mock_provider,
+                provider_tenant_id=1,  # Provider is tenant 1
+            )
+
+        # Verify write was rejected
+        assert mock_db.execute.call_count == 0
+
+    def test_tenant_id_none_allows_write(self, mock_provider):
+        """Test that team tenant_id=None allows write when provider has tenant_id."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        mock_db.fetch_one.side_effect = [
+            # Team has sync_source match but no tenant_id (None)
+            {"settings": {"sync_source": "ldap_ad"}},
+            # No existing member
+            None,
+        ]
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            with patch(
+                "app.repositories.user_repo.UserRepository.get_user_by_id",
+                return_value={"username": "alice"},
+            ):
+                _apply_ldap_group_team_mapping(
+                    user_id=1,
+                    member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                    provider=mock_provider,
+                    provider_tenant_id=1,
+                )
+
+        # Verify write happened (team.tenant_id=None is allowed per code)
+        assert mock_db.execute.call_count == 1
+
+    def test_provider_tenant_id_none_skips_check(self, mock_provider):
+        """Test that provider_tenant_id=None skips tenant_id check."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        mock_db.fetch_one.side_effect = [
+            # Team has sync_source match but different tenant_id
+            {"settings": {"sync_source": "ldap_ad", "tenant_id": 999}},
+            # No existing member
+            None,
+        ]
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            with patch(
+                "app.repositories.user_repo.UserRepository.get_user_by_id",
+                return_value={"username": "alice"},
+            ):
+                _apply_ldap_group_team_mapping(
+                    user_id=1,
+                    member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                    provider=mock_provider,
+                    provider_tenant_id=None,  # No provider tenant
+                )
+
+        # Verify write happened (check is skipped when provider_tenant_id is None)
+        assert mock_db.execute.call_count == 1
+
+    def test_existing_member_no_duplicate_insert(self, mock_provider):
+        """Test that existing member is not duplicated."""
+        from app.routes.auth import _apply_ldap_group_team_mapping
+
+        mock_db = MagicMock()
+        mock_db.fetch_one.side_effect = [
+            {"settings": {"sync_source": "ldap_ad", "tenant_id": 1}},
+            # Member already exists
+            {"1": 1},
+        ]
+        mock_db.execute = MagicMock()
+
+        with patch("app.repositories.database.Database", return_value=mock_db):
+            _apply_ldap_group_team_mapping(
+                user_id=1,
+                member_of=["cn=team-group,ou=groups,dc=example,dc=com"],
+                provider=mock_provider,
+                provider_tenant_id=1,
+            )
+
+        # Verify no insert (member already exists)
+        assert mock_db.execute.call_count == 0
+
+
+class TestLdapGroupRoleMappingRoute:
+    """Test _apply_ldap_group_mapping route-level behavior (Issue #3541).
+
+    Tests parameter passing and database operations, not the privilege escalation
+    protection which is already tested in test_ldap_provider.py.
+    """
+
+    @pytest.fixture
+    def mock_provider(self):
+        """Create a mock LDAP provider with role mapping."""
+        from app.modules.sso.ldap import LDAPProvider
+        from app.modules.sso.provider import SSOProviderConfig
+
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=x",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=managers,ou=groups,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        return provider
+
+    def test_current_role_passed_to_provider(self, mock_provider):
+        """Test that current_role is correctly passed to provider.map_groups_to_role."""
+        from app.routes.auth import _apply_ldap_group_mapping
+
+        with patch.object(
+            mock_provider, "map_groups_to_role", return_value=None
+        ) as mock_map:
+            _apply_ldap_group_mapping(
+                user_id=1,
+                member_of=["cn=managers,ou=groups,dc=example,dc=com"],
+                provider=mock_provider,
+                current_role="user",
+            )
+
+            # Verify current_role was passed as positional argument
+            mock_map.assert_called_once()
+            call_args = mock_map.call_args[0]
+            # map_groups_to_role(member_of, current_role) - two positional args
+            assert call_args[0] == ["cn=managers,ou=groups,dc=example,dc=com"]
+            assert call_args[1] == "user"
+
+    def test_role_update_called_on_mapping_success(self, mock_provider):
+        """Test that user_repo.update_user is called when mapping succeeds."""
+        from app.routes.auth import _apply_ldap_group_mapping
+
+        # Mock provider to return a mapped role
+        with patch.object(
+            mock_provider, "map_groups_to_role", return_value="manager"
+        ):
+            with patch("app.routes.auth.user_repo") as mock_user_repo:
+                _apply_ldap_group_mapping(
+                    user_id=1,
+                    member_of=["cn=managers,ou=groups,dc=example,dc=com"],
+                    provider=mock_provider,
+                    current_role="user",
+                )
+
+                # Verify role update was called
+                mock_user_repo.update_user.assert_called_once()
+                call_kwargs = mock_user_repo.update_user.call_args[1]
+                assert call_kwargs.get("role") == "manager"
+
+    def test_no_update_when_mapping_returns_none(self, mock_provider):
+        """Test that no role update happens when mapping returns None."""
+        from app.routes.auth import _apply_ldap_group_mapping
+
+        with patch.object(mock_provider, "map_groups_to_role", return_value=None):
+            with patch("app.routes.auth.user_repo") as mock_user_repo:
+                _apply_ldap_group_mapping(
+                    user_id=1,
+                    member_of=["cn=other,ou=groups,dc=example,dc=com"],
+                    provider=mock_provider,
+                    current_role="user",
+                )
+
+                # Verify no role update was called
+                mock_user_repo.update_user.assert_not_called()
+
+    def test_no_update_when_mapped_role_equals_current(self, mock_provider):
+        """Test that no role update happens when mapped role equals current."""
+        from app.routes.auth import _apply_ldap_group_mapping
+
+        with patch.object(mock_provider, "map_groups_to_role", return_value="user"):
+            with patch("app.routes.auth.user_repo") as mock_user_repo:
+                _apply_ldap_group_mapping(
+                    user_id=1,
+                    member_of=["cn=managers,ou=groups,dc=example,dc=com"],
+                    provider=mock_provider,
+                    current_role="user",  # Same as mapped
+                )
+
+                # Verify no role update was called
+                mock_user_repo.update_user.assert_not_called()
