@@ -102,9 +102,7 @@ export const ssoApi = {
    *   - tenantSlug (string): Tenant slug for unauthenticated requests (login page)
    *   - tenantId (number): Tenant ID for authenticated requests (admin UI, backward compatible)
    */
-  async getProviders(
-    tenantOrSlug?: number | string
-  ): Promise<{
+  async getProviders(tenantOrSlug?: number | string): Promise<{
     registered: SSOProvider[];
     predefined: PredefinedProvider[];
   }> {

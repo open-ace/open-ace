@@ -165,9 +165,6 @@ export const Login: React.FC = () => {
   const [branding, setBranding] = useState<BrandingConfig>(DEFAULT_BRANDING);
   const [logoLoadError, setLogoLoadError] = useState(false);
 
-  // Issue #3547: Tenant slug for SSO provider filtering
-  const [tenantSlug, setTenantSlug] = useState<string | null>(null);
-
   // Check if already authenticated
   useEffect(() => {
     // Handle SSO callback parameters
@@ -175,11 +172,6 @@ export const Login: React.FC = () => {
     const ssoSuccess = params.get('sso_success');
     const ssoError = params.get('sso_error');
     const tenant = params.get('tenant'); // Issue #3271: Tenant identification
-
-    // Issue #3547: Save tenant slug for SSO provider filtering
-    if (tenant) {
-      setTenantSlug(tenant);
-    }
 
     // Clean up URL parameters
     if (ssoSuccess || ssoError) {
@@ -240,8 +232,10 @@ export const Login: React.FC = () => {
         const { sso_enabled } = await systemApi.getSSOEnabled();
 
         if (sso_enabled) {
-          // Issue #3547: Pass tenant slug to filter providers by tenant
-          const result = await ssoApi.getProviders(tenantSlug ?? undefined);
+          // Issue #3547: Read tenant from URL directly to avoid state timing issues
+          const params = new URLSearchParams(window.location.search);
+          const tenant = params.get('tenant');
+          const result = await ssoApi.getProviders(tenant ?? undefined);
           const enabledProviders = result.registered.filter((p) => p.is_enabled);
           setSsoProviders(enabledProviders);
         }
@@ -254,7 +248,7 @@ export const Login: React.FC = () => {
     };
 
     fetchSSOConfig();
-  }, [tenantSlug]); // Issue #3547: Re-fetch when tenantSlug changes
+  }, []); // Issue #3547: Empty deps - tenant read directly from URL to avoid timing issues
 
   const handleSSOLogin = async (providerName: string) => {
     try {
