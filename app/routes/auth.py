@@ -24,9 +24,12 @@ from app.services.auth_service import (
     _check_login_lockout,
     _clear_change_password_failures,
     _clear_failed_logins,
+    _get_client_ip,
     _get_session_timeout_hours,
     _record_change_password_failure,
     _record_failed_login,
+    _record_ip_login_failure,
+    _check_login_lockout_with_ip,
 )
 
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
@@ -78,13 +81,42 @@ def hash_password(password: str) -> str:
 
 @auth_bp.route("/auth/login", methods=["POST"])
 def api_login():
-    """Login endpoint."""
+    """Login endpoint.
+
+    Issue #3546: Implements dual-dimension rate limiting:
+    - IP-level rate limiting (in-memory sliding window)
+    - Username-level lockout (database-backed)
+
+    Response codes:
+    - 429: IP rate limit or username lockout triggered
+    - 401: Credential error or policy denial (unified to prevent enumeration)
+    """
     data = request.get_json() or {}
     username = data.get("username")
     password = data.get("password")
 
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
+
+    # Issue #3546: Get client IP with reverse proxy support
+    client_ip = _get_client_ip(request)
+
+    # Issue #3546: Check both IP rate limit and username lockout
+    is_allowed, rate_limit_error = _check_login_lockout_with_ip(username, client_ip)
+    if not is_allowed:
+        # Log the blocked attempt
+        audit_logger.log_action(
+            action=AuditAction.LOGIN_FAILED,
+            username=username,
+            resource_type="session",
+            ip_address=client_ip,
+            user_agent=request.headers.get("User-Agent", ""),
+            success=False,
+            error_message="rate_limited",
+            details={"denied_reason": "ip_rate_limit" if "Too many" in (rate_limit_error or "") else "username_locked"},
+        )
+        # Return 429 for rate limiting (both IP and username lockout)
+        return jsonify({"error": rate_limit_error or "Too many failed attempts. Please try again later."}), 429
 
     user, token_or_error = auth_service.login(username, password, verify_password)
 
@@ -178,24 +210,34 @@ def api_login():
             user_id=user["id"],
             username=user["username"],
             resource_type="session",
-            ip_address=request.remote_addr,
+            ip_address=client_ip,
             user_agent=request.headers.get("User-Agent", ""),
         )
 
         return response
+
+    # Issue #3546: Handle login failure
+    # Distinguish between policy denial (account disabled) and credential error
+    is_policy_denial = token_or_error == "Account is disabled"
+
+    # Only record IP failure for credential errors (not policy denials)
+    if not is_policy_denial:
+        _record_ip_login_failure(client_ip)
 
     # Log failed login attempt
     audit_logger.log_action(
         action=AuditAction.LOGIN_FAILED,
         username=username,
         resource_type="session",
-        ip_address=request.remote_addr,
+        ip_address=client_ip,
         user_agent=request.headers.get("User-Agent", ""),
         success=False,
         error_message=token_or_error,
+        details={"denied_reason": "account_disabled" if is_policy_denial else "invalid_credentials"},
     )
 
-    return jsonify({"error": token_or_error}), 401
+    # Issue #3546: Return unified 401 for all failures (prevent enumeration)
+    return jsonify({"error": "Invalid username or password"}), 401
 
 
 def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | None, dict | None]:
@@ -611,6 +653,8 @@ def api_ldap_login():
     This endpoint is for direct LDAP/Active Directory authentication.
     It tries all configured LDAP providers in order.
 
+    Issue #3546: Implements dual-dimension rate limiting and 403 information convergence.
+
     Request body:
         username: Username to authenticate
         password: Password to verify
@@ -625,20 +669,28 @@ def api_ldap_login():
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
 
-    # Enforce the same lockout policy as local password login (Issue #3505 B3).
-    is_locked, lockout_msg = _check_login_lockout(username)
-    if is_locked:
+    # Issue #3546: Get client IP with reverse proxy support
+    client_ip = _get_client_ip(request)
+
+    # Issue #3546: Check both IP rate limit and username lockout
+    is_allowed, rate_limit_error = _check_login_lockout_with_ip(username, client_ip)
+    if not is_allowed:
+        # Log the blocked attempt
         audit_logger.log_action(
             action=AuditAction.LOGIN_FAILED,
             username=username,
             resource_type="session",
-            ip_address=request.remote_addr,
+            ip_address=client_ip,
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
-            error_message="account_locked",
-            details={"method": "ldap", "denied_reason": "lockout"},
+            error_message="rate_limited",
+            details={
+                "method": "ldap",
+                "denied_reason": "ip_rate_limit" if "Too many" in (rate_limit_error or "") else "username_locked",
+            },
         )
-        return jsonify({"error": lockout_msg or "Account temporarily locked"}), 403
+        # Return 429 for rate limiting (both IP and username lockout)
+        return jsonify({"error": rate_limit_error or "Too many failed attempts. Please try again later."}), 429
 
     # Try LDAP login
     user, token_or_error, error = _try_ldap_login(username, password)
@@ -694,7 +746,7 @@ def api_ldap_login():
             user_id=user["id"],
             username=user["username"],
             resource_type="session",
-            ip_address=request.remote_addr,
+            ip_address=client_ip,
             user_agent=request.headers.get("User-Agent", ""),
             details={
                 **ldap_meta,
@@ -705,31 +757,39 @@ def api_ldap_login():
 
         return response
 
-    # Failure handling: only real credential failures count toward lockout.
+    # Issue #3546: Failure handling with 403 information convergence
+    # Policy denials return 401 (unified with credential errors) to prevent enumeration
     if error and error.get("code") == 403:
         # Policy denial (disabled account, cross-tenant, auto-provision off):
         # record the audit but do NOT increment the failure counter.
+        # Do NOT record IP failure (not a credential error).
+        denied_reason = error.get("error")
+        logger.warning(
+            f"LDAP login denied for {username} from {client_ip}: {denied_reason}"
+        )
         audit_logger.log_action(
             action=AuditAction.LOGIN_FAILED,
             username=username,
             resource_type="session",
-            ip_address=request.remote_addr,
+            ip_address=client_ip,
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
-            error_message=error.get("error"),
-            details={"method": "ldap", "denied_reason": error.get("error")},
+            error_message="access_denied",
+            details={"method": "ldap", "denied_reason": denied_reason},
         )
-        return jsonify({"error": error.get("error", "Access denied")}), 403
+        # Issue #3546: Return 401 instead of 403 to prevent enumeration
+        return jsonify({"error": "Invalid username or password"}), 401
 
     # Issue #3538: Directory error - do not count toward lockout
     if error and error.get("code") == 503:
         # Directory error (connection failure, bind failure, timeout):
         # record the audit but do NOT increment the failure counter.
+        # Do NOT record IP failure (not a credential error).
         audit_logger.log_action(
             action=AuditAction.LOGIN_FAILED,
             username=username,
             resource_type="session",
-            ip_address=request.remote_addr,
+            ip_address=client_ip,
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
             error_message="directory_error",
@@ -738,12 +798,14 @@ def api_ldap_login():
         return jsonify({"error": "Authentication service temporarily unavailable"}), 503
 
     if error and error.get("code") == 401:
+        # Credential error - record both username and IP failures
         _record_failed_login(username)
+        _record_ip_login_failure(client_ip)
         audit_logger.log_action(
             action=AuditAction.LOGIN_FAILED,
             username=username,
             resource_type="session",
-            ip_address=request.remote_addr,
+            ip_address=client_ip,
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
             error_message="invalid_credentials",
@@ -752,6 +814,8 @@ def api_ldap_login():
         return jsonify({"error": "Invalid username or password"}), 401
 
     # No LDAP provider matched at all - not a credential failure.
+    # But still record IP failure to prevent enumeration attacks.
+    _record_ip_login_failure(client_ip)
     return jsonify({"error": "Invalid username or password"}), 401
 
 
