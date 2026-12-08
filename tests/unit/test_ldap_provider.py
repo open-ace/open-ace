@@ -380,21 +380,27 @@ class TestLDAPAuthentication:
             assert result.user.name == "Test User"
 
     def test_authenticate_user_invalid_credentials(self, ldap_provider):
-        """Test LDAP authentication with invalid credentials."""
+        """Test LDAP authentication with invalid credentials during service account bind.
+
+        Issue #3538: Service account bind failures are DIRECTORY errors, not CREDENTIAL errors,
+        because they indicate a directory/service problem, not user credential problem.
+        """
         import ldap3
 
         with patch("ldap3.Server") as mock_server, patch("ldap3.Connection") as mock_conn_class:
 
             mock_server.return_value = MagicMock()
-            # When bind fails with invalid credentials during search
+            # When bind fails with invalid credentials during search (service account bind)
+            # This is a directory error, not a user credential error
             mock_conn_class.side_effect = ldap3.core.exceptions.LDAPInvalidCredentialsResult()
 
             result = ldap_provider.authenticate_user("testuser", "wrongpassword")
 
-            # With search_bind_mode enabled, a bind failure returns user_not_found
-            # because we can't search for the user
+            # Issue #3538: Service account bind failure = DIRECTORY error (not CREDENTIAL)
             assert result.success is False
-            assert result.error in ["user_not_found", "invalid_credentials"]
+            assert result.error_category == SSOErrorCategory.DIRECTORY
+            # Should return an error indicating directory/service issue
+            assert result.error in ["ldap_bind_error", "ldap_unexpected_error", "ldap_error"]
 
 
 class TestLDAPBuildSSOUser:

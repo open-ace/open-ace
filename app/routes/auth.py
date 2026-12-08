@@ -432,7 +432,7 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
                     "email_linked": email_linked,
                     "email_linking_enabled": email_linking_enabled,
                 },
-            }, token
+            }, token, None
 
         except Exception as e:
             logger.warning(f"LDAP login error via {provider_name}: {e}")
