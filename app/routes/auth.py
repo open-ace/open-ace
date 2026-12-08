@@ -201,6 +201,9 @@ def api_login():
 def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | None, dict | None]:
     """Try to authenticate against configured LDAP providers.
 
+    Issue #3538: Distinguishes between credential errors (401, counts toward
+    lockout) and directory errors (503, does not count toward lockout).
+
     Returns a three-tuple ``(user_data, session_token, error)``:
       * ``(None, None, None)``            -> no provider matched (caller may
         try local auth); not a credential failure.
@@ -209,10 +212,13 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
       * ``(None, None, {"code": 403})``   -> credentials valid but policy
         denied (disabled/soft-deleted account, cross-tenant, auto-provision
         disabled). MUST NOT count toward lockout.
+      * ``(None, None, {"code": 503})``   -> directory error (connection failure,
+        bind failure, timeout). MUST NOT count toward lockout.
       * ``(data, token, None)``           -> success.
     """
     from app.modules.sso.ldap import LDAPProvider
     from app.modules.sso.manager import SSOManager
+    from app.modules.sso.provider import SSOErrorCategory
 
     try:
         sso_manager = SSOManager()
@@ -230,6 +236,7 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
         return None, None, None
 
     matched_provider = False
+    directory_error = False
 
     # Try each LDAP provider
     for provider_info in ldap_providers:
@@ -246,15 +253,36 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
             result = provider.authenticate_user(username, password)
 
             if not result.success:
-                # A reachable provider that rejects the credentials is a real
-                # failed login. Remember it so the endpoint can count it.
-                if result.error in (
-                    "invalid_credentials",
-                    "user_not_found",
-                    "ldap_error",
-                    "authentication_failed",
-                ):
+                # Issue #3538: Check error_category to distinguish error types
+                if result.error_category == SSOErrorCategory.DIRECTORY:
+                    # Directory error - do not count toward lockout, try next provider
+                    directory_error = True
+                    logger.warning(
+                        f"LDAP directory error for {username} via {provider_name}: {result.error}"
+                    )
+                    continue
+
+                # Credential error - count toward lockout
+                if result.error_category == SSOErrorCategory.CREDENTIAL:
                     matched_provider = True
+                    logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
+                    continue
+
+                # Unknown error category - treat as directory error (conservative)
+                # to avoid incorrect lockout
+                if result.error in ("ldap_error", "authentication_failed"):
+                    directory_error = True
+                    logger.warning(
+                        f"LDAP error (unknown category) for {username} via {provider_name}: {result.error}"
+                    )
+                    continue
+
+                # Fallback: treat credential-related errors as matched provider
+                if result.error in ("invalid_credentials", "user_not_found"):
+                    matched_provider = True
+                    logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
+                    continue
+
                 logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
                 continue
 
@@ -408,10 +436,15 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
 
         except Exception as e:
             logger.warning(f"LDAP login error via {provider_name}: {e}")
+            # Treat unexpected errors as directory errors (conservative)
+            directory_error = True
             continue
 
+    # Issue #3538: Return appropriate error based on error type
     if matched_provider:
         return None, None, {"code": 401, "error": "invalid_credentials"}
+    if directory_error:
+        return None, None, {"code": 503, "error": "directory_error"}
     return None, None, None
 
 
@@ -668,6 +701,22 @@ def api_ldap_login():
             details={"method": "ldap", "denied_reason": error.get("error")},
         )
         return jsonify({"error": error.get("error", "Access denied")}), 403
+
+    # Issue #3538: Directory error - do not count toward lockout
+    if error and error.get("code") == 503:
+        # Directory error (connection failure, bind failure, timeout):
+        # record the audit but do NOT increment the failure counter.
+        audit_logger.log_action(
+            action=AuditAction.LOGIN_FAILED,
+            username=username,
+            resource_type="session",
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get("User-Agent", ""),
+            success=False,
+            error_message="directory_error",
+            details={"method": "ldap", "error_type": error.get("error")},
+        )
+        return jsonify({"error": "Authentication service temporarily unavailable"}), 503
 
     if error and error.get("code") == 401:
         _record_failed_login(username)

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-from app.modules.sso.provider import SSOAuthResult, SSOProvider, SSOProviderConfig, SSOUser
+from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory, SSOProvider, SSOProviderConfig, SSOUser
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +91,25 @@ class LdapGroupMapping:
     target_type: str  # "role" or "team"
     target_value: str  # role name or team_id
     priority: int = 0  # Higher priority mappings are processed first
+
+
+@dataclass
+class LDAPSearchResult:
+    """Result of LDAP user search operation.
+
+    Issue #3538: Distinguishes between user not found and directory errors
+    to prevent incorrect account lockout during directory outages.
+    """
+
+    user_dn: str | None = None
+    user_attrs: Any | None = None
+    error: str | None = None
+    error_category: SSOErrorCategory | None = None
+
+    @property
+    def success(self) -> bool:
+        """Check if search was successful (found user with no errors)."""
+        return self.user_dn is not None and self.error is None
 
 
 class LDAPProvider(SSOProvider):
@@ -399,12 +418,16 @@ class LDAPProvider(SSOProvider):
 
         This is the main authentication method for LDAP providers.
 
+        Issue #3538: Distinguishes between credential errors (should count
+        toward lockout) and directory errors (should not count toward lockout).
+
         Args:
             username: Username to authenticate.
             password: Password to verify.
 
         Returns:
-            SSOAuthResult with user information on success.
+            SSOAuthResult with user information on success, with error_category
+            field set to distinguish error types on failure.
         """
         try:
             import ldap3
@@ -428,29 +451,54 @@ class LDAPProvider(SSOProvider):
         try:
             server = self._build_server()
         except Exception as e:
-            logger.error(f"Failed to create LDAP server: {e}")
+            logger.error(
+                f"Failed to create LDAP server: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "build_server",
+                    "error_type": "ldap_connection_failed",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
             return SSOAuthResult(
                 success=False,
                 error="ldap_connection_failed",
                 error_description=str(e),
+                error_category=SSOErrorCategory.DIRECTORY,
             )
 
         user_dn = None
         user_attrs = None
 
-        # Step 1: Find the user DN
+        # Step 1: Find the user DN (if search_bind_mode)
         if self.search_bind_mode and self.bind_dn and self.bind_password:
             # Use service account to search for user
-            user_dn, user_attrs = self._search_for_user(
+            search_result = self._search_for_user(
                 server=server,
                 username=username,
             )
-            if not user_dn:
+
+            # Directory error during search - do not count toward lockout
+            if search_result.error_category == SSOErrorCategory.DIRECTORY:
+                return SSOAuthResult(
+                    success=False,
+                    error=search_result.error,
+                    error_description="Directory service unavailable",
+                    error_category=SSOErrorCategory.DIRECTORY,
+                )
+
+            # User not found - credential error
+            if not search_result.user_dn:
                 return SSOAuthResult(
                     success=False,
                     error="user_not_found",
                     error_description=f"User '{username}' not found in LDAP directory",
+                    error_category=SSOErrorCategory.CREDENTIAL,
                 )
+
+            user_dn = search_result.user_dn
+            user_attrs = search_result.user_attrs
 
         # Step 2: Authenticate (bind as the user)
         connection = None
@@ -487,32 +535,153 @@ class LDAPProvider(SSOProvider):
             )
 
         except ldap3.core.exceptions.LDAPInvalidCredentialsResult:
+            # Clear credential error - count toward lockout
             logger.warning(f"LDAP authentication failed for user '{username}': invalid credentials")
             return SSOAuthResult(
                 success=False,
                 error="invalid_credentials",
                 error_description="Invalid username or password",
+                error_category=SSOErrorCategory.CREDENTIAL,
             )
         except ldap3.core.exceptions.LDAPBindError as e:
-            logger.warning(f"LDAP bind error for user '{username}': {e}")
+            # LDAPBindError could be credential error or directory error
+            # Check connection.result to distinguish
+            error_category = SSOErrorCategory.DIRECTORY  # Default to directory error (conservative)
+            error_type = "ldap_bind_error"
+
+            if connection and hasattr(connection, "result") and connection.result:
+                description = connection.result.get("description", "")
+                if description == "invalidCredentials":
+                    # This is a credential error
+                    error_category = SSOErrorCategory.CREDENTIAL
+                    error_type = "invalid_credentials"
+                    logger.warning(f"LDAP bind error for user '{username}': invalid credentials")
+                else:
+                    # Other bind errors are directory errors
+                    logger.error(
+                        f"LDAP bind error for user '{username}': {e}",
+                        extra={
+                            "provider": self.name,
+                            "operation": "user_bind",
+                            "error_type": error_type,
+                            "error_category": error_category.value,
+                            "username": username,
+                        },
+                    )
+            else:
+                logger.error(
+                    f"LDAP bind error for user '{username}': {e}",
+                    extra={
+                        "provider": self.name,
+                        "operation": "user_bind",
+                        "error_type": error_type,
+                        "error_category": error_category.value,
+                        "username": username,
+                    },
+                )
+
+            if error_category == SSOErrorCategory.CREDENTIAL:
+                return SSOAuthResult(
+                    success=False,
+                    error="invalid_credentials",
+                    error_description="Invalid username or password",
+                    error_category=SSOErrorCategory.CREDENTIAL,
+                )
             return SSOAuthResult(
                 success=False,
-                error="invalid_credentials",
-                error_description="Invalid username or password",
+                error="ldap_bind_error",
+                error_description="Directory service unavailable",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
+        except ldap3.core.exceptions.LDAPStartTLSError as e:
+            # StartTLS failure - directory error
+            logger.error(
+                f"LDAP StartTLS error during authentication: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "user_bind_starttls",
+                    "error_type": "ldap_starttls_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return SSOAuthResult(
+                success=False,
+                error="ldap_starttls_error",
+                error_description="Directory service unavailable",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
+        except ldap3.core.exceptions.LDAPSocketOpenError as e:
+            # Connection failure - directory error
+            logger.error(
+                f"LDAP connection error during authentication: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "user_bind_connect",
+                    "error_type": "ldap_connection_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return SSOAuthResult(
+                success=False,
+                error="ldap_connection_error",
+                error_description="Directory service unavailable",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
+        except ldap3.core.exceptions.LDAPSocketReceiveError as e:
+            # Timeout - directory error
+            logger.error(
+                f"LDAP timeout error during authentication: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "user_bind_receive",
+                    "error_type": "ldap_timeout_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return SSOAuthResult(
+                success=False,
+                error="ldap_timeout_error",
+                error_description="Directory service unavailable",
+                error_category=SSOErrorCategory.DIRECTORY,
             )
         except ldap3.core.exceptions.LDAPExceptionError as e:
-            logger.error(f"LDAP error during authentication: {e}")
+            # Other LDAP errors - directory error (conservative approach)
+            logger.error(
+                f"LDAP error during authentication: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "user_bind",
+                    "error_type": "ldap_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
             return SSOAuthResult(
                 success=False,
                 error="ldap_error",
-                error_description=str(e),
+                error_description="Directory service unavailable",
+                error_category=SSOErrorCategory.DIRECTORY,
             )
         except Exception as e:
-            logger.error(f"Unexpected error during LDAP authentication: {e}")
+            # Unexpected errors - directory error (conservative approach)
+            logger.error(
+                f"Unexpected error during LDAP authentication: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "user_bind",
+                    "error_type": "ldap_unexpected_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
             return SSOAuthResult(
                 success=False,
-                error="authentication_failed",
-                error_description=str(e),
+                error="ldap_unexpected_error",
+                error_description="Directory service unavailable",
+                error_category=SSOErrorCategory.DIRECTORY,
             )
         finally:
             if connection is not None:
@@ -583,11 +752,16 @@ class LDAPProvider(SSOProvider):
         self,
         server: Any,
         username: str,
-    ) -> tuple[str | None, Any]:
+    ) -> LDAPSearchResult:
         """Search for user using service account.
 
+        Issue #3538: Returns structured result to distinguish between
+        user not found (credential error) and directory errors
+        (connection failure, bind failure, timeout).
+
         Returns:
-            Tuple of (user_dn, user_attributes) or (None, None) if not found.
+            LDAPSearchResult with user_dn and user_attrs on success,
+            or error and error_category on failure.
         """
         import ldap3
 
@@ -626,19 +800,113 @@ class LDAPProvider(SSOProvider):
             )
 
             if not connection.entries:
-                return None, None
+                # User not found - this is a credential error
+                return LDAPSearchResult(
+                    error="user_not_found",
+                    error_category=SSOErrorCategory.CREDENTIAL,
+                )
 
             entry = connection.entries[0]
             user_dn = entry.entry_dn
 
-            return user_dn, entry
+            return LDAPSearchResult(user_dn=user_dn, user_attrs=entry)
 
+        except ldap3.core.exceptions.LDAPBindError as e:
+            # Service account bind failure - directory error
+            logger.error(
+                "LDAP bind error during user search",
+                extra={
+                    "provider": self.name,
+                    "operation": "search_bind",
+                    "error_type": "ldap_bind_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return LDAPSearchResult(
+                error="ldap_bind_error",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
+        except ldap3.core.exceptions.LDAPStartTLSError as e:
+            # StartTLS failure - directory error
+            logger.error(
+                "LDAP StartTLS error during user search",
+                extra={
+                    "provider": self.name,
+                    "operation": "search_starttls",
+                    "error_type": "ldap_starttls_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return LDAPSearchResult(
+                error="ldap_starttls_error",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
+        except ldap3.core.exceptions.LDAPSocketOpenError as e:
+            # Connection failure - directory error
+            logger.error(
+                "LDAP connection error during user search",
+                extra={
+                    "provider": self.name,
+                    "operation": "search_connect",
+                    "error_type": "ldap_connection_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return LDAPSearchResult(
+                error="ldap_connection_error",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
+        except ldap3.core.exceptions.LDAPSocketReceiveError as e:
+            # Timeout - directory error
+            logger.error(
+                "LDAP timeout error during user search",
+                extra={
+                    "provider": self.name,
+                    "operation": "search_receive",
+                    "error_type": "ldap_timeout_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return LDAPSearchResult(
+                error="ldap_timeout_error",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
         except ldap3.core.exceptions.LDAPExceptionError as e:
-            logger.error(f"LDAP search error: {e}")
-            return None, None
+            # Other LDAP errors - directory error (conservative approach)
+            logger.error(
+                f"LDAP error during user search: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "search",
+                    "error_type": "ldap_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return LDAPSearchResult(
+                error="ldap_error",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
         except Exception as e:
-            logger.error(f"Unexpected error during LDAP search: {e}")
-            return None, None
+            # Unexpected errors - directory error (conservative approach)
+            logger.error(
+                f"Unexpected error during LDAP search: {e}",
+                extra={
+                    "provider": self.name,
+                    "operation": "search",
+                    "error_type": "ldap_unexpected_error",
+                    "error_category": SSOErrorCategory.DIRECTORY.value,
+                    "username": username,
+                },
+            )
+            return LDAPSearchResult(
+                error="ldap_unexpected_error",
+                error_category=SSOErrorCategory.DIRECTORY,
+            )
         finally:
             if connection is not None:
                 try:

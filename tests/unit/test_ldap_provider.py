@@ -18,7 +18,7 @@ from app.modules.sso.ldap import (
     LdapGroupMapping,
     LDAPProvider,
 )
-from app.modules.sso.provider import SSOAuthResult, SSOProviderConfig, SSOUser
+from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory, SSOProviderConfig, SSOUser
 
 pytestmark = [pytest.mark.issue(3505)]
 
@@ -638,3 +638,274 @@ class TestLDAPRoleWhitelist:
         roles = {m.target_value for m in provider.get_group_mappings() if m.target_type == "role"}
         assert roles == {"manager"}
         assert "superuser" not in roles
+
+
+class TestLDAPErrorCategory:
+    """Issue #3538: LDAP error category classification.
+
+    Tests that directory errors (connection failure, bind failure, timeout)
+    are distinguished from credential errors (user not found, wrong password)
+    to prevent incorrect account lockout.
+    """
+
+    def test_sso_error_category_enum_values(self):
+        """Test SSOErrorCategory enum has expected values."""
+        from app.modules.sso.provider import SSOErrorCategory
+
+        assert SSOErrorCategory.CREDENTIAL.value == "credential"
+        assert SSOErrorCategory.DIRECTORY.value == "directory"
+        assert SSOErrorCategory.POLICY.value == "policy"
+
+    def test_ldap_search_result_dataclass(self):
+        """Test LDAPSearchResult dataclass."""
+        from app.modules.sso.ldap import LDAPSearchResult
+        from app.modules.sso.provider import SSOErrorCategory
+
+        # Success case
+        result = LDAPSearchResult(user_dn="cn=test,dc=example,dc=com", user_attrs={"mail": ["test@example.com"]})
+        assert result.success is True
+        assert result.error is None
+        assert result.error_category is None
+
+        # User not found case
+        result = LDAPSearchResult(error="user_not_found", error_category=SSOErrorCategory.CREDENTIAL)
+        assert result.success is False
+        assert result.error == "user_not_found"
+        assert result.error_category == SSOErrorCategory.CREDENTIAL
+
+        # Directory error case
+        result = LDAPSearchResult(error="ldap_bind_error", error_category=SSOErrorCategory.DIRECTORY)
+        assert result.success is False
+        assert result.error == "ldap_bind_error"
+        assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_search_for_user_bind_error_returns_directory(self, ldap_provider):
+        """Test _search_for_user returns DIRECTORY category on bind error."""
+        import ldap3
+
+        with patch.object(ldap_provider, "open_connection") as mock_open:
+            mock_open.side_effect = ldap3.core.exceptions.LDAPBindError("bind failed")
+
+            result = ldap_provider._search_for_user(MagicMock(), "testuser")
+
+            assert result.success is False
+            assert result.error == "ldap_bind_error"
+            assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_search_for_user_connection_error_returns_directory(self, ldap_provider):
+        """Test _search_for_user returns DIRECTORY category on connection error."""
+        import ldap3
+
+        with patch.object(ldap_provider, "open_connection") as mock_open:
+            mock_open.side_effect = ldap3.core.exceptions.LDAPSocketOpenError("connection failed")
+
+            result = ldap_provider._search_for_user(MagicMock(), "testuser")
+
+            assert result.success is False
+            assert result.error == "ldap_connection_error"
+            assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_search_for_user_timeout_returns_directory(self, ldap_provider):
+        """Test _search_for_user returns DIRECTORY category on timeout."""
+        import ldap3
+
+        with patch.object(ldap_provider, "open_connection") as mock_open:
+            mock_open.side_effect = ldap3.core.exceptions.LDAPSocketReceiveError("timeout")
+
+            result = ldap_provider._search_for_user(MagicMock(), "testuser")
+
+            assert result.success is False
+            assert result.error == "ldap_timeout_error"
+            assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_search_for_user_user_not_found_returns_credential(self, ldap_provider):
+        """Test _search_for_user returns CREDENTIAL category when user not found."""
+        mock_connection = MagicMock()
+        mock_connection.entries = []  # No entries found
+        mock_connection.unbind = MagicMock()
+
+        with patch.object(ldap_provider, "open_connection", return_value=mock_connection):
+            result = ldap_provider._search_for_user(MagicMock(), "nonexistent")
+
+            assert result.success is False
+            assert result.error == "user_not_found"
+            assert result.error_category == SSOErrorCategory.CREDENTIAL
+
+    def test_search_for_user_starttls_error_returns_directory(self, ldap_provider):
+        """Test _search_for_user returns DIRECTORY category on StartTLS error."""
+        import ldap3
+
+        with patch.object(ldap_provider, "open_connection") as mock_open:
+            mock_open.side_effect = ldap3.core.exceptions.LDAPStartTLSError("StartTLS failed")
+
+            result = ldap_provider._search_for_user(MagicMock(), "testuser")
+
+            assert result.success is False
+            assert result.error == "ldap_starttls_error"
+            assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_authenticate_user_search_directory_error(self, ldap_provider):
+        """Test authenticate_user returns DIRECTORY category on search error."""
+        from app.modules.sso.ldap import LDAPSearchResult
+
+        with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
+            with patch.object(ldap_provider, "_search_for_user") as mock_search:
+                mock_search.return_value = LDAPSearchResult(
+                    error="ldap_bind_error",
+                    error_category=SSOErrorCategory.DIRECTORY,
+                )
+
+                result = ldap_provider.authenticate_user("testuser", "password")
+
+                assert result.success is False
+                assert result.error == "ldap_bind_error"
+                assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_authenticate_user_user_not_found_credential_error(self, ldap_provider):
+        """Test authenticate_user returns CREDENTIAL category when user not found."""
+        from app.modules.sso.ldap import LDAPSearchResult
+
+        with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
+            with patch.object(ldap_provider, "_search_for_user") as mock_search:
+                mock_search.return_value = LDAPSearchResult(
+                    error="user_not_found",
+                    error_category=SSOErrorCategory.CREDENTIAL,
+                )
+
+                result = ldap_provider.authenticate_user("nonexistent", "password")
+
+                assert result.success is False
+                assert result.error == "user_not_found"
+                assert result.error_category == SSOErrorCategory.CREDENTIAL
+
+    def test_authenticate_user_invalid_credentials_credential_error(self, ldap_provider):
+        """Test authenticate_user returns CREDENTIAL category on invalid credentials."""
+        import ldap3
+
+        mock_connection = MagicMock()
+        mock_connection.entries = [MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})]
+        mock_connection.unbind = MagicMock()
+
+        with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
+            with patch.object(ldap_provider, "open_connection") as mock_open:
+                # First call for search, second for user bind
+                mock_open.side_effect = [
+                    mock_connection,  # search bind
+                    ldap3.core.exceptions.LDAPInvalidCredentialsResult(),  # user bind fails
+                ]
+
+                result = ldap_provider.authenticate_user("testuser", "wrongpassword")
+
+                assert result.success is False
+                assert result.error == "invalid_credentials"
+                assert result.error_category == SSOErrorCategory.CREDENTIAL
+
+    def test_authenticate_user_bind_connection_error_directory(self, ldap_provider):
+        """Test authenticate_user returns DIRECTORY category on user bind connection error."""
+        import ldap3
+
+        mock_connection = MagicMock()
+        mock_connection.entries = [MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})]
+        mock_connection.unbind = MagicMock()
+
+        with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
+            with patch.object(ldap_provider, "open_connection") as mock_open:
+                # First call for search succeeds, second for user bind fails with connection error
+                mock_open.side_effect = [
+                    mock_connection,  # search bind
+                    ldap3.core.exceptions.LDAPSocketOpenError("connection failed"),  # user bind fails
+                ]
+
+                result = ldap_provider.authenticate_user("testuser", "password")
+
+                assert result.success is False
+                assert result.error == "ldap_connection_error"
+                assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_authenticate_user_non_search_bind_mode_credential_error(self):
+        """Test authenticate_user in non-search_bind_mode returns CREDENTIAL on wrong password."""
+        import ldap3
+
+        # Configure provider without search_bind_mode
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "search_bind_mode": False,  # Direct bind mode
+            },
+        )
+        provider = LDAPProvider(config)
+
+        with patch.object(provider, "_build_server", return_value=MagicMock()):
+            with patch.object(provider, "open_connection") as mock_open:
+                mock_open.side_effect = ldap3.core.exceptions.LDAPInvalidCredentialsResult()
+
+                result = provider.authenticate_user("testuser", "wrongpassword")
+
+                assert result.success is False
+                assert result.error == "invalid_credentials"
+                assert result.error_category == SSOErrorCategory.CREDENTIAL
+
+    def test_authenticate_user_non_search_bind_mode_directory_error(self):
+        """Test authenticate_user in non-search_bind_mode returns DIRECTORY on connection error."""
+        import ldap3
+
+        # Configure provider without search_bind_mode
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "search_bind_mode": False,  # Direct bind mode
+            },
+        )
+        provider = LDAPProvider(config)
+
+        with patch.object(provider, "_build_server", return_value=MagicMock()):
+            with patch.object(provider, "open_connection") as mock_open:
+                mock_open.side_effect = ldap3.core.exceptions.LDAPSocketOpenError("connection failed")
+
+                result = provider.authenticate_user("testuser", "password")
+
+                assert result.success is False
+                assert result.error == "ldap_connection_error"
+                assert result.error_category == SSOErrorCategory.DIRECTORY
+
+    def test_authenticate_user_bind_error_without_connection_context(self, ldap_provider):
+        """Test LDAPBindError without connection context returns DIRECTORY (conservative).
+
+        Issue #3538: When open_connection raises LDAPBindError, the connection variable
+        is not yet assigned, so we cannot check result.description.
+        In this case, we default to DIRECTORY category to avoid incorrect lockout.
+        """
+        import ldap3
+
+        mock_search_connection = MagicMock()
+        mock_search_connection.entries = [MockLDAPEntry("cn=test,dc=example,dc=com", {"sAMAccountName": ["testuser"]})]
+        mock_search_connection.unbind = MagicMock()
+
+        with patch.object(ldap_provider, "_build_server", return_value=MagicMock()):
+            with patch.object(ldap_provider, "open_connection") as mock_open:
+                # First call for search succeeds, second for user bind raises exception
+                mock_open.side_effect = [
+                    mock_search_connection,  # search bind succeeds
+                    ldap3.core.exceptions.LDAPBindError("bind failed"),  # user bind raises exception
+                ]
+
+                result = ldap_provider.authenticate_user("testuser", "wrongpassword")
+
+                # When we can't determine the cause (no connection.result), we return DIRECTORY
+                assert result.success is False
+                assert result.error == "ldap_bind_error"
+                assert result.error_category == SSOErrorCategory.DIRECTORY
