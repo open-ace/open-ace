@@ -359,3 +359,162 @@ class TestScheduleTimestampsPerProvider:
         LdapOrgSyncService._sync_started_at.clear()
         assert isinstance(LdapOrgSyncService._last_scheduled_sync_at, dict)
         assert isinstance(LdapOrgSyncService._sync_started_at, dict)
+
+
+class TestSameTenantEmailConflict:
+    """Issue #3539: same-tenant email conflict must skip user and record to conflicts."""
+
+    def _user(self, email: str | None, dn: str = "cn=user,dc=example,dc=com") -> LdapUser:
+        return LdapUser(
+            dn=dn,
+            username="user",
+            provider_user_id=str(uuid.uuid4()),
+            email=email,
+        )
+
+    def test_same_tenant_email_conflict_skips(self):
+        """Issue #3539: same-tenant email conflict → skip, record to conflicts, no create."""
+        svc = _service()
+        result = _result()
+        user = self._user(email="conflict@example.com")
+
+        # No existing identity row
+        svc.sso_manager.get_identity_row.return_value = None
+        # Email already exists in same tenant (different user)
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 99,
+            "tenant_id": 1,
+            "email": "conflict@example.com",
+            "username": "other_user",
+        }
+
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid is None
+        assert result.conflicts
+        assert "conflict@example.com" in result.conflicts[0]
+        assert "user_id=99" in result.conflicts[0]
+        svc.user_repo.create_user.assert_not_called()
+
+    def test_same_tenant_conflict_logged_to_conflicts_not_warnings(self):
+        """Issue #3539: same-tenant conflict goes to conflicts, not warnings."""
+        svc = _service()
+        result = _result()
+        user = self._user(email="conflict@example.com")
+
+        svc.sso_manager.get_identity_row.return_value = None
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 99,
+            "tenant_id": 1,
+            "email": "conflict@example.com",
+        }
+
+        uid, *_ = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid is None
+        assert result.conflicts
+        assert not result.warnings  # No warnings for same-tenant conflict
+
+    def test_cross_tenant_email_conflict_unchanged(self):
+        """Issue #3539: cross-tenant email rejection must not regress."""
+        svc = _service()
+        result = _result()
+        user = self._user(email="conflict@example.com")
+
+        svc.sso_manager.get_identity_row.return_value = None
+        # Email exists in different tenant
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 88,
+            "tenant_id": 2,  # Different tenant
+            "email": "conflict@example.com",
+        }
+
+        uid, *_ = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid is None
+        assert result.warnings  # Cross-tenant conflict goes to warnings
+        assert not result.conflicts  # Not a same-tenant conflict
+
+    def test_no_conflict_when_email_empty(self):
+        """Issue #3539: empty email should not trigger conflict detection."""
+        svc = _service()
+        result = _result()
+        user = self._user(email=None)  # No email
+
+        svc.sso_manager.get_identity_row.return_value = None
+        svc.user_repo.get_user_by_email.return_value = None
+        svc.user_repo.get_user_by_username.return_value = None
+        svc.user_repo.create_user.return_value = 1
+        svc.user_repo.get_user_by_id.return_value = {
+            "id": 1,
+            "tenant_id": 1,
+            "is_active": True,
+            "email": "user@ldap.local",
+        }
+
+        uid, *_ = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid is not None
+        assert not result.conflicts
+
+    def test_concurrent_same_email_sync(self):
+        """Issue #3539: two LDAP users with same email, second is skipped."""
+        svc = _service()
+        result = _result()
+
+        # First user - no conflict, should create
+        user1 = self._user(email="same@example.com", dn="cn=user1,dc=example,dc=com")
+        svc.sso_manager.get_identity_row.return_value = None
+        svc.user_repo.get_user_by_email.return_value = None
+        svc.user_repo.get_user_by_username.return_value = None
+        svc.user_repo.create_user.return_value = 1
+        svc.user_repo.get_user_by_id.return_value = {
+            "id": 1,
+            "tenant_id": 1,
+            "is_active": True,
+            "email": "same@example.com",
+        }
+
+        uid1, *_ = svc._resolve_local_user(user1, "ad", 1, result)
+        assert uid1 == 1
+        assert not result.conflicts
+
+        # Second user - same email, should conflict
+        result2 = _result()
+        user2 = self._user(email="same@example.com", dn="cn=user2,dc=example,dc=com")
+        svc.sso_manager.get_identity_row.return_value = None
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 1,
+            "tenant_id": 1,
+            "email": "same@example.com",
+        }
+        # Reset create_user mock to track new calls
+        svc.user_repo.create_user.reset_mock()
+
+        uid2, *_ = svc._resolve_local_user(user2, "ad", 1, result2)
+        assert uid2 is None
+        assert result2.conflicts
+        svc.user_repo.create_user.assert_not_called()
+
+    def test_email_user_soft_deleted_not_counted(self):
+        """Issue #3539: soft-deleted email user should not cause conflict."""
+        svc = _service()
+        result = _result()
+        user = self._user(email="deleted@example.com")
+
+        svc.sso_manager.get_identity_row.return_value = None
+        # get_user_by_email with include_deleted=False returns None for soft-deleted
+        svc.user_repo.get_user_by_email.return_value = None
+        svc.user_repo.get_user_by_username.return_value = None
+        svc.user_repo.create_user.return_value = 1
+        svc.user_repo.get_user_by_id.return_value = {
+            "id": 1,
+            "tenant_id": 1,
+            "is_active": True,
+            "email": "deleted@example.com",
+        }
+
+        uid, *_ = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid is not None
+        assert not result.conflicts
