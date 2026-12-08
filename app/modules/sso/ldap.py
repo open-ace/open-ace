@@ -223,9 +223,7 @@ class LDAPProvider(SSOProvider):
         """
         has_bind_dn = bool(self.bind_dn)
         has_password = bool(self.bind_password)
-        return self.infer_group_mapping_enabled(
-            self.config.extra_params, has_bind_dn, has_password
-        )
+        return self.infer_group_mapping_enabled(self.config.extra_params, has_bind_dn, has_password)
 
     @property
     def search_bind_mode(self) -> bool:
@@ -238,9 +236,7 @@ class LDAPProvider(SSOProvider):
         """
         has_bind_dn = bool(self.bind_dn)
         has_password = bool(self.bind_password)
-        return self.infer_search_bind_mode(
-            self.config.extra_params, has_bind_dn, has_password
-        )
+        return self.infer_search_bind_mode(self.config.extra_params, has_bind_dn, has_password)
 
     @property
     def start_tls(self) -> bool:

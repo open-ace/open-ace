@@ -1287,30 +1287,22 @@ class TestLDAPInferSearchBindMode:
 
     def test_infer_implicit_with_credentials(self):
         """With bind_dn and password, implicit default is True."""
-        result = LDAPProvider.infer_search_bind_mode(
-            {}, has_bind_dn=True, has_password=True
-        )
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=True, has_password=True)
         assert result is True
 
     def test_infer_implicit_without_credentials(self):
         """Without bind_dn and password, implicit default is False."""
-        result = LDAPProvider.infer_search_bind_mode(
-            {}, has_bind_dn=False, has_password=False
-        )
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=False, has_password=False)
         assert result is False
 
     def test_infer_implicit_with_bind_dn_only(self):
         """With bind_dn but no password, implicit default is False."""
-        result = LDAPProvider.infer_search_bind_mode(
-            {}, has_bind_dn=True, has_password=False
-        )
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=True, has_password=False)
         assert result is False
 
     def test_infer_implicit_with_password_only(self):
         """With password but no bind_dn, implicit default is False."""
-        result = LDAPProvider.infer_search_bind_mode(
-            {}, has_bind_dn=False, has_password=True
-        )
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=False, has_password=True)
         assert result is False
 
     def test_infer_explicit_true_overrides_credentials(self):
@@ -1348,7 +1340,11 @@ class TestLDAPInferGroupMappingEnabled:
     def test_infer_implicit_with_credentials_and_mappings(self):
         """With bind_dn, password, and group_mappings, implicit default is True."""
         result = LDAPProvider.infer_group_mapping_enabled(
-            {"group_mappings": [{"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}]},
+            {
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ]
+            },
             has_bind_dn=True,
             has_password=True,
         )
@@ -1356,15 +1352,17 @@ class TestLDAPInferGroupMappingEnabled:
 
     def test_infer_implicit_without_mappings(self):
         """Without group_mappings, implicit default is False."""
-        result = LDAPProvider.infer_group_mapping_enabled(
-            {}, has_bind_dn=True, has_password=True
-        )
+        result = LDAPProvider.infer_group_mapping_enabled({}, has_bind_dn=True, has_password=True)
         assert result is False
 
     def test_infer_implicit_without_credentials(self):
         """Without bind_dn and password, implicit default is False."""
         result = LDAPProvider.infer_group_mapping_enabled(
-            {"group_mappings": [{"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}]},
+            {
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ]
+            },
             has_bind_dn=False,
             has_password=False,
         )
@@ -1373,7 +1371,11 @@ class TestLDAPInferGroupMappingEnabled:
     def test_infer_implicit_partial_credentials(self):
         """With only bind_dn (no password), implicit default is False."""
         result = LDAPProvider.infer_group_mapping_enabled(
-            {"group_mappings": [{"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}]},
+            {
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ]
+            },
             has_bind_dn=True,
             has_password=False,
         )

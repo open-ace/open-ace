@@ -1018,9 +1018,9 @@ def update_provider(provider_name: str):
         )
         if not allowed_target:
             return jsonify({"error": target_error}), 403 if "无权" in str(target_error) else 400
-        if _ldap_needs_bind_secret(update_extra, new_config.get("client_secret")) and not _secret_text(
-            new_config.get("client_secret")
-        ):
+        if _ldap_needs_bind_secret(
+            update_extra, new_config.get("client_secret")
+        ) and not _secret_text(new_config.get("client_secret")):
             return (
                 jsonify(
                     {
