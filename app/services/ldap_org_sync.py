@@ -639,7 +639,8 @@ class LdapOrgSyncService:
 
             # Get user configuration
             user_base_dn = provider.config.extra_params.get("user_base_dn", base_dn)
-            user_filter = provider.config.extra_params.get("user_filter", "(objectClass=user)")
+            # Issue #3542: Use build_sync_user_filter() to handle template placeholders
+            user_filter = provider.build_sync_user_filter()
             username_attr = provider.username_attr
 
             for entry in self._paged_ldap_search(

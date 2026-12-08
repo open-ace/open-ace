@@ -76,15 +76,21 @@ POST /api/sso/providers
 | `base_dn` | Yes | Base DN for user searches |
 | `bind_dn` | Recommended | Service account DN for searches |
 | `bind_password` | If bind_dn set | Stored in `client_secret` (encrypted) |
+| `user_filter` | No | User search filter template. Supports placeholders `{object_class}`, `{username_attr}`, `{username}`. Default: `(&(objectClass={object_class})({username_attr}={username}))`. Directory sync replaces `{username}` with `*` |
+| `group_filter` | No | Group search filter. Default: `(objectClass=group)` |
+| `group_name_attr` | No | Attribute for group name. Default: `cn` |
+| `group_member_attr` | No | Attribute for group membership. Default: `member` |
 | `username_attr` | No | Attribute for username (default: `sAMAccountName`) |
 | `use_ssl` | No | Use SSL/TLS (default: true for `ldaps://`) |
 | `verify_cert` | No | Verify server certificate (default: true) |
 | `start_tls` | No | Upgrade `ldap://` with StartTLS (default: false). Cannot be combined with `ldaps://`/`use_ssl` |
 | `identity_attr` | No | Stable identity attribute (default: `dn`). AD deployments should set `objectGUID` so OU moves do not break identity |
+| `timeout` | No | LDAP operation timeout in seconds. Default: `30` |
 | `search_bind_mode` | No | Use the service account for user searches (default: true). When false, direct bind uses `<username_attr>=<username>,<base_dn>` |
 | `allow_email_linking` | No | Opt-in to linking a directory user to an existing local account by matching email (default: false). Leave off unless directory emails are trusted |
 | `allow_plaintext_bind` | No | Explicitly permit `ldap://` without TLS (default: false). Not recommended — credentials cross the network in cleartext |
 | `default_tenant_id` | Recommended | Target tenant for new users |
+| `org_sync_max_runtime_seconds` | No | Maximum runtime for directory sync in seconds. Default: `1800` |
 
 Role mappings (`target_type: "role"`) only accept persistable roles: `platform_admin`, `tenant_admin`, `manager`, `user`, `readonly`. Mapping a group to an admin role is refused unless the user already holds an admin role. New users are subject to the tenant's `auto_provision_users` policy: if auto-provisioning is disabled, LDAP first login returns `403 auto_provision_disabled`.
 
@@ -232,15 +238,21 @@ POST /api/sso/providers
 | `base_dn` | 是 | 用户搜索的 Base DN |
 | `bind_dn` | 推荐 | 用于搜索的服务账户 DN |
 | `bind_password` | 如果设置了 bind_dn | 存储在 `client_secret`（加密） |
+| `user_filter` | 否 | 用户搜索过滤模板。支持占位符 `{object_class}`、`{username_attr}`、`{username}`。默认：`(&(objectClass={object_class})({username_attr}={username}))`。目录同步时 `{username}` 会替换为 `*` |
+| `group_filter` | 否 | 组搜索过滤条件。默认：`(objectClass=group)` |
+| `group_name_attr` | 否 | 组名称属性。默认：`cn` |
+| `group_member_attr` | 否 | 组成员属性。默认：`member` |
 | `username_attr` | 否 | 用户名属性（默认：`sAMAccountName`） |
 | `use_ssl` | 否 | 使用 SSL/TLS（`ldaps://` 默认为 true） |
 | `verify_cert` | 否 | 验证服务器证书（默认为 true） |
 | `start_tls` | 否 | 对 `ldap://` 连接启用 StartTLS 升级（默认 false），不能与 `ldaps://`/`use_ssl` 同时使用 |
 | `identity_attr` | 否 | 稳定标识属性（默认：`dn`）。AD 环境建议设为 `objectGUID`，避免 OU 移动后身份断裂 |
+| `timeout` | 否 | LDAP 操作超时秒数。默认：`30` |
 | `search_bind_mode` | 否 | 是否用服务账户搜索用户（默认 true）；为 false 时直接用 `<username_attr>=<username>,<base_dn>` 绑定 |
 | `allow_email_linking` | 否 | 是否允许按 email 将目录用户关联到已有本地账户（默认 false）。仅在目录 email 可信时开启 |
 | `allow_plaintext_bind` | 否 | 显式允许无 TLS 的 `ldap://` 明文绑定（默认 false），凭据会以明文传输，不推荐 |
 | `default_tenant_id` | 推荐 | 新用户的目标租户 |
+| `org_sync_max_runtime_seconds` | 否 | 目录同步最大运行时间秒数。默认：`1800` |
 
 角色映射（`target_type: "role"`）只接受可持久化角色：`platform_admin`、`tenant_admin`、`manager`、`user`、`readonly`；将组映射到管理员角色时，仅当用户已具备管理员角色才会生效。新建用户受租户 `auto_provision_users` 策略约束：若租户关闭自动开通，LDAP 首次登录返回 `403 auto_provision_disabled`。
 

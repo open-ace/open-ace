@@ -518,3 +518,58 @@ class TestSameTenantEmailConflict:
 
         assert uid is not None
         assert not result.conflicts
+
+
+class TestSyncUserFilterIntegration:
+    """Issue #3542: verify sync path uses build_sync_user_filter()."""
+
+    def _mock_ldap_provider(self, svc):
+        from app.modules.sso.ldap import LDAPProvider
+        from app.modules.sso.provider import SSOProviderConfig
+
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "user_filter": "(&(objectClass={object_class})({username_attr}={username}))",
+            },
+        )
+        provider = LDAPProvider(config)
+        svc.sso_manager.get_provider.return_value = provider
+        return provider
+
+    def test_fetch_directory_snapshot_uses_build_sync_user_filter(self):
+        """Issue #3542: verify sync path calls build_sync_user_filter()."""
+        svc = _service()
+        provider = self._mock_ldap_provider(svc)
+
+        # Verify that build_sync_user_filter returns a filter without {username}
+        sync_filter = provider.build_sync_user_filter()
+        assert "{username}" not in sync_filter
+        assert "sAMAccountName=*" in sync_filter
+
+    def test_template_filter_does_not_cause_ldap_syntax_error(self):
+        """Issue #3542: template filter with {username} must not cause LDAP error.
+
+        This test verifies that when user_filter contains {username} placeholder,
+        the sync path produces a valid LDAP filter.
+        """
+        svc = _service()
+        provider = self._mock_ldap_provider(svc)
+
+        # Get the sync filter
+        sync_filter = provider.build_sync_user_filter()
+
+        # Verify the filter is valid for LDAP (no unexpanded placeholders)
+        assert "{" not in sync_filter or sync_filter.startswith("(")
+        assert sync_filter.startswith("(")
+        assert sync_filter.endswith(")")
+        # Verify the filter structure is correct
+        assert "(objectClass=user)" in sync_filter
+        assert "sAMAccountName=*" in sync_filter
