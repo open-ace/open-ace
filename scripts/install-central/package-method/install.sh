@@ -75,12 +75,16 @@ DEPLOY_PATH=""        # Will be set based on DEPLOY_USER
 
 # Issue #3557: PATH both systemd units must use so package-installed CLI tools
 # (claude, qwen, ...) are resolvable by the scheduler as well as the web worker.
+# BEGIN Issue #3557 service PATH resolver
 OPENACE_SERVICE_PATH_DEFAULT="/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-service_path="${OPENACE_SERVICE_PATH:-$OPENACE_SERVICE_PATH_DEFAULT}"
-# sed replacement escapes: backslash first, then '&', then the '|' delimiter.
-service_path_sed="${service_path//\\/\\\\}"
-service_path_sed="${service_path_sed//&/\\&}"
-service_path_sed="${service_path_sed//|/\\|}"
+resolve_service_path() {
+    service_path="${OPENACE_SERVICE_PATH:-$OPENACE_SERVICE_PATH_DEFAULT}"
+    # sed replacement escapes: backslash first, then '&', then the '|' delimiter.
+    service_path_sed="${service_path//\\/\\\\}"
+    service_path_sed="${service_path_sed//&/\\&}"
+    service_path_sed="${service_path_sed//|/\\|}"
+}
+# END Issue #3557 service PATH resolver
 
 # ============================================================================
 # Python Version Check
@@ -7541,6 +7545,10 @@ else
     fi
     interactive_config
 fi
+
+# Issue #3557: resolve PATH only after any --config file has been sourced,
+# so an OPENACE_SERVICE_PATH override in install.conf is honoured everywhere.
+resolve_service_path
 
 # Perform installation
 resolve_service_python
