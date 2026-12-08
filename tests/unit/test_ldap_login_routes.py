@@ -824,18 +824,18 @@ class TestLdapProviderIsolation:
 
     def test_non_ldap_provider_returns_400(self):
         """Test that non-LDAP provider type returns 400 error."""
-        from app.modules.sso.oauth import OAuthProvider
+        from app.modules.sso.oauth2 import OAuth2Provider
         from app.modules.sso.provider import SSOProviderConfig
 
         config = SSOProviderConfig(
             name="google",
-            provider_type="oauth",
+            provider_type="oauth2",
             client_id="test",
             client_secret="secret",
             authorization_url="https://example.com/auth",
             token_url="https://example.com/token",
         )
-        oauth_provider = OAuthProvider(config)
+        oauth_provider = OAuth2Provider(config)
 
         mgr = MagicMock()
         mgr.get_provider.return_value = oauth_provider
