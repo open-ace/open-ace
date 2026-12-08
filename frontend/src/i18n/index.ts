@@ -1955,11 +1955,11 @@ export const translations: Record<Language, Translations> = {
       'Use LDAPS, StartTLS, or explicitly allow plaintext bind. StartTLS cannot be combined with LDAPS.',
     ldapBindPairRequired:
       'bind_dn and bind password must be configured together, or both left empty',
-    ldapBindDnRequired: 'bind_dn is required when service-account search or group mapping is enabled',
+    ldapBindDnRequired:
+      'bind_dn is required when service-account search or group mapping is enabled',
     ldapBindPasswordRequired:
       'bind password is required when service-account search or group mapping is enabled',
-    ldapBindPasswordHint:
-      'Required when bind_dn is set. This password is stored encrypted.',
+    ldapBindPasswordHint: 'Required when bind_dn is set. This password is stored encrypted.',
     ldapTestConnection: 'Test',
     ldapConnectionOk: 'LDAP connection OK',
     ldapConnectionFailed: 'LDAP connection failed',
@@ -5853,8 +5853,10 @@ export const translations: Record<Language, Translations> = {
     ldapTransportInvalid:
       'LDAPS か StartTLS を使用するか、平文バインドを明示的に許可してください。StartTLS は LDAPS と併用できません。',
     ldapBindPairRequired: 'bind_dn と bind パスワードは一緒に設定するか、両方とも空にしてください',
-    ldapBindDnRequired: 'サービスアカウント検索またはグループマッピングが有効な場合、bind_dn は必須です',
-    ldapBindPasswordRequired: 'サービスアカウント検索またはグループマッピングが有効な場合、bind パスワードは必須です',
+    ldapBindDnRequired:
+      'サービスアカウント検索またはグループマッピングが有効な場合、bind_dn は必須です',
+    ldapBindPasswordRequired:
+      'サービスアカウント検索またはグループマッピングが有効な場合、bind パスワードは必須です',
     ldapBindPasswordHint: 'bind_dn を設定する場合に必須。パスワードは暗号化されて保存されます',
     ldapTestConnection: 'テスト',
     ldapConnectionOk: 'LDAP 接続正常',
@@ -8305,7 +8307,8 @@ export const translations: Record<Language, Translations> = {
       'LDAPS 또는 StartTLS를 사용하거나 평문 바인드를 명시적으로 허용하세요. StartTLS는 LDAPS와 함께 사용할 수 없습니다.',
     ldapBindPairRequired: 'bind_dn과 bind 비밀번호는 함께 설정하거나 모두 비워두세요',
     ldapBindDnRequired: '서비스 계정 검색 또는 그룹 매핑이 활성화된 경우 bind_dn이 필요합니다',
-    ldapBindPasswordRequired: '서비스 계정 검색 또는 그룹 매핑이 활성화된 경우 bind 비밀번호가 필요합니다',
+    ldapBindPasswordRequired:
+      '서비스 계정 검색 또는 그룹 매핑이 활성화된 경우 bind 비밀번호가 필요합니다',
     ldapBindPasswordHint: 'bind_dn을 설정할 때 필수입니다. 비밀번호는 암호화되어 저장됩니다',
     ldapTestConnection: '테스트',
     ldapConnectionOk: 'LDAP 연결 정상',
