@@ -1312,9 +1312,7 @@ class LDAPProvider(SSOProvider):
                     )
                     continue
 
-                logger.debug(
-                    f"LDAP group DN match: {mapping.group_dn} matched {matching_dn}"
-                )
+                logger.debug(f"LDAP group DN match: {mapping.group_dn} matched {matching_dn}")
                 logger.info(f"LDAP group mapping: {mapping.group_dn} -> role={target_role}")
                 return RoleMappingResult(role=target_role, action="upgrade")
 
@@ -1378,9 +1376,7 @@ class LDAPProvider(SSOProvider):
             for dn in member_of:
                 if dn_matches(mapping.group_dn, dn):
                     team_ids.append(mapping.target_value)
-                    logger.debug(
-                        f"LDAP group DN match: {mapping.group_dn} matched {dn}"
-                    )
+                    logger.debug(f"LDAP group DN match: {mapping.group_dn} matched {dn}")
                     logger.info(
                         f"LDAP group mapping: {mapping.group_dn} -> team={mapping.target_value}"
                     )

@@ -1920,19 +1920,64 @@ class TestDNMatches:
         [
             # Exact match cases
             ("cn=x", "cn=x", True, "Exact match - simple DN"),
-            ("CN=Admins,ou=Groups", "cn=admins,ou=groups,dc=example,dc=com", True, "Case insensitive prefix match"),
-            ("cn=admins,ou=groups,dc=example,dc=com", "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM", True, "Exact match - case insensitive"),
+            (
+                "CN=Admins,ou=Groups",
+                "cn=admins,ou=groups,dc=example,dc=com",
+                True,
+                "Case insensitive prefix match",
+            ),
+            (
+                "cn=admins,ou=groups,dc=example,dc=com",
+                "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM",
+                True,
+                "Exact match - case insensitive",
+            ),
             # Suffix match cases (valid RDN boundary)
             ("cn=x", "cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - single RDN"),
-            ("cn=x,ou=g", "cn=user,cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - multiple RDNs"),
-            ("ou=admins,dc=example,dc=com", "cn=john,ou=admins,dc=example,dc=com", True, "Valid suffix match - partial DN"),
+            (
+                "cn=x,ou=g",
+                "cn=user,cn=x,ou=g,dc=example,dc=com",
+                True,
+                "Valid suffix match - multiple RDNs",
+            ),
+            (
+                "ou=admins,dc=example,dc=com",
+                "cn=john,ou=admins,dc=example,dc=com",
+                True,
+                "Valid suffix match - partial DN",
+            ),
             # Prefix false match cases (the core issue #3545)
-            ("cn=x", "cn=xy,ou=g,dc=example,dc=com", False, "Prefix false match rejected - cn=x vs cn=xy"),
-            ("cn=adm", "cn=admin,ou=groups,dc=example,dc=com", False, "Prefix false match rejected - cn=adm vs cn=admin"),
-            ("cn=a", "cn=abc,ou=groups,dc=example,dc=com", False, "Prefix false match rejected - cn=a vs cn=abc"),
+            (
+                "cn=x",
+                "cn=xy,ou=g,dc=example,dc=com",
+                False,
+                "Prefix false match rejected - cn=x vs cn=xy",
+            ),
+            (
+                "cn=adm",
+                "cn=admin,ou=groups,dc=example,dc=com",
+                False,
+                "Prefix false match rejected - cn=adm vs cn=admin",
+            ),
+            (
+                "cn=a",
+                "cn=abc,ou=groups,dc=example,dc=com",
+                False,
+                "Prefix false match rejected - cn=a vs cn=abc",
+            ),
             # Incomplete suffix cases
-            ("cn=x,ou=g", "cn=x,ou=groups,dc=example,dc=com", False, "Incomplete suffix - ou=g vs ou=groups"),
-            ("ou=admins", "cn=user,ou=admins_group,dc=example,dc=com", False, "RDN value prefix - ou=admins vs ou=admins_group"),
+            (
+                "cn=x,ou=g",
+                "cn=x,ou=groups,dc=example,dc=com",
+                False,
+                "Incomplete suffix - ou=g vs ou=groups",
+            ),
+            (
+                "ou=admins",
+                "cn=user,ou=admins_group,dc=example,dc=com",
+                False,
+                "RDN value prefix - ou=admins vs ou=admins_group",
+            ),
             # Boundary conditions
             ("", "cn=x,dc=example,dc=com", False, "Empty configured DN"),
             ("cn=x", "", False, "Empty memberOf DN"),
@@ -1951,7 +1996,9 @@ class TestDNMatches:
 
     def test_dn_matches_exact_equality(self):
         """Exact match works regardless of case."""
-        assert dn_matches("cn=admins,ou=groups,dc=example,dc=com", "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM")
+        assert dn_matches(
+            "cn=admins,ou=groups,dc=example,dc=com", "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM"
+        )
         assert dn_matches("cn=test", "cn=test")
 
     def test_dn_matches_suffix_with_rdn_boundary(self):
