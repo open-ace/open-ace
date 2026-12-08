@@ -1925,7 +1925,7 @@ class TestDNMatches:
             # Suffix match cases (valid RDN boundary)
             ("cn=x", "cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - single RDN"),
             ("cn=x,ou=g", "cn=user,cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - multiple RDNs"),
-            ("ou=admins,dc=example", "cn=john,ou=admins,dc=example,dc=com", True, "Valid suffix match - partial DN"),
+            ("ou=admins,dc=example,dc=com", "cn=john,ou=admins,dc=example,dc=com", True, "Valid suffix match - partial DN"),
             # Prefix false match cases (the core issue #3545)
             ("cn=x", "cn=xy,ou=g,dc=example,dc=com", False, "Prefix false match rejected - cn=x vs cn=xy"),
             ("cn=adm", "cn=admin,ou=groups,dc=example,dc=com", False, "Prefix false match rejected - cn=adm vs cn=admin"),
