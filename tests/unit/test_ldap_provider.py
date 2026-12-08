@@ -19,6 +19,7 @@ from app.modules.sso.ldap import (
     LdapGroupMapping,
     LDAPProvider,
     RoleMappingResult,
+    dn_matches,
 )
 from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory, SSOProviderConfig, SSOUser
 
@@ -273,11 +274,14 @@ class TestLDAPGroupMappings:
     # Issue #3541: Additional boundary tests for group mapping
 
     def test_map_groups_to_role_substring_match(self, ldap_provider):
-        """Test that group_dn matching uses substring containment.
+        """Test that group_dn matching uses RDN-boundary-safe suffix matching.
 
-        The code uses `group_dn_lower in dn_lower` which checks if
-        the configured group_dn is a substring of any member_of DN.
-        This allows partial DN matching (e.g., matching by OU).
+        Issue #3545: DN matching now uses exact match or suffix match with RDN boundary.
+        The suffix match ensures that "ou=admins,dc=example" matches
+        "cn=john,ou=admins,dc=example,dc=com" because the memberOf DN ends with
+        ",ou=admins,dc=example" (comma ensures RDN component boundary).
+
+        This prevents false matches like "cn=x" matching "cn=xy,ou=groups".
 
         Issue #3543: bind_dn and client_secret must both be configured for group mapping.
         """
@@ -1902,3 +1906,193 @@ class TestLDAPGroupMappingEnabledProperty:
         )
         provider = LDAPProvider(config)
         assert provider.group_mapping_enabled is False
+
+
+class TestDNMatches:
+    """Tests for the dn_matches function.
+
+    Issue #3545: DN matching with RDN boundary safety.
+    """
+
+    @pytest.mark.parametrize(
+        "configured_dn,member_of_dn,expected_match,description",
+        [
+            # Exact match cases
+            ("cn=x", "cn=x", True, "Exact match - simple DN"),
+            ("CN=Admins,ou=Groups", "cn=admins,ou=groups,dc=example,dc=com", False, "Case insensitive but incomplete match"),
+            ("cn=admins,ou=groups,dc=example,dc=com", "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM", True, "Exact match - case insensitive"),
+            # Suffix match cases (valid RDN boundary)
+            ("cn=x", "cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - single RDN"),
+            ("cn=x,ou=g", "cn=user,cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - multiple RDNs"),
+            ("ou=admins,dc=example", "cn=john,ou=admins,dc=example,dc=com", True, "Valid suffix match - partial DN"),
+            # Prefix false match cases (the core issue #3545)
+            ("cn=x", "cn=xy,ou=g,dc=example,dc=com", False, "Prefix false match rejected - cn=x vs cn=xy"),
+            ("cn=adm", "cn=admin,ou=groups,dc=example,dc=com", False, "Prefix false match rejected - cn=adm vs cn=admin"),
+            ("cn=a", "cn=abc,ou=groups,dc=example,dc=com", False, "Prefix false match rejected - cn=a vs cn=abc"),
+            # Incomplete suffix cases
+            ("cn=x,ou=g", "cn=x,ou=groups,dc=example,dc=com", False, "Incomplete suffix - ou=g vs ou=groups"),
+            ("ou=admins", "cn=user,ou=admins_group,dc=example,dc=com", False, "RDN value prefix - ou=admins vs ou=admins_group"),
+            # Boundary conditions
+            ("", "cn=x,dc=example,dc=com", False, "Empty configured DN"),
+            ("cn=x", "", False, "Empty memberOf DN"),
+            ("   ", "cn=x,dc=example,dc=com", False, "Whitespace-only configured DN"),
+            ("cn=x", "   ", False, "Whitespace-only memberOf DN"),
+            (" cn=x ", "cn=x", True, "Whitespace trimmed - exact match"),
+            (" cn=x ", "cn=x,ou=g,dc=example,dc=com", True, "Whitespace trimmed - suffix match"),
+        ],
+    )
+    def test_dn_matches_parametrized(
+        self, configured_dn: str, member_of_dn: str, expected_match: bool, description: str
+    ):
+        """Verify DN matching with RDN boundary safety."""
+        result = dn_matches(configured_dn, member_of_dn)
+        assert result == expected_match, f"Failed: {description}"
+
+    def test_dn_matches_exact_equality(self):
+        """Exact match works regardless of case."""
+        assert dn_matches("cn=admins,ou=groups,dc=example,dc=com", "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM")
+        assert dn_matches("cn=test", "cn=test")
+
+    def test_dn_matches_suffix_with_rdn_boundary(self):
+        """Suffix match requires RDN boundary (comma separator)."""
+        # Valid suffix with RDN boundary
+        assert dn_matches("ou=groups,dc=example,dc=com", "cn=user,ou=groups,dc=example,dc=com")
+        # Invalid prefix match
+        assert not dn_matches("cn=adm", "cn=admin,ou=groups,dc=example,dc=com")
+
+    def test_dn_matches_prevents_privilege_escalation_scenario(self):
+        """Core issue #3545: short group_dn should not match longer unrelated DNs."""
+        # This is the key scenario from the issue
+        assert not dn_matches("cn=x", "cn=xy,ou=groups,dc=example,dc=com")
+        # But should match valid suffix
+        assert dn_matches("cn=x", "cn=x,ou=groups,dc=example,dc=com")
+
+
+class TestGroupMappingWithDNMatches:
+    """Integration tests for group mapping with new DN matching logic.
+
+    Issue #3545: Verify that map_groups_to_role and map_groups_to_teams
+    use the new RDN-boundary-safe matching.
+    """
+
+    def test_map_groups_to_role_prefix_no_match(self):
+        """Verify prefix false match is rejected in role mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=adm",  # Should NOT match cn=admin
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=admin" - should NOT match "cn=adm"
+        member_of = ["cn=admin,ou=groups,dc=example,dc=com"]
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_map_groups_to_role_valid_suffix_match(self):
+        """Verify valid suffix match works in role mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=x",  # Should match cn=x,ou=groups,...
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=x" as part of the DN - should match
+        member_of = ["cn=x,ou=groups,dc=example,dc=com"]
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role == "manager"
+        assert result.action == "upgrade"
+
+    def test_map_groups_to_teams_prefix_no_match(self):
+        """Verify prefix false match is rejected in team mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=x",  # Should NOT match cn=xy
+                        "target_type": "team",
+                        "target_value": "team-456",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=xy" - should NOT match "cn=x"
+        member_of = ["cn=xy,ou=groups,dc=example,dc=com"]
+        teams = provider.map_groups_to_teams(member_of)
+        assert teams == []
+
+    def test_map_groups_to_teams_valid_suffix_match(self):
+        """Verify valid suffix match works in team mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=x",
+                        "target_type": "team",
+                        "target_value": "team-456",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=x" as suffix - should match
+        member_of = ["cn=x,ou=groups,dc=example,dc=com"]
+        teams = provider.map_groups_to_teams(member_of)
+        assert teams == ["team-456"]
