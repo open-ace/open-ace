@@ -558,11 +558,36 @@ export const SSOSettings: React.FC = () => {
         setRegisterError(t('ldapTransportInvalid', language));
         return;
       }
-      if (
-        (asBool(raw.search_bind_mode) || asBool(raw.group_mapping_enabled)) &&
-        !formData.client_secret?.trim()
-      ) {
+      // Issue #3543: Validate bind_dn and password are configured together
+      const hasBindDn = asString(raw.bind_dn).trim().length > 0;
+      const hasPassword = (formData.client_secret ?? '').trim().length > 0;
+      // When search_bind_mode or group_mapping_enabled is explicitly set to true,
+      // bind_dn and password are required
+      const searchBindEnabled = asBool(raw.search_bind_mode);
+      const groupMappingEnabled = asBool(raw.group_mapping_enabled);
+      if (searchBindEnabled && !hasBindDn) {
+        setRegisterError(t('ldapBindDnRequired', language));
+        return;
+      }
+      if (searchBindEnabled && !hasPassword) {
         setRegisterError(t('ldapBindPasswordRequired', language));
+        return;
+      }
+      if (groupMappingEnabled && !hasBindDn) {
+        setRegisterError(t('ldapBindDnRequired', language));
+        return;
+      }
+      if (groupMappingEnabled && !hasPassword) {
+        setRegisterError(t('ldapBindPasswordRequired', language));
+        return;
+      }
+      // If bind_dn is set, password must be set and vice versa
+      if (hasBindDn && !hasPassword) {
+        setRegisterError(t('ldapBindPairRequired', language));
+        return;
+      }
+      if (hasPassword && !hasBindDn) {
+        setRegisterError(t('ldapBindPairRequired', language));
         return;
       }
     } else {
@@ -755,11 +780,36 @@ export const SSOSettings: React.FC = () => {
         setEditError(t(parsed.error, language));
         return;
       }
-      if (
-        (asBool(raw.search_bind_mode) || asBool(raw.group_mapping_enabled)) &&
-        !editFormData.client_secret?.trim()
-      ) {
+      // Issue #3543: Validate bind_dn and password are configured together
+      const hasBindDn = asString(raw.bind_dn).trim().length > 0;
+      const hasPassword = (editFormData.client_secret ?? '').trim().length > 0;
+      // When search_bind_mode or group_mapping_enabled is explicitly set to true,
+      // bind_dn and password are required
+      const searchBindEnabled = asBool(raw.search_bind_mode);
+      const groupMappingEnabled = asBool(raw.group_mapping_enabled);
+      if (searchBindEnabled && !hasBindDn) {
+        setEditError(t('ldapBindDnRequired', language));
+        return;
+      }
+      if (searchBindEnabled && !hasPassword) {
         setEditError(t('ldapBindPasswordRequired', language));
+        return;
+      }
+      if (groupMappingEnabled && !hasBindDn) {
+        setEditError(t('ldapBindDnRequired', language));
+        return;
+      }
+      if (groupMappingEnabled && !hasPassword) {
+        setEditError(t('ldapBindPasswordRequired', language));
+        return;
+      }
+      // If bind_dn is set, password must be set and vice versa
+      if (hasBindDn && !hasPassword) {
+        setEditError(t('ldapBindPairRequired', language));
+        return;
+      }
+      if (hasPassword && !hasBindDn) {
+        setEditError(t('ldapBindPairRequired', language));
         return;
       }
       ldapParams = parsed.params;
