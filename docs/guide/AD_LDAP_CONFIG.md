@@ -92,6 +92,8 @@ POST /api/sso/providers
 | `allow_plaintext_bind` | No | Explicitly permit `ldap://` without TLS (default: false). Not recommended — credentials cross the network in cleartext |
 | `default_tenant_id` | Recommended | Target tenant for new users |
 | `org_sync_max_runtime_seconds` | No | Maximum runtime for directory sync in seconds. Default: `1800` |
+| `role_demotion_policy` | No | Role demotion policy: `"never"` (default, keep current role when no group matches) or `"on_login"` (demote to `role_demotion_default` on login). Issue #3544 |
+| `role_demotion_default` | No | Default role for demotion when `role_demotion_policy` is `"on_login"`. Default: `"user"`. Set to `null` to keep current role. Issue #3544 |
 
 #### Bind Mode Selection
 
@@ -113,6 +115,42 @@ Open ACE supports two LDAP authentication modes:
 **Important**: `bind_dn` and `bind_password` must be configured together or both left empty. Configuring only one is a configuration error.
 
 Role mappings (`target_type: "role"`) only accept persistable roles: `platform_admin`, `tenant_admin`, `manager`, `user`, `readonly`. Mapping a group to an admin role is refused unless the user already holds an admin role. New users are subject to the tenant's `auto_provision_users` policy: if auto-provisioning is disabled, LDAP first login returns `403 auto_provision_disabled`.
+
+#### Group-to-Role Mapping Behavior
+
+**Issue #3544**: By default, LDAP group-to-role mapping is "upgrade-only" — when a user is removed from a mapped LDAP group, their local role is **not** automatically demoted. This conservative default prevents accidental privilege loss due to LDAP group misconfigurations.
+
+| Scenario | Login Behavior | Directory Sync Behavior |
+|----------|---------------|------------------------|
+| User in mapped group | Role upgraded/maintained | Role unchanged |
+| User NOT in mapped group (`role_demotion_policy=never`) | Role unchanged | Role unchanged |
+| User NOT in mapped group (`role_demotion_policy=on_login`) | Role demoted to `role_demotion_default` | Role unchanged |
+
+**Important**: Role mapping only applies during login. Directory sync (`org_sync_enabled`) does **not** modify user roles — it only creates teams and manages team memberships.
+
+To enable role demotion on login:
+
+```json
+{
+  "extra_params": {
+    "role_demotion_policy": "on_login",
+    "role_demotion_default": "user"
+  }
+}
+```
+
+To keep the current role when no group matches (no demotion):
+
+```json
+{
+  "extra_params": {
+    "role_demotion_policy": "on_login",
+    "role_demotion_default": null
+  }
+}
+```
+
+**Admin role protection**: Demoting a user from an admin role (`platform_admin`, `tenant_admin`) to a non-admin role requires explicit configuration and is logged with `direction: "demotion"`.
 
 #### Test Connection
 
@@ -274,6 +312,8 @@ POST /api/sso/providers
 | `allow_plaintext_bind` | 否 | 显式允许无 TLS 的 `ldap://` 明文绑定（默认 false），凭据会以明文传输，不推荐 |
 | `default_tenant_id` | 推荐 | 新用户的目标租户 |
 | `org_sync_max_runtime_seconds` | 否 | 目录同步最大运行时间秒数。默认：`1800` |
+| `role_demotion_policy` | 否 | 角色降级策略：`"never"`（默认，无组匹配时保持当前角色）或 `"on_login"`（登录时降级到 `role_demotion_default`）。Issue #3544 |
+| `role_demotion_default` | 否 | 当 `role_demotion_policy` 为 `"on_login"` 时的降级目标角色。默认：`"user"`。设为 `null` 可保持当前角色。Issue #3544 |
 
 #### 绑定模式选择
 
@@ -295,6 +335,42 @@ Open ACE 支持两种 LDAP 认证模式：
 **重要**：`bind_dn` 和 `bind_password` 必须成对配置或同时留空。仅配置其中一个是配置错误。
 
 角色映射（`target_type: "role"`）只接受可持久化角色：`platform_admin`、`tenant_admin`、`manager`、`user`、`readonly`；将组映射到管理员角色时，仅当用户已具备管理员角色才会生效。新建用户受租户 `auto_provision_users` 策略约束：若租户关闭自动开通，LDAP 首次登录返回 `403 auto_provision_disabled`。
+
+#### 组→角色映射行为
+
+**Issue #3544**：默认情况下，LDAP 组→角色映射采用「只升不降」策略——当用户从映射的 LDAP 组中移除后，其本地角色**不会**自动降级。此保守默认设置可防止因 LDAP 组配置错误导致的意外权限丢失。
+
+| 场景 | 登录时行为 | 目录同步时行为 |
+|------|-----------|---------------|
+| 用户在映射组内 | 角色升级/保持 | 角色不变 |
+| 用户不在映射组内（`role_demotion_policy=never`） | 角色不变 | 角色不变 |
+| 用户不在映射组内（`role_demotion_policy=on_login`） | 角色降级到 `role_demotion_default` | 角色不变 |
+
+**重要**：角色映射仅在登录时生效。目录同步（`org_sync_enabled`）**不会**修改用户角色——它只创建团队并管理团队成员关系。
+
+启用登录时角色降级：
+
+```json
+{
+  "extra_params": {
+    "role_demotion_policy": "on_login",
+    "role_demotion_default": "user"
+  }
+}
+```
+
+无组匹配时保持当前角色（不降级）：
+
+```json
+{
+  "extra_params": {
+    "role_demotion_policy": "on_login",
+    "role_demotion_default": null
+  }
+}
+```
+
+**管理员角色保护**：将用户从管理员角色（`platform_admin`、`tenant_admin`）降级为非管理员角色需要显式配置，并在审计日志中记录 `direction: "demotion"`。
 
 #### 测试连接
 
