@@ -73,6 +73,15 @@ DEPLOY_HOST=""        # Empty for local mode, required for deploy mode
 DEPLOY_USER=""        # Will be set after checking for openace user
 DEPLOY_PATH=""        # Will be set based on DEPLOY_USER
 
+# Issue #3557: PATH both systemd units must use so package-installed CLI tools
+# (claude, qwen, ...) are resolvable by the scheduler as well as the web worker.
+OPENACE_SERVICE_PATH_DEFAULT="/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+service_path="${OPENACE_SERVICE_PATH:-$OPENACE_SERVICE_PATH_DEFAULT}"
+# sed replacement escapes: backslash first, then '&', then the '|' delimiter.
+service_path_sed="${service_path//\\/\\\\}"
+service_path_sed="${service_path_sed//&/\\&}"
+service_path_sed="${service_path_sed//|/\\|}"
+
 # ============================================================================
 # Python Version Check
 # ============================================================================
@@ -4005,6 +4014,7 @@ configure_scheduler_service() {
     [ -n "$web_unit" ] && [ -f "$web_unit" ] || web_unit="/etc/systemd/system/open-ace.service"
 
     local cs_user cs_group cs_path cs_python cs_home cs_secret cs_workspace cs_security_mode
+    local cs_service_path cs_service_path_sed
     local cs_metrics_port="9091"
     cs_user=$(grep '^User=' "$web_unit" | tail -1 | cut -d= -f2)
     cs_group=$(grep '^Group=' "$web_unit" | tail -1 | cut -d= -f2)
@@ -4016,6 +4026,33 @@ configure_scheduler_service() {
     cs_secret=$(grep '^Environment=SECRET_KEY=' "$web_unit" | tail -1 | cut -d= -f3)
     cs_workspace=$(grep '^Environment=WORKSPACE_BASE_DIR=' "$web_unit" | tail -1 | cut -d= -f3)
     cs_home=$(grep '^Environment=HOME=' "$web_unit" | tail -1 | cut -d= -f3)
+
+    # Issue #3557: inherit the web unit's PATH (drop-in overrides win), then
+    # fall back to the operator override and finally the package default.
+    # Never let an empty value through: an empty PATH hides every CLI.
+    cs_service_path=""
+    if [ -d "$web_unit.d" ] || compgen -G "$web_unit.d/*.conf" >/dev/null 2>&1; then
+        local cs_conf cs_from_conf
+        for cs_conf in "$web_unit.d"/*.conf; do
+            [ -f "$cs_conf" ] || continue
+            cs_from_conf=$( { grep -E '^Environment="?PATH=' "$cs_conf" 2>/dev/null || true; } \
+                            | tail -1 | cut -d= -f3- | tr -d '"' )
+            if [ -n "$cs_from_conf" ]; then
+                cs_service_path="$cs_from_conf"
+            fi
+        done
+    fi
+    if [ -z "$cs_service_path" ]; then
+        cs_service_path=$( { grep -E '^Environment="?PATH=' "$web_unit" 2>/dev/null || true; } \
+                           | tail -1 | cut -d= -f3- | tr -d '"' )
+    fi
+    if [ -z "$cs_service_path" ]; then
+        cs_service_path="${OPENACE_SERVICE_PATH:-$OPENACE_SERVICE_PATH_DEFAULT}"
+    fi
+    cs_service_path_sed="${cs_service_path//\\/\\\\}"
+    cs_service_path_sed="${cs_service_path_sed//&/\\&}"
+    cs_service_path_sed="${cs_service_path_sed//|/\\|}"
+
     # Issue #2654: Inherit OPENACE_SECURITY_MODE from the web service unit
     cs_security_mode=$(grep '^Environment=OPENACE_SECURITY_MODE=' "$web_unit" | tail -1 | cut -d= -f3)
     [ -n "$cs_security_mode" ] || cs_security_mode="production"
@@ -4042,6 +4079,7 @@ configure_scheduler_service() {
         -e "s|__PYTHON__|$cs_python|g" \
         -e "s|__PYTHONPATH__|$cs_pythonpath|g" \
         -e "s|__HOME__|$cs_home|g" \
+        -e "s|__OPENACE_PATH__|$cs_service_path_sed|g" \
         -e "s|__SECRET_KEY__|$cs_secret|g" \
         -e "s|__WORKSPACE_BASE_DIR__|$cs_workspace|g" \
         -e "s|__SECURITY_MODE__|$cs_security_mode|g" \
@@ -4159,6 +4197,7 @@ install_systemd_service() {
         -e "s|__PYTHON__|$python_path|g" \
         -e "s|__PYTHONPATH__|$pg_pythonpath|g" \
         -e "s|__HOME__|$home_dir|g" \
+        -e "s|__OPENACE_PATH__|$service_path_sed|g" \
         -e "s|__SECRET_KEY__|$secret_key|g" \
         -e "s|__OPENACE_ENCRYPTION_KEY__|$enc_key|g" \
         -e "s|__WORKSPACE_BASE_DIR__|$WORKSPACE_BASE_DIR|g" \
@@ -4283,6 +4322,7 @@ install_systemd_service_remote() {
         -e "s|__PYTHON__|$python_path|g" \
         -e "s|__PYTHONPATH__|$pg_pythonpath|g" \
         -e "s|__HOME__|$home_dir|g" \
+        -e "s|__OPENACE_PATH__|$service_path_sed|g" \
         -e "s|__SECRET_KEY__|$secret_key|g" \
         -e "s|__OPENACE_ENCRYPTION_KEY__|$enc_key|g" \
         -e "s|__WORKSPACE_BASE_DIR__|$WORKSPACE_BASE_DIR|g" \
@@ -5475,6 +5515,18 @@ install_local() {
     fi
     # The service must be allowed to invoke the single root-owned launcher.
     if [ -n "$autonomous_service_file" ] && [ -f "$autonomous_service_file" ]; then
+        # Issue #3557: backfill web unit PATH before scheduler re-render
+        # The scheduler inherits its PATH from this unit; an upgraded unit
+        # predating the PATH contract would otherwise leave agents unable to
+        # resolve their CLI. Operators' existing values are left untouched.
+        if ! grep -qE '^Environment="?PATH=' "$autonomous_service_file"; then
+            if grep -q '^Environment=SECRET_KEY=' "$autonomous_service_file"; then
+                sed -i "/^Environment=SECRET_KEY=/a Environment=PATH=$service_path_sed" "$autonomous_service_file"
+            else
+                sed -i "/^\[Service\]/a Environment=PATH=$service_path_sed" "$autonomous_service_file"
+            fi
+        fi
+        # END Issue #3557 PATH backfill
         if grep -q '^NoNewPrivileges=' "$autonomous_service_file"; then
             sed -i 's/NoNewPrivileges=.*/NoNewPrivileges=false/' "$autonomous_service_file"
         else
