@@ -76,16 +76,22 @@ POST /api/sso/providers
 | `base_dn` | Yes | Base DN for user searches |
 | `bind_dn` | Recommended | Service account DN for searches. Must be paired with `bind_password` (stored in `client_secret`) |
 | `bind_password` | If bind_dn set | Stored in `client_secret` (encrypted). Must be paired with `bind_dn` |
+| `user_filter` | No | User search filter template. Supports placeholders `{object_class}`, `{username_attr}`, `{username}`. Default: `(&(objectClass={object_class})({username_attr}={username}))`. Directory sync replaces `{username}` with `*` |
+| `group_filter` | No | Group search filter. Default: `(objectClass=group)` |
+| `group_name_attr` | No | Attribute for group name. Default: `cn` |
+| `group_member_attr` | No | Attribute for group membership. Default: `member` |
 | `username_attr` | No | Attribute for username (default: `sAMAccountName`) |
 | `use_ssl` | No | Use SSL/TLS (default: true for `ldaps://`) |
 | `verify_cert` | No | Verify server certificate (default: true) |
 | `start_tls` | No | Upgrade `ldap://` with StartTLS (default: false). Cannot be combined with `ldaps://`/`use_ssl` |
 | `identity_attr` | No | Stable identity attribute (default: `dn`). AD deployments should set `objectGUID` so OU moves do not break identity |
+| `timeout` | No | LDAP operation timeout in seconds. Default: `30` |
 | `search_bind_mode` | No | Use the service account for user searches. Default is `true` when `bind_dn` + `bind_password` are both configured; otherwise `false` (direct bind mode). Set to `false` explicitly to disable service account search |
 | `group_mapping_enabled` | No | Enable group-to-role/team mapping. Default is `true` when `bind_dn` + `bind_password` + `group_mappings` are all configured; otherwise `false` |
 | `allow_email_linking` | No | Opt-in to linking a directory user to an existing local account by matching email (default: false). Leave off unless directory emails are trusted |
 | `allow_plaintext_bind` | No | Explicitly permit `ldap://` without TLS (default: false). Not recommended — credentials cross the network in cleartext |
 | `default_tenant_id` | Recommended | Target tenant for new users |
+| `org_sync_max_runtime_seconds` | No | Maximum runtime for directory sync in seconds. Default: `1800` |
 
 #### Bind Mode Selection
 
@@ -252,16 +258,22 @@ POST /api/sso/providers
 | `base_dn` | 是 | 用户搜索的 Base DN |
 | `bind_dn` | 推荐 | 用于搜索的服务账户 DN。必须与 `bind_password`（存储在 `client_secret`）成对配置 |
 | `bind_password` | 如果设置了 bind_dn | 存储在 `client_secret`（加密）。必须与 `bind_dn` 成对配置 |
+| `user_filter` | 否 | 用户搜索过滤模板。支持占位符 `{object_class}`、`{username_attr}`、`{username}`。默认：`(&(objectClass={object_class})({username_attr}={username}))`。目录同步时 `{username}` 会替换为 `*` |
+| `group_filter` | 否 | 组搜索过滤条件。默认：`(objectClass=group)` |
+| `group_name_attr` | 否 | 组名称属性。默认：`cn` |
+| `group_member_attr` | 否 | 组成员属性。默认：`member` |
 | `username_attr` | 否 | 用户名属性（默认：`sAMAccountName`） |
 | `use_ssl` | 否 | 使用 SSL/TLS（`ldaps://` 默认为 true） |
 | `verify_cert` | 否 | 验证服务器证书（默认为 true） |
 | `start_tls` | 否 | 对 `ldap://` 连接启用 StartTLS 升级（默认 false），不能与 `ldaps://`/`use_ssl` 同时使用 |
 | `identity_attr` | 否 | 稳定标识属性（默认：`dn`）。AD 环境建议设为 `objectGUID`，避免 OU 移动后身份断裂 |
+| `timeout` | 否 | LDAP 操作超时秒数。默认：`30` |
 | `search_bind_mode` | 否 | 是否用服务账户搜索用户。默认值：当 `bind_dn` + `bind_password` 都配置时为 `true`，否则为 `false`（直接绑定模式）。显式设为 `false` 可禁用服务账户搜索 |
 | `group_mapping_enabled` | 否 | 启用组到角色/团队映射。默认值：当 `bind_dn` + `bind_password` + `group_mappings` 都配置时为 `true`，否则为 `false` |
 | `allow_email_linking` | 否 | 是否允许按 email 将目录用户关联到已有本地账户（默认 false）。仅在目录 email 可信时开启 |
 | `allow_plaintext_bind` | 否 | 显式允许无 TLS 的 `ldap://` 明文绑定（默认 false），凭据会以明文传输，不推荐 |
 | `default_tenant_id` | 推荐 | 新用户的目标租户 |
+| `org_sync_max_runtime_seconds` | 否 | 目录同步最大运行时间秒数。默认：`1800` |
 
 #### 绑定模式选择
 
