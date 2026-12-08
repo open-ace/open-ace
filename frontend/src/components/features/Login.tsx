@@ -262,6 +262,11 @@ export const Login: React.FC = () => {
     fetchSSOConfig();
   }, []);
 
+  // Issue #3540: Derive LDAP/OAuth providers from ssoProviders.
+  // These must be defined BEFORE the useEffect that depends on them.
+  const ldapProviders = ssoProviders.filter((provider) => provider.type === 'ldap');
+  const oauthProviders = ssoProviders.filter((provider) => provider.type !== 'ldap');
+
   // Issue #3540: Auto-select single LDAP provider
   useEffect(() => {
     if (!ssoLoading && ldapProviders.length === 1 && !selectedLdapProvider) {
@@ -404,9 +409,7 @@ export const Login: React.FC = () => {
       </svg>
     );
   };
-
-  const ldapProviders = ssoProviders.filter((provider) => provider.type === 'ldap');
-  const oauthProviders = ssoProviders.filter((provider) => provider.type !== 'ldap');
+  // ldapProviders and oauthProviders are derived early (see line ~267)
 
   return (
     <div className="login-page">
@@ -482,7 +485,9 @@ export const Login: React.FC = () => {
               {/* Provider selector: show dropdown for multiple providers, auto-select for single */}
               {ldapProviders.length > 1 ? (
                 <div className="login-form-group">
-                  <label htmlFor="ldap-provider">{getTranslation('ldapSelectProvider', language)}</label>
+                  <label htmlFor="ldap-provider">
+                    {getTranslation('ldapSelectProvider', language)}
+                  </label>
                   <select
                     id="ldap-provider"
                     value={selectedLdapProvider || ''}
@@ -500,7 +505,10 @@ export const Login: React.FC = () => {
               ) : (
                 <div className="login-form-group">
                   <small className="d-block text-muted mb-2">
-                    {getTranslation('ldapUsingProvider', language).replace('{provider}', ldapProviders[0]?.name || '')}
+                    {getTranslation('ldapUsingProvider', language).replace(
+                      '{provider}',
+                      ldapProviders[0]?.name ?? ''
+                    )}
                   </small>
                 </div>
               )}
