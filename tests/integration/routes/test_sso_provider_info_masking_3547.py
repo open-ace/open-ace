@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import g, Flask
+from flask import Flask, g
 
 project_root = str(Path(__file__).resolve().parent.parent.parent)
 if project_root not in sys.path:
@@ -146,7 +146,7 @@ def _make_mock_tenant(tenant_id: int, slug: str, status: str = "active"):
     tenant.id = tenant_id
     tenant.slug = slug
     tenant.status = status
-    tenant.is_active.return_value = (status == "active")
+    tenant.is_active.return_value = status == "active"
     return tenant
 
 
@@ -170,9 +170,7 @@ def test_unauthenticated_response_no_tenant_id(client_unauthenticated, sso_manag
     assert "tenant_id" not in provider
 
 
-def test_unauthenticated_tenant_slug_filter_no_tenant_id(
-    client_unauthenticated, sso_manager
-):
+def test_unauthenticated_tenant_slug_filter_no_tenant_id(client_unauthenticated, sso_manager):
     """Issue #3547: Unauthenticated tenant_slug filter should not expose tenant_id."""
     mock_tenant = _make_mock_tenant(1, "acme-corp", "active")
 
@@ -193,9 +191,7 @@ def test_unauthenticated_tenant_slug_filter_no_tenant_id(
         assert "tenant_id" not in provider
 
 
-def test_unauthenticated_only_returns_active_providers(
-    client_unauthenticated, sso_manager
-):
+def test_unauthenticated_only_returns_active_providers(client_unauthenticated, sso_manager):
     """Issue #3547: Unauthenticated requests should only return active providers."""
     _create_provider(sso_manager, "active-provider", is_active=True)
     _create_provider(sso_manager, "inactive-provider", is_active=False)
@@ -221,9 +217,7 @@ def test_unauthenticated_returns_empty_predefined(client_unauthenticated, sso_ma
     assert data["predefined"] == []
 
 
-def test_unauthenticated_no_params_returns_platform_only(
-    client_unauthenticated, sso_manager
-):
+def test_unauthenticated_no_params_returns_platform_only(client_unauthenticated, sso_manager):
     """Issue #3547: Unauthenticated no params should return only platform-level providers."""
     _create_provider(sso_manager, "platform-provider", tenant_id=None, is_active=True)
     _create_provider(sso_manager, "tenant-provider", tenant_id=1, is_active=True)
@@ -238,9 +232,7 @@ def test_unauthenticated_no_params_returns_platform_only(
     assert "tenant-provider" not in provider_names
 
 
-def test_unauthenticated_tenant_slug_not_found_returns_empty(
-    client_unauthenticated, sso_manager
-):
+def test_unauthenticated_tenant_slug_not_found_returns_empty(client_unauthenticated, sso_manager):
     """Issue #3547: Unauthenticated with invalid tenant_slug should return empty list."""
     with patch(
         "app.services.tenant_service.TenantService.get_tenant_by_slug",
@@ -253,9 +245,7 @@ def test_unauthenticated_tenant_slug_not_found_returns_empty(
         assert data["registered"] == []
 
 
-def test_unauthenticated_tenant_slug_inactive_returns_empty(
-    client_unauthenticated, sso_manager
-):
+def test_unauthenticated_tenant_slug_inactive_returns_empty(client_unauthenticated, sso_manager):
     """Issue #3547: Unauthenticated with inactive tenant should return empty list."""
     mock_tenant = _make_mock_tenant(1, "inactive-tenant", "suspended")
 
@@ -280,9 +270,7 @@ def test_authenticated_response_includes_tenant_id(client_authenticated, sso_man
     data = resp.get_json()
     assert len(data["registered"]) >= 1
 
-    tenant_provider = next(
-        (p for p in data["registered"] if p["name"] == "tenant-provider"), None
-    )
+    tenant_provider = next((p for p in data["registered"] if p["name"] == "tenant-provider"), None)
     assert tenant_provider is not None
     assert "tenant_id" in tenant_provider
     assert tenant_provider["tenant_id"] == 1
@@ -321,9 +309,7 @@ def test_ldap_provider_returned_correctly(client_unauthenticated, sso_manager):
     assert resp.status_code == 200
 
     data = resp.get_json()
-    ldap_provider = next(
-        (p for p in data["registered"] if p["name"] == "ldap-provider"), None
-    )
+    ldap_provider = next((p for p in data["registered"] if p["name"] == "ldap-provider"), None)
     assert ldap_provider is not None
     assert ldap_provider["type"] == "ldap"
     assert ldap_provider["is_enabled"]  # Check truthiness
