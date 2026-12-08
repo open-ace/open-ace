@@ -198,7 +198,9 @@ def api_login():
     return jsonify({"error": token_or_error}), 401
 
 
-def _try_ldap_login(username: str, password: str, provider_name: str) -> tuple[dict | None, str | None, dict | None]:
+def _try_ldap_login(
+    username: str, password: str, provider_name: str
+) -> tuple[dict | None, str | None, dict | None]:
     """Try to authenticate against a specific LDAP provider.
 
     Issue #3538: Distinguishes between credential errors (401, counts toward
@@ -245,8 +247,7 @@ def _try_ldap_login(username: str, password: str, provider_name: str) -> tuple[d
     # Check if provider is active
     provider_info = sso_manager.list_providers()
     provider_active = any(
-        p.get("name") == provider_name and p.get("is_active")
-        for p in provider_info
+        p.get("name") == provider_name and p.get("is_active") for p in provider_info
     )
     if not provider_active:
         logger.warning(f"LDAP provider {provider_name} is not active")
@@ -267,9 +268,7 @@ def _try_ldap_login(username: str, password: str, provider_name: str) -> tuple[d
 
             # Credential error - count toward lockout
             if result.error_category == SSOErrorCategory.CREDENTIAL:
-                logger.debug(
-                    f"LDAP auth failed for {username} via {provider_name}: {result.error}"
-                )
+                logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
                 return None, None, {"code": 401, "error": "invalid_credentials"}
 
             # Unknown error category - treat as directory error (conservative)
@@ -282,9 +281,7 @@ def _try_ldap_login(username: str, password: str, provider_name: str) -> tuple[d
 
             # Fallback: treat credential-related errors as credential errors
             if result.error in ("invalid_credentials", "user_not_found"):
-                logger.debug(
-                    f"LDAP auth failed for {username} via {provider_name}: {result.error}"
-                )
+                logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
                 return None, None, {"code": 401, "error": "invalid_credentials"}
 
             logger.debug(f"LDAP auth failed for {username} via {provider_name}: {result.error}")
@@ -330,19 +327,13 @@ def _try_ldap_login(username: str, password: str, provider_name: str) -> tuple[d
 
             email_linking_enabled = _allow_email_linking(provider_name)
             if email_linking_enabled:
-                existing_user = user_repo.get_user_by_email(
-                    sso_user.email, include_deleted=False
-                )
+                existing_user = user_repo.get_user_by_email(sso_user.email, include_deleted=False)
                 if existing_user:
-                    if provider_tenant_id is not None and existing_user.get(
-                        "tenant_id"
-                    ) not in (
+                    if provider_tenant_id is not None and existing_user.get("tenant_id") not in (
                         None,
                         int(provider_tenant_id),
                     ):
-                        logger.warning(
-                            "LDAP email match refused: user belongs to another tenant"
-                        )
+                        logger.warning("LDAP email match refused: user belongs to another tenant")
                         return None, None, {"code": 403, "error": "tenant_mismatch"}
                     user_id = existing_user.get("id")
                     email_linked = True
@@ -623,10 +614,10 @@ def api_ldap_login():
             error_message="provider_name_required",
             details={"method": "ldap", "denied_reason": "missing_provider_name"},
         )
-        return jsonify({
-            "error": "provider_name_required",
-            "message": "请选择要登录的 LDAP 目录"
-        }), 400
+        return (
+            jsonify({"error": "provider_name_required", "message": "请选择要登录的 LDAP 目录"}),
+            400,
+        )
 
     # Enforce the same lockout policy as local password login (Issue #3505 B3).
     is_locked, lockout_msg = _check_login_lockout(username)
@@ -721,18 +712,22 @@ def api_ldap_login():
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
             error_message=error.get("error"),
-            details={"method": "ldap", "denied_reason": error.get("error"), "provider_name": provider_name},
+            details={
+                "method": "ldap",
+                "denied_reason": error.get("error"),
+                "provider_name": provider_name,
+            },
         )
         if error.get("error") == "invalid_provider":
-            return jsonify({
-                "error": "invalid_provider",
-                "message": "指定的 LDAP 目录不存在或不可用"
-            }), 400
+            return (
+                jsonify({"error": "invalid_provider", "message": "指定的 LDAP 目录不存在或不可用"}),
+                400,
+            )
         elif error.get("error") == "invalid_provider_type":
-            return jsonify({
-                "error": "invalid_provider_type",
-                "message": "指定的目录不是 LDAP 类型"
-            }), 400
+            return (
+                jsonify({"error": "invalid_provider_type", "message": "指定的目录不是 LDAP 类型"}),
+                400,
+            )
         return jsonify({"error": error.get("error", "Invalid provider")}), 400
 
     if error and error.get("code") == 403:
@@ -746,7 +741,11 @@ def api_ldap_login():
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
             error_message=error.get("error"),
-            details={"method": "ldap", "denied_reason": error.get("error"), "provider_name": provider_name},
+            details={
+                "method": "ldap",
+                "denied_reason": error.get("error"),
+                "provider_name": provider_name,
+            },
         )
         return jsonify({"error": error.get("error", "Access denied")}), 403
 
@@ -762,7 +761,11 @@ def api_ldap_login():
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
             error_message="directory_error",
-            details={"method": "ldap", "error_type": error.get("error"), "provider_name": provider_name},
+            details={
+                "method": "ldap",
+                "error_type": error.get("error"),
+                "provider_name": provider_name,
+            },
         )
         return jsonify({"error": "Authentication service temporarily unavailable"}), 503
 
