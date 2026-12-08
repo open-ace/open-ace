@@ -102,7 +102,7 @@ def api_login():
     client_ip = _get_client_ip(request)
 
     # Issue #3546: Check both IP rate limit and username lockout
-    is_allowed, rate_limit_error = _check_login_lockout_with_ip(username, client_ip)
+    is_allowed, rate_limit_error, denied_reason = _check_login_lockout_with_ip(username, client_ip)
     if not is_allowed:
         # Log the blocked attempt
         audit_logger.log_action(
@@ -113,7 +113,7 @@ def api_login():
             user_agent=request.headers.get("User-Agent", ""),
             success=False,
             error_message="rate_limited",
-            details={"denied_reason": "ip_rate_limit" if "Too many" in (rate_limit_error or "") else "username_locked"},
+            details={"denied_reason": denied_reason},
         )
         # Return 429 for rate limiting (both IP and username lockout)
         return jsonify({"error": rate_limit_error or "Too many failed attempts. Please try again later."}), 429
@@ -217,14 +217,23 @@ def api_login():
         return response
 
     # Issue #3546: Handle login failure
-    # Distinguish between policy denial (account disabled) and credential error
-    is_policy_denial = token_or_error == "Account is disabled"
+    # Distinguish between policy denial, system error, and credential error
+    # Policy denials and system errors should NOT count toward IP failure
+    policy_denial_messages = {"Account is disabled"}
+    system_error_messages = {"Failed to create session"}
+    is_credential_error = (
+        token_or_error not in policy_denial_messages
+        and token_or_error not in system_error_messages
+    )
 
-    # Only record IP failure for credential errors (not policy denials)
-    if not is_policy_denial:
+    # Only record IP failure for credential errors (not policy denials or system errors)
+    if is_credential_error:
         _record_ip_login_failure(client_ip)
 
     # Log failed login attempt
+    denied_reason = "invalid_credentials" if is_credential_error else (
+        "account_disabled" if token_or_error in policy_denial_messages else "system_error"
+    )
     audit_logger.log_action(
         action=AuditAction.LOGIN_FAILED,
         username=username,
@@ -233,7 +242,7 @@ def api_login():
         user_agent=request.headers.get("User-Agent", ""),
         success=False,
         error_message=token_or_error,
-        details={"denied_reason": "account_disabled" if is_policy_denial else "invalid_credentials"},
+        details={"denied_reason": denied_reason},
     )
 
     # Issue #3546: Return unified 401 for all failures (prevent enumeration)
@@ -673,7 +682,7 @@ def api_ldap_login():
     client_ip = _get_client_ip(request)
 
     # Issue #3546: Check both IP rate limit and username lockout
-    is_allowed, rate_limit_error = _check_login_lockout_with_ip(username, client_ip)
+    is_allowed, rate_limit_error, denied_reason = _check_login_lockout_with_ip(username, client_ip)
     if not is_allowed:
         # Log the blocked attempt
         audit_logger.log_action(
@@ -686,7 +695,7 @@ def api_ldap_login():
             error_message="rate_limited",
             details={
                 "method": "ldap",
-                "denied_reason": "ip_rate_limit" if "Too many" in (rate_limit_error or "") else "username_locked",
+                "denied_reason": denied_reason,
             },
         )
         # Return 429 for rate limiting (both IP and username lockout)

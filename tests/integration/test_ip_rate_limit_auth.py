@@ -122,23 +122,163 @@ class TestLDAPLoginIPRateLimit:
 class TestResponseCodeUnification:
     """Tests for response code unification to prevent enumeration."""
 
-    def test_ip_rate_limit_returns_429(self, client):
+    def test_ip_rate_limit_returns_429(self, client, tmp_db):
         """IP rate limit should return 429."""
-        # This would be tested with actual Flask client
-        # For now, we verify the expected behavior
-        pass
+        from app.services import auth_service
+        from app.services.auth_service import _get_ip_rate_limiter, _record_ip_login_failure
 
-    def test_username_lockout_returns_429(self, client):
+        auth_service._security_settings_cache.clear()
+
+        # Mock low threshold
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(
+                "app.services.auth_service._get_ip_rate_limit_settings",
+                lambda: {
+                    "max_ip_failures": 2,
+                    "window_seconds": 300,
+                    "whitelist": [],
+                },
+            )
+            auth_service._ip_login_rate_limiter = None
+
+            limiter = _get_ip_rate_limiter()
+            limiter.clear()
+
+            # Record failures to trigger IP rate limit
+            _record_ip_login_failure("127.0.0.1")
+            _record_ip_login_failure("127.0.0.1")
+
+            # Try to login - should be rate limited
+            response = client.post(
+                "/auth/login",
+                json={"username": "testuser", "password": "testpass"},
+            )
+            assert response.status_code == 429
+            assert "Too many" in response.get_json()["error"]
+
+    def test_username_lockout_returns_429(self, client, tmp_db):
         """Username lockout should return 429."""
-        pass
+        from app.services import auth_service
+        from app.services.auth_service import (
+            _get_ip_rate_limiter,
+            _record_failed_login,
+        )
+        from app.repositories.user_repo import UserRepository
 
-    def test_credential_error_returns_401(self, client):
+        auth_service._security_settings_cache.clear()
+
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(
+                "app.services.auth_service._get_ip_rate_limit_settings",
+                lambda: {
+                    "max_ip_failures": 20,
+                    "window_seconds": 300,
+                    "whitelist": [],
+                },
+            )
+            auth_service._ip_login_rate_limiter = None
+            limiter = _get_ip_rate_limiter()
+            limiter.clear()
+
+            # Create test user
+            user_repo = UserRepository()
+            user_repo.create_user(
+                username="lockeduser",
+                email="locked@test.com",
+                password_hash="$2b$12$test_hash",
+                role="user",
+            )
+
+            # Record failures to trigger username lockout
+            # Default max_login_attempts is 5
+            for _ in range(5):
+                _record_failed_login("lockeduser")
+
+            # Try to login - should be locked
+            response = client.post(
+                "/auth/login",
+                json={"username": "lockeduser", "password": "wrongpass"},
+            )
+            assert response.status_code == 429
+            assert "Too many" in response.get_json()["error"]
+
+    def test_credential_error_returns_401(self, client, tmp_db):
         """Credential error should return 401."""
-        pass
+        from app.services import auth_service
+        from app.services.auth_service import _get_ip_rate_limiter
+        from app.repositories.user_repo import UserRepository
 
-    def test_policy_denial_returns_401(self, client):
-        """Policy denial should return 401 (not 403)."""
-        pass
+        auth_service._security_settings_cache.clear()
+
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(
+                "app.services.auth_service._get_ip_rate_limit_settings",
+                lambda: {
+                    "max_ip_failures": 20,
+                    "window_seconds": 300,
+                    "whitelist": [],
+                },
+            )
+            auth_service._ip_login_rate_limiter = None
+            limiter = _get_ip_rate_limiter()
+            limiter.clear()
+
+            # Create test user
+            user_repo = UserRepository()
+            user_repo.create_user(
+                username="validuser",
+                email="valid@test.com",
+                password_hash="$2b$12$test_hash",
+                role="user",
+            )
+
+            # Try wrong password
+            response = client.post(
+                "/auth/login",
+                json={"username": "validuser", "password": "wrongpass"},
+            )
+            assert response.status_code == 401
+            assert "Invalid username or password" in response.get_json()["error"]
+
+    def test_policy_denial_returns_401(self, client, tmp_db):
+        """Policy denial (account disabled) should return 401 (not 403)."""
+        from app.services import auth_service
+        from app.services.auth_service import _get_ip_rate_limiter
+        from app.repositories.user_repo import UserRepository
+
+        auth_service._security_settings_cache.clear()
+
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(
+                "app.services.auth_service._get_ip_rate_limit_settings",
+                lambda: {
+                    "max_ip_failures": 20,
+                    "window_seconds": 300,
+                    "whitelist": [],
+                },
+            )
+            auth_service._ip_login_rate_limiter = None
+            limiter = _get_ip_rate_limiter()
+            limiter.clear()
+
+            # Create disabled user
+            user_repo = UserRepository()
+            user_id = user_repo.create_user(
+                username="disableduser",
+                email="disabled@test.com",
+                password_hash="$2b$12$test_hash",
+                role="user",
+            )
+            # Disable the user
+            user_repo.update_user(user_id=user_id, is_active=False)
+
+            # Try to login - should be denied with 401 (not 403)
+            response = client.post(
+                "/auth/login",
+                json={"username": "disableduser", "password": "testpass"},
+            )
+            assert response.status_code == 401
+            assert "Invalid username or password" in response.get_json()["error"]
 
 
 class TestWhitelistExemption:

@@ -305,7 +305,7 @@ class TestCheckLoginLockoutWithIP:
     """Tests for combined lockout check."""
 
     def test_both_checks_pass(self):
-        """Should return (True, None) when both checks pass."""
+        """Should return (True, None, None) when both checks pass."""
         from app.services.auth_service import _check_login_lockout_with_ip
         import app.services.auth_service as auth_module
 
@@ -323,12 +323,13 @@ class TestCheckLoginLockoutWithIP:
                 "app.services.auth_service._check_login_lockout",
                 return_value=(False, None),
             ):
-                is_allowed, error = _check_login_lockout_with_ip("testuser", "192.168.1.1")
+                is_allowed, error, denied_reason = _check_login_lockout_with_ip("testuser", "192.168.1.1")
                 assert is_allowed is True
                 assert error is None
+                assert denied_reason is None
 
     def test_ip_rate_limit_triggered(self):
-        """Should return (False, error) when IP rate limit triggers."""
+        """Should return (False, error, 'ip_rate_limit') when IP rate limit triggers."""
         from app.services.auth_service import _check_login_lockout_with_ip, _get_ip_rate_limiter, _record_ip_login_failure
         import app.services.auth_service as auth_module
 
@@ -346,12 +347,13 @@ class TestCheckLoginLockoutWithIP:
             _record_ip_login_failure("192.168.1.1")
             _record_ip_login_failure("192.168.1.1")
 
-            is_allowed, error = _check_login_lockout_with_ip("testuser", "192.168.1.1")
+            is_allowed, error, denied_reason = _check_login_lockout_with_ip("testuser", "192.168.1.1")
             assert is_allowed is False
             assert "Too many" in error
+            assert denied_reason == "ip_rate_limit"
 
     def test_username_lockout_triggered(self):
-        """Should return (False, error) when username lockout triggers."""
+        """Should return (False, error, 'username_locked') when username lockout triggers."""
         from app.services.auth_service import _check_login_lockout_with_ip
         import app.services.auth_service as auth_module
 
@@ -369,6 +371,7 @@ class TestCheckLoginLockoutWithIP:
                 "app.services.auth_service._check_login_lockout",
                 return_value=(True, "Account temporarily locked"),
             ):
-                is_allowed, error = _check_login_lockout_with_ip("lockeduser", "192.168.1.1")
+                is_allowed, error, denied_reason = _check_login_lockout_with_ip("lockeduser", "192.168.1.1")
                 assert is_allowed is False
                 assert "locked" in error.lower()
+                assert denied_reason == "username_locked"

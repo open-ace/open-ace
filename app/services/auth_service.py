@@ -662,9 +662,7 @@ def _check_ip_rate_limit(ip: str) -> tuple[bool, str | None]:
     if limiter.is_allowed(normalized_ip):
         return True, None
 
-    settings = _get_ip_rate_limit_settings()
-    window_minutes = settings["window_seconds"] // 60
-    return False, f"Too many failed attempts. Please try again later."
+    return False, "Too many failed attempts. Please try again later."
 
 
 def _record_ip_login_failure(ip: str) -> None:
@@ -679,7 +677,7 @@ def _record_ip_login_failure(ip: str) -> None:
     logger.debug(f"Recorded login failure for IP: {normalized_ip}")
 
 
-def _check_login_lockout_with_ip(username: str, ip: str) -> tuple[bool, str | None]:
+def _check_login_lockout_with_ip(username: str, ip: str) -> tuple[bool, str | None, str | None]:
     """Combined check for both IP rate limit and username lockout.
 
     This is the recommended entry point for login endpoints.
@@ -690,21 +688,22 @@ def _check_login_lockout_with_ip(username: str, ip: str) -> tuple[bool, str | No
         ip: Client IP address.
 
     Returns:
-        tuple[bool, str | None]: (is_allowed, error_message).
-        Returns (True, None) if both checks pass.
-        Returns (False, error_message) if either check fails.
+        tuple[bool, str | None, str | None]: (is_allowed, error_message, denied_reason).
+        Returns (True, None, None) if both checks pass.
+        Returns (False, error_message, "ip_rate_limit") if IP rate limit triggers.
+        Returns (False, error_message, "username_locked") if username lockout triggers.
     """
     # Check IP rate limit first (fast, in-memory)
     ip_allowed, ip_error = _check_ip_rate_limit(ip)
     if not ip_allowed:
-        return False, ip_error
+        return False, ip_error, "ip_rate_limit"
 
     # Check username lockout (database query)
     is_locked, lockout_error = _check_login_lockout(username)
     if is_locked:
-        return False, lockout_error
+        return False, lockout_error, "username_locked"
 
-    return True, None
+    return True, None, None
 
 
 # Session token expiration default (overridden by security_settings DB)
