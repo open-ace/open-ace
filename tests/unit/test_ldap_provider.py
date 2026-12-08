@@ -277,15 +277,15 @@ class TestLDAPGroupMappings:
         """Test that group_dn matching uses RDN-boundary-safe suffix matching.
 
         Issue #3545: DN matching now uses exact match or suffix match with RDN boundary.
-        The suffix match ensures that "ou=admins,dc=example" matches
+        The suffix match ensures that "ou=admins,dc=example,dc=com" matches
         "cn=john,ou=admins,dc=example,dc=com" because the memberOf DN ends with
-        ",ou=admins,dc=example" (comma ensures RDN component boundary).
+        ",ou=admins,dc=example,dc=com" (comma ensures RDN component boundary).
 
         This prevents false matches like "cn=x" matching "cn=xy,ou=groups".
 
         Issue #3543: bind_dn and client_secret must both be configured for group mapping.
         """
-        # Create a config where group_dn is a substring of member_of
+        # Create a config where group_dn is a valid suffix of member_of
         config = SSOProviderConfig(
             name="test_ldap",
             provider_type="ldap",
@@ -299,8 +299,9 @@ class TestLDAPGroupMappings:
                 "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group mapping
                 "group_mappings": [
                     {
-                        # This is a substring of the full member_of DN
-                        "group_dn": "ou=admins,dc=example",
+                        # This is a valid suffix of the full member_of DN
+                        # "cn=john,ou=admins,dc=example,dc=com" ends with ",ou=admins,dc=example,dc=com"
+                        "group_dn": "ou=admins,dc=example,dc=com",
                         "target_type": "role",
                         "target_value": "manager",
                         "priority": 10,
@@ -310,10 +311,10 @@ class TestLDAPGroupMappings:
         )
         provider = LDAPProvider(config)
 
-        # member_of contains the full DN, which includes the substring
+        # member_of contains the full DN, which ends with the group_dn suffix
         member_of = ["cn=john,ou=admins,dc=example,dc=com"]
         result = provider.map_groups_to_role(member_of, current_role="user")
-        # The substring match should work
+        # The valid suffix match should work
         assert result.role == "manager"
         assert result.action == "upgrade"
 

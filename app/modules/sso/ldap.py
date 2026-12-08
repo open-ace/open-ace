@@ -136,10 +136,7 @@ def dn_matches(configured_dn: str, member_of_dn: str) -> bool:
 
     # 4. Middle inclusion: memberOf contains ",configured_dn,"
     # Example: "ou=admins" matches "cn=john,ou=admins,dc=example"
-    if suffix + "," in member_lower:
-        return True
-
-    return False
+    return suffix + "," in member_lower
 
 
 @dataclass
