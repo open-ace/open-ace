@@ -18,6 +18,8 @@ StandardError=journal
 Environment=AI_TOKEN_WEB_PORT=__PORT__
 Environment=AI_TOKEN_WEB_HOST=__HOST__
 Environment=HOME=__HOME__
+# Issue #3557: single PATH contract shared with openace-scheduler.service
+Environment=PATH=__OPENACE_PATH__
 Environment=SECRET_KEY=__SECRET_KEY__
 Environment=OPENACE_ENCRYPTION_KEY=__OPENACE_ENCRYPTION_KEY__
 Environment=WORKSPACE_BASE_DIR=__WORKSPACE_BASE_DIR__
