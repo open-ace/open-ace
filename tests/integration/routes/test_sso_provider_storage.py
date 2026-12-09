@@ -521,7 +521,7 @@ def test_ldap_test_connection_skips_oauth_only_checks(client, sso_manager):
             self.bind_password = None
             self.search_bind_mode = False
 
-        def test_connection(self):
+        def test_connection(self):  # allow-no-assert: internal mock method
             return (True, None)
 
     fake_provider = FakeLDAPProvider()
@@ -750,7 +750,7 @@ def test_ldap_test_connection_direct_bind_mode_server_reachable(client, sso_mana
             self.bind_password = None
             self.search_bind_mode = False
 
-        def test_connection(self):
+        def test_connection(self):  # allow-no-assert: internal mock method
             # Direct bind mode: socket reachable
             return (True, None)
 
@@ -801,7 +801,7 @@ def test_ldap_test_connection_direct_bind_mode_server_unreachable(client, sso_ma
             self.bind_password = None
             self.search_bind_mode = False
 
-        def test_connection(self):
+        def test_connection(self):  # allow-no-assert: internal mock method
             # Server unreachable
             return (False, "Server unreachable: connection refused")
 
@@ -854,7 +854,7 @@ def test_ldap_test_connection_service_account_bind_and_search_success(client, ss
             self.bind_password = "bind-password"
             self.search_bind_mode = True
 
-        def test_connection(self):
+        def test_connection(self):  # allow-no-assert: internal mock method
             # Service account bind + search success
             return (True, None)
 
@@ -908,7 +908,7 @@ def test_ldap_test_connection_service_account_search_failed(client, sso_manager)
             self.bind_password = "bind-password"
             self.search_bind_mode = True
 
-        def test_connection(self):
+        def test_connection(self):  # allow-no-assert: internal mock method
             # Bind succeeded but search failed
             return (False, "Service account search failed: insufficient access rights")
 
@@ -961,7 +961,7 @@ def test_ldap_test_connection_search_bind_mode_false_with_service_account(client
             self.bind_password = "bind-password"
             self.search_bind_mode = False  # Explicitly false
 
-        def test_connection(self):
+        def test_connection(self):  # allow-no-assert: internal mock method
             # Direct mode: only socket test
             return (True, None)
 
@@ -1015,7 +1015,7 @@ def test_ldap_test_connection_mixed_config_error(client, sso_manager):
             self.bind_password = None  # Missing
             self.search_bind_mode = False
 
-        def test_connection(self):
+        def test_connection(self):  # allow-no-assert: internal mock method
             # Should return mixed config error
             return (False, "bind_dn and bind_password must be configured together")
 

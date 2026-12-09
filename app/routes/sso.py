@@ -1492,7 +1492,9 @@ def test_provider_connection(provider_name: str):
                 # Direct bind mode (no service account or search_bind_mode=False) skips permission tests
                 has_bind_dn = bool(provider.bind_dn)
                 has_password = bool(provider.bind_password)
-                is_direct_bind_mode = not provider.search_bind_mode or not (has_bind_dn and has_password)
+                is_direct_bind_mode = not provider.search_bind_mode or not (
+                    has_bind_dn and has_password
+                )
 
                 # Build result entry
                 ldap_result = {

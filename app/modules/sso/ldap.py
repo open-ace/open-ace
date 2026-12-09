@@ -178,7 +178,9 @@ class LDAPTestResult:
 
     success: bool
     error: str | None = None
-    details: dict[str, Any] | None = None  # Contains skipped, bind_status, search_status, reachable, etc.
+    details: dict[str, Any] | None = (
+        None  # Contains skipped, bind_status, search_status, reachable, etc.
+    )
 
 
 # Valid values for role_demotion_policy
