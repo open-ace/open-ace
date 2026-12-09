@@ -408,6 +408,8 @@ def sanitize_config_for_audit(config: dict[str, Any]) -> dict[str, Any]:
     """
     Sanitize provider configuration for audit logging.
 
+    Issue #3573: Also mask sensitive fields at the top level, not just in extra_params.
+
     Args:
         config: Provider configuration dict.
 
@@ -419,27 +421,88 @@ def sanitize_config_for_audit(config: dict[str, Any]) -> dict[str, Any]:
 
     sanitized = config.copy()
 
-    # Mask client_secret
+    # Mask client_secret (already handled, kept for clarity)
     if "client_secret" in sanitized:
-        sanitized["client_secret"] = "***"
+        sanitized["client_secret"] = SANITIZED_PLACEHOLDER
+
+    # Issue #3573: Mask sensitive fields at top level
+    # Order: check whitelist first, then check sensitive keywords
+    for key in list(sanitized.keys()):
+        # Skip if already handled or in whitelist
+        if key in NON_SENSITIVE_TOP_LEVEL_FIELDS:
+            continue
+        if key == "extra_params":
+            continue
+
+        value = sanitized[key]
+        # Skip if value is None or empty string (no sensitive data to leak)
+        if value is None or value == "":
+            continue
+
+        # Check if field is a certificate field
+        if key in CERT_FIELDS:
+            sanitized[key] = SANITIZED_PLACEHOLDER
+            continue
+
+        # Check if field name contains sensitive keywords
+        if any(kw in key.lower() for kw in SENSITIVE_KEYWORDS):
+            sanitized[key] = SANITIZED_PLACEHOLDER
 
     # Check extra_params for sensitive fields
     # Issue #3551: Also mask SAML certificate fields which are stored in extra_params
     extra_params = sanitized.get("extra_params", {})
     if isinstance(extra_params, dict):
-        sensitive_keywords = ["api_key", "private_key", "token", "secret", "password", "credential"]
         for key in list(extra_params.keys()):
-            if any(kw in key.lower() for kw in sensitive_keywords):
-                extra_params[key] = "***"
+            if any(kw in key.lower() for kw in SENSITIVE_KEYWORDS):
+                extra_params[key] = SANITIZED_PLACEHOLDER
         # Issue #3551: Mask SAML certificate fields
         # These fields are not covered by sensitive_keywords but contain sensitive certificates
-        for cert_field in ("idp_certificate", "idp_x509_cert", "x509cert"):
+        for cert_field in CERT_FIELDS:
             if cert_field in extra_params:
-                extra_params[cert_field] = "***"
+                extra_params[cert_field] = SANITIZED_PLACEHOLDER
         sanitized["extra_params"] = extra_params
 
     return sanitized
 
+
+# Issue #3573: Sensitive field constants for audit sanitization
+# These constants are shared by sanitize_config_for_audit and _filter_sanitized_values
+# to ensure consistent handling of sensitive fields.
+
+# Sensitive keywords for partial matching in field names.
+# Adding new keywords requires ensuring they won't accidentally match non-sensitive fields
+# (e.g., "key" would match "api_key_id" incorrectly).
+SENSITIVE_KEYWORDS = [
+    "api_key",
+    "private_key",
+    "token",
+    "secret",
+    "password",
+    "credential",
+]
+
+# Certificate fields for exact matching.
+# SAML-related certificate fields; adding new fields requires exact field name match.
+CERT_FIELDS = ["idp_certificate", "idp_x509_cert", "x509cert"]
+
+# Non-sensitive top-level fields whitelist for false-positive prevention.
+# Adding new fields requires: (1) no sensitive keywords in name (2) non-sensitive config
+# (3) needed for audit log troubleshooting.
+NON_SENSITIVE_TOP_LEVEL_FIELDS = [
+    "client_id",
+    "redirect_uri",
+    "scope",
+    "authorization_url",
+    "token_url",
+    "userinfo_url",
+    "issuer_url",
+    "name",
+    "provider_type",
+    "display_name",
+    "is_enabled",
+    "tenant_id",
+    "extra_params",
+]
 
 # Issue #3551: Placeholder value used by sanitize_config_for_audit
 SANITIZED_PLACEHOLDER = "***"
@@ -456,6 +519,8 @@ def _filter_sanitized_values(
     submits these placeholder values unchanged, we should skip updating those
     fields to preserve the original values.
 
+    Issue #3573: Also filter top-level sensitive fields.
+
     Args:
         existing_config: The existing provider configuration from database.
         submitted_data: The submitted update data from frontend.
@@ -466,8 +531,27 @@ def _filter_sanitized_values(
     """
     filtered = submitted_data.copy()
     skipped_fields: list[str] = []
-    sensitive_keywords = ["api_key", "private_key", "token", "secret", "password", "credential"]
-    cert_fields = ["idp_certificate", "idp_x509_cert", "x509cert"]
+
+    # Issue #3573: Filter top-level sensitive fields
+    keys_to_remove = []
+    for key in list(filtered.keys()):
+        if key == "extra_params":
+            continue  # Handled separately below
+        if key in NON_SENSITIVE_TOP_LEVEL_FIELDS:
+            continue  # Non-sensitive field, keep as-is
+        if filtered[key] != SANITIZED_PLACEHOLDER:
+            continue  # Not a placeholder, keep as-is
+
+        # Check if this field is sensitive
+        is_sensitive = any(kw in key.lower() for kw in SENSITIVE_KEYWORDS)
+        is_cert = key in CERT_FIELDS
+        if is_sensitive or is_cert:
+            keys_to_remove.append(key)
+            if key in existing_config:
+                skipped_fields.append(key)
+
+    for key in keys_to_remove:
+        del filtered[key]
 
     # Filter extra_params
     if "extra_params" in filtered and isinstance(filtered["extra_params"], dict):
@@ -478,8 +562,8 @@ def _filter_sanitized_values(
             for key in list(extra_params.keys()):
                 if extra_params[key] == SANITIZED_PLACEHOLDER:
                     # Check if this field should be filtered
-                    is_sensitive = any(kw in key.lower() for kw in sensitive_keywords)
-                    is_cert = key in cert_fields
+                    is_sensitive = any(kw in key.lower() for kw in SENSITIVE_KEYWORDS)
+                    is_cert = key in CERT_FIELDS
                     if is_sensitive or is_cert:
                         # Skip this field - keep existing value
                         keys_to_remove.append(key)
