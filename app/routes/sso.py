@@ -421,19 +421,73 @@ def sanitize_config_for_audit(config: dict[str, Any]) -> dict[str, Any]:
     # Mask client_secret
     if "client_secret" in sanitized:
         sanitized["client_secret"] = "***"
-    if "idp_x509_cert" in sanitized:
-        sanitized["idp_x509_cert"] = "***"
 
     # Check extra_params for sensitive fields
+    # Issue #3551: Also mask SAML certificate fields which are stored in extra_params
     extra_params = sanitized.get("extra_params", {})
     if isinstance(extra_params, dict):
         sensitive_keywords = ["api_key", "private_key", "token", "secret", "password", "credential"]
         for key in list(extra_params.keys()):
             if any(kw in key.lower() for kw in sensitive_keywords):
                 extra_params[key] = "***"
+        # Issue #3551: Mask SAML certificate fields
+        # These fields are not covered by sensitive_keywords but contain sensitive certificates
+        for cert_field in ("idp_certificate", "idp_x509_cert", "x509cert"):
+            if cert_field in extra_params:
+                extra_params[cert_field] = "***"
         sanitized["extra_params"] = extra_params
 
     return sanitized
+
+
+# Issue #3551: Placeholder value used by sanitize_config_for_audit
+SANITIZED_PLACEHOLDER = "***"
+
+
+def _filter_sanitized_values(
+    existing_config: dict[str, Any],
+    submitted_data: dict[str, Any],
+) -> tuple[dict[str, Any], list[str]]:
+    """Filter out sanitized placeholder values from submitted data.
+
+    Issue #3551: When a provider is edited, the GET detail endpoint returns
+    sanitized values (e.g., "***" for sensitive fields). If the frontend
+    submits these placeholder values unchanged, we should skip updating those
+    fields to preserve the original values.
+
+    Args:
+        existing_config: The existing provider configuration from database.
+        submitted_data: The submitted update data from frontend.
+
+    Returns:
+        tuple: (filtered_data, skipped_fields) where filtered_data has placeholder
+               values removed, and skipped_fields lists which fields were filtered.
+    """
+    filtered = submitted_data.copy()
+    skipped_fields: list[str] = []
+    sensitive_keywords = ["api_key", "private_key", "token", "secret", "password", "credential"]
+    cert_fields = ["idp_certificate", "idp_x509_cert", "x509cert"]
+
+    # Filter extra_params
+    if "extra_params" in filtered and isinstance(filtered["extra_params"], dict):
+        extra_params = filtered["extra_params"]
+        existing_extra = existing_config.get("extra_params", {})
+        if isinstance(existing_extra, dict):
+            keys_to_remove = []
+            for key in list(extra_params.keys()):
+                if extra_params[key] == SANITIZED_PLACEHOLDER:
+                    # Check if this field should be filtered
+                    is_sensitive = any(kw in key.lower() for kw in sensitive_keywords)
+                    is_cert = key in cert_fields
+                    if is_sensitive or is_cert:
+                        # Skip this field - keep existing value
+                        keys_to_remove.append(key)
+                        if key in existing_extra:
+                            skipped_fields.append(f"extra_params.{key}")
+            for key in keys_to_remove:
+                del extra_params[key]
+
+    return filtered, skipped_fields
 
 
 def _validate_ldap_target_tenants(
@@ -750,6 +804,9 @@ def get_provider_detail(provider_name: str):
         is_predefined = predefined_config is not None
 
         # Build response (exclude client_secret)
+        # Issue #3551: Add has_client_secret to indicate if a password exists
+        # This allows frontend to determine if an empty password field is acceptable
+        has_client_secret = bool(config_data.get("client_secret"))
         response = {
             "name": row["name"],
             "type": row["provider_type"],
@@ -757,6 +814,7 @@ def get_provider_detail(provider_name: str):
             "is_predefined": is_predefined,
             "tenant_id": row.get("tenant_id"),
             "client_id": config_data.get("client_id", ""),
+            "has_client_secret": has_client_secret,
             "redirect_uri": config_data.get("redirect_uri"),
             "scope": config_data.get("scope", []),
             "authorization_url": config_data.get("authorization_url", ""),
@@ -1037,31 +1095,41 @@ def update_provider(provider_name: str):
     else:
         logger.warning(f"Update provider {provider_name} without updated_at (old client)")
 
+    # Issue #3551: Filter out sanitized placeholder values before merging
+    # This prevents "***" values from overwriting real configuration
+    filtered_data, skipped_sanitized_fields = _filter_sanitized_values(existing_config, data)
+    if skipped_sanitized_fields:
+        logger.info(
+            "Skipping sanitized placeholder values for provider %s: %s",
+            provider_name,
+            skipped_sanitized_fields,
+        )
+
     # Merge configuration (keep existing values for fields not provided)
     new_config = existing_config.copy()
 
     # Issue #1826 F6: Only update client_secret if provided in request
     # This avoids unnecessary re-encryption (Fernet IV churn) and audit noise
     has_new_secret = False
-    if data.get("client_id"):
-        new_config["client_id"] = data["client_id"]
-    if data.get("client_secret"):
-        new_config["client_secret"] = data["client_secret"]
+    if filtered_data.get("client_id"):
+        new_config["client_id"] = filtered_data["client_id"]
+    if filtered_data.get("client_secret"):
+        new_config["client_secret"] = filtered_data["client_secret"]
         has_new_secret = True
-    if "redirect_uri" in data:
-        new_config["redirect_uri"] = data["redirect_uri"]
-    if "scope" in data:
-        new_config["scope"] = data["scope"]
-    if "authorization_url" in data:
-        new_config["authorization_url"] = data["authorization_url"]
-    if "token_url" in data:
-        new_config["token_url"] = data["token_url"]
-    if "userinfo_url" in data:
-        new_config["userinfo_url"] = data["userinfo_url"]
-    if "issuer_url" in data:
-        new_config["issuer_url"] = data["issuer_url"]
-    if "extra_params" in data:
-        new_config["extra_params"] = data["extra_params"]
+    if "redirect_uri" in filtered_data:
+        new_config["redirect_uri"] = filtered_data["redirect_uri"]
+    if "scope" in filtered_data:
+        new_config["scope"] = filtered_data["scope"]
+    if "authorization_url" in filtered_data:
+        new_config["authorization_url"] = filtered_data["authorization_url"]
+    if "token_url" in filtered_data:
+        new_config["token_url"] = filtered_data["token_url"]
+    if "userinfo_url" in filtered_data:
+        new_config["userinfo_url"] = filtered_data["userinfo_url"]
+    if "issuer_url" in filtered_data:
+        new_config["issuer_url"] = filtered_data["issuer_url"]
+    if "extra_params" in filtered_data:
+        new_config["extra_params"] = filtered_data["extra_params"]
 
     # Transport security check for LDAP providers on update too (Issue #3505).
     provider_type = existing.get("provider_type") or new_config.get("provider_type")
@@ -1157,18 +1225,22 @@ def update_provider(provider_name: str):
             del get_sso_manager()._providers[provider_name]
 
     # Audit log
+    audit_details: dict[str, Any] = {
+        "operation": "update",
+        "provider_name": provider_name,
+        "auto_enabled": was_disabled,
+        "changes": sanitize_config_for_audit(new_config),
+    }
+    # Issue #3551: Log skipped sanitized fields for transparency
+    if skipped_sanitized_fields:
+        audit_details["skipped_sanitized_fields"] = skipped_sanitized_fields
     get_audit_logger().log(
         action=AuditAction.SYSTEM_CONFIG_CHANGE.value,
         user_id=g.user_id,
         username=g.user.get("username"),
         resource_type="sso_provider",
         resource_id=provider_name,
-        details={
-            "operation": "update",
-            "provider_name": provider_name,
-            "auto_enabled": was_disabled,
-            "changes": sanitize_config_for_audit(new_config),
-        },
+        details=audit_details,
         ip_address=_get_client_ip(),
     )
 

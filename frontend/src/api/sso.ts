@@ -47,6 +47,7 @@ export interface RegisterProviderRequest {
 export interface SSOProviderDetail extends SSOProvider {
   tenant_id?: number;
   extra_params?: Record<string, unknown>;
+  has_client_secret?: boolean; // Issue #3551: Indicates if provider has saved password
   created_at?: string;
   updated_at?: string;
 }
