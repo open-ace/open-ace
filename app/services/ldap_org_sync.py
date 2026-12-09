@@ -22,9 +22,9 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any
 
+from app.modules.governance.audit_logger import AuditLogger, AuditSeverity
 from app.modules.sso.manager import SSOManager
 from app.modules.workspace.collaboration import CollaborationManager
-from app.modules.governance.audit_logger import AuditLogger, AuditSeverity
 from app.repositories.database import Database, release_postgresql_connection
 from app.repositories.user_repo import UserRepository
 
@@ -468,10 +468,12 @@ class LdapOrgSyncService:
                     # Mark as scheduled immediately to prevent duplicate scheduling
                     # from subsequent ticks while this tick is still processing
                     self.__class__._last_scheduled_sync_at[provider_name] = now
-                    providers_to_sync.append({
-                        "name": provider_name,
-                        "tenant_id": config.get("org_sync_tenant_id"),
-                    })
+                    providers_to_sync.append(
+                        {
+                            "name": provider_name,
+                            "tenant_id": config.get("org_sync_tenant_id"),
+                        }
+                    )
             finally:
                 self._schedule_lock.release()  # Release immediately after collection
 
@@ -504,9 +506,7 @@ class LdapOrgSyncService:
                 # Advisory lock conflict: another sync is in progress for this provider.
                 # The timestamp was already updated during collection, so the next
                 # scheduled sync will wait for the interval.
-                logger.info(
-                    f"Scheduled sync skipped for {provider_name}: sync already running"
-                )
+                logger.info(f"Scheduled sync skipped for {provider_name}: sync already running")
             except Exception as e:
                 logger.exception(f"Scheduled LDAP sync failed for {provider_name}: {e}")
 

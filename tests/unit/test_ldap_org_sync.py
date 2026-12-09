@@ -581,7 +581,7 @@ class TestAuditLog:
 
     def test_manual_sync_writes_audit_log(self):
         """Manual sync should write an audit log entry."""
-        from app.services.ldap_org_sync import _write_ldap_sync_audit_log, SyncStatus
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
 
         result = LdapOrgSyncResult(
             tenant_id=1,
@@ -603,9 +603,7 @@ class TestAuditLog:
         mock_db = MagicMock()
         mock_logger = MagicMock()
 
-        with patch(
-            "app.services.ldap_org_sync.AuditLogger", return_value=mock_logger
-        ):
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
             _write_ldap_sync_audit_log(
                 result=result,
                 trigger="manual",
@@ -627,7 +625,7 @@ class TestAuditLog:
 
     def test_scheduled_sync_writes_audit_log(self):
         """Scheduled sync should write an audit log entry with scheduler as user."""
-        from app.services.ldap_org_sync import _write_ldap_sync_audit_log, SyncStatus
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
 
         result = LdapOrgSyncResult(
             tenant_id=1,
@@ -642,9 +640,7 @@ class TestAuditLog:
         mock_db = MagicMock()
         mock_logger = MagicMock()
 
-        with patch(
-            "app.services.ldap_org_sync.AuditLogger", return_value=mock_logger
-        ):
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
             _write_ldap_sync_audit_log(
                 result=result,
                 trigger="scheduled",
@@ -661,7 +657,7 @@ class TestAuditLog:
 
     def test_audit_log_contains_stats(self):
         """Audit log details should contain sync statistics."""
-        from app.services.ldap_org_sync import _write_ldap_sync_audit_log, SyncStatus
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
 
         result = LdapOrgSyncResult(
             tenant_id=1,
@@ -686,9 +682,7 @@ class TestAuditLog:
         mock_db = MagicMock()
         mock_logger = MagicMock()
 
-        with patch(
-            "app.services.ldap_org_sync.AuditLogger", return_value=mock_logger
-        ):
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
             _write_ldap_sync_audit_log(
                 result=result,
                 trigger="manual",
@@ -714,7 +708,7 @@ class TestAuditLog:
 
     def test_audit_log_on_failure(self):
         """Failed sync should write audit log with error message."""
-        from app.services.ldap_org_sync import _write_ldap_sync_audit_log, SyncStatus
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
 
         result = LdapOrgSyncResult(
             tenant_id=1,
@@ -728,9 +722,7 @@ class TestAuditLog:
         mock_db = MagicMock()
         mock_logger = MagicMock()
 
-        with patch(
-            "app.services.ldap_org_sync.AuditLogger", return_value=mock_logger
-        ):
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
             _write_ldap_sync_audit_log(
                 result=result,
                 trigger="manual",
@@ -747,7 +739,7 @@ class TestAuditLog:
 
     def test_audit_log_severity_by_status(self):
         """Different sync status should result in different severity levels."""
-        from app.services.ldap_org_sync import _write_ldap_sync_audit_log, SyncStatus
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
 
         mock_db = MagicMock()
 
@@ -760,9 +752,7 @@ class TestAuditLog:
             finished_at="2024-01-01T00:01:00",
         )
         mock_logger = MagicMock()
-        with patch(
-            "app.services.ldap_org_sync.AuditLogger", return_value=mock_logger
-        ):
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
             _write_ldap_sync_audit_log(
                 result=result_success,
                 trigger="manual",
@@ -781,9 +771,7 @@ class TestAuditLog:
             finished_at="2024-01-01T00:01:00",
         )
         mock_logger = MagicMock()
-        with patch(
-            "app.services.ldap_org_sync.AuditLogger", return_value=mock_logger
-        ):
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
             _write_ldap_sync_audit_log(
                 result=result_partial,
                 trigger="manual",
@@ -803,9 +791,7 @@ class TestAuditLog:
             finished_at="2024-01-01T00:01:00",
         )
         mock_logger = MagicMock()
-        with patch(
-            "app.services.ldap_org_sync.AuditLogger", return_value=mock_logger
-        ):
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
             _write_ldap_sync_audit_log(
                 result=result_failed,
                 trigger="manual",
@@ -945,13 +931,9 @@ class TestSchedulerLock:
 
         # Set last sync to 30 minutes ago
         now = datetime.now(timezone.utc).replace(tzinfo=None)
-        LdapOrgSyncService._last_scheduled_sync_at["test-provider"] = now - timedelta(
-            minutes=30
-        )
+        LdapOrgSyncService._last_scheduled_sync_at["test-provider"] = now - timedelta(minutes=30)
 
-        with patch.object(
-            svc, "_get_ldap_config", return_value=self._mock_config(interval=60)
-        ):
+        with patch.object(svc, "_get_ldap_config", return_value=self._mock_config(interval=60)):
             with patch.object(svc, "sync_org") as mock_sync:
                 result = svc.maybe_sync_from_scheduler()
 
