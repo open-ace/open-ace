@@ -192,7 +192,9 @@ If search fails (e.g., "Service account search failed"), the service account lac
 1. Fill `server_url` and `base_dn`; configure TLS (LDAPS or `ldap://` + `start_tls`). Cleartext
    binds require `allow_plaintext_bind: true`.
 1. Enter the bind DN and bind password. The password is stored encrypted as `client_secret`
-   and is never shown again.
+   and is never shown again. When editing an existing LDAP provider, you can leave the
+   password field empty to keep the previously saved password—only enter a new password
+   when explicitly rotating credentials (Issue #3551).
 1. Use **Test** next to the provider in the provider list. A green result requires
    `ldap_connection` and `base_dn` to pass.
 1. Sign out and use the **Domain account** form on the login page. **Select the
@@ -481,6 +483,7 @@ curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管
 1. 填写 `server_url` 与 `base_dn`，并配置 TLS（LDAPS 或 `ldap://` + `start_tls`）；明文绑定
    必须显式设置 `allow_plaintext_bind: true`。
 3. 填写 Bind DN 与 Bind 密码。密码会作为 `client_secret` 加密保存，不会再次明文展示。
+   编辑已有 LDAP provider 时，密码字段可留空以保留原密码——仅在显式轮换凭据时输入新密码（Issue #3551）。
 4. 在 provider 列表点击 **测试**；只有 `ldap_connection` 与 `base_dn` 通过才视为连接正常。
 5. 退出登录后在登录页使用 **域账号登录** 表单；**从下拉菜单选择目标 LDAP 目录**
    （若存在多个 provider），若仅配置一个 provider 则会自动选择。密码仅发送到用户

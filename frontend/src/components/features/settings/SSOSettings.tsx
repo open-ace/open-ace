@@ -348,6 +348,8 @@ export const SSOSettings: React.FC = () => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [editClientSecretConfirm, setEditClientSecretConfirm] = useState('');
   const [editLdapGroupMappings, setEditLdapGroupMappings] = useState('[]');
+  // Issue #3551: Track if provider has existing client_secret for edit validation
+  const [editHasClientSecret, setEditHasClientSecret] = useState(false);
   const [editFormData, setEditFormData] = useState<UpdateProviderRequest>({
     client_id: '',
     client_secret: '',
@@ -748,6 +750,8 @@ export const SSOSettings: React.FC = () => {
       });
       setEditClientSecretConfirm('');
       setEditLdapGroupMappings(groupMappingsText(detail.extra_params));
+      // Issue #3551: Store has_client_secret for edit validation
+      setEditHasClientSecret(detail.has_client_secret ?? false);
       setProviderDetail(detail);
     } catch (err) {
       console.error('Failed to fetch provider detail for edit:', err);
@@ -799,7 +803,8 @@ export const SSOSettings: React.FC = () => {
         setEditError(t('ldapBindDnRequired', language));
         return;
       }
-      if (searchBindEnabled && !hasPassword) {
+      // Issue #3551: If has existing password and password field is empty, allow keeping old password
+      if (searchBindEnabled && !hasPassword && !editHasClientSecret) {
         setEditError(t('ldapBindPasswordRequired', language));
         return;
       }
@@ -807,12 +812,14 @@ export const SSOSettings: React.FC = () => {
         setEditError(t('ldapBindDnRequired', language));
         return;
       }
-      if (groupMappingEnabled && !hasPassword) {
+      // Issue #3551: If has existing password and password field is empty, allow keeping old password
+      if (groupMappingEnabled && !hasPassword && !editHasClientSecret) {
         setEditError(t('ldapBindPasswordRequired', language));
         return;
       }
-      // If bind_dn is set, password must be set and vice versa
-      if (hasBindDn && !hasPassword) {
+      // If bind_dn is set, password must be set (new) OR existing password must be available
+      // Issue #3551: Allow keeping existing password when editing
+      if (hasBindDn && !hasPassword && !editHasClientSecret) {
         setEditError(t('ldapBindPairRequired', language));
         return;
       }

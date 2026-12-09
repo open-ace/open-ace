@@ -631,8 +631,12 @@ class SAMLProvider(SSOProvider):
         return False
 
     def _configured_certificates(self) -> list[str]:
-        values = self.config.extra_params.get("idp_x509_cert") or self.config.extra_params.get(
-            "x509cert"
+        # Issue #3551: Support idp_certificate field name used by frontend
+        # Read order: idp_certificate -> idp_x509_cert -> x509cert -> metadata
+        values = (
+            self.config.extra_params.get("idp_certificate")
+            or self.config.extra_params.get("idp_x509_cert")
+            or self.config.extra_params.get("x509cert")
         )
         if not values:
             metadata = self._load_idp_metadata()
