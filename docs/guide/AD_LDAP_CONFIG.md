@@ -231,6 +231,24 @@ Manual sync:
 POST /api/admin/ldap/corporate-ad/sync
 ```
 
+#### Sync Audit Logging
+
+All LDAP organization sync operations are recorded in the audit log with action `ldap_org_sync`. Each audit entry includes:
+
+- **Trigger**: `manual` (triggered via API) or `scheduled` (triggered by scheduler)
+- **Provider name**: The LDAP provider that was synced
+- **Tenant ID**: Target tenant for the sync
+- **Status**: `success`, `partial`, or `failed`
+- **Statistics**: Groups/users seen, teams created/updated, users created/linked/updated, memberships added/removed
+- **Counts**: Warnings, errors, and conflicts encountered during sync
+- **Severity**: `info` for success, `warning` for partial, `error` for failed
+
+Query audit logs for LDAP sync operations:
+
+```bash
+GET /api/admin/audit-logs?action=ldap_org_sync
+```
+
 ### Security Considerations
 
 - Always use LDAPS (or `ldap://` with `start_tls: true`) in production to protect credentials. Cleartext `ldap://` binds require the explicit `allow_plaintext_bind: true` opt-in
@@ -465,6 +483,24 @@ POST /api/auth/ldap/login
 
 ```bash
 POST /api/admin/ldap/corporate-ad/sync
+```
+
+#### 同步审计日志
+
+所有 LDAP 组织同步操作都会记录到审计日志，操作类型为 `ldap_org_sync`。每条审计记录包含：
+
+- **触发方式**：`manual`（通过 API 触发）或 `scheduled`（由调度器触发）
+- **Provider 名称**：同步的 LDAP provider
+- **租户 ID**：同步的目标租户
+- **状态**：`success`（成功）、`partial`（部分成功）或 `failed`（失败）
+- **统计数据**：看到的组/用户数、创建/更新的团队数、创建/链接/更新的用户数、添加/移除的成员关系数
+- **计数**：同步过程中遇到的警告、错误和冲突数量
+- **严重级别**：成功为 `info`，部分成功为 `warning`，失败为 `error`
+
+查询 LDAP 同步审计日志：
+
+```bash
+GET /api/admin/audit-logs?action=ldap_org_sync
 ```
 
 ### 安全考虑

@@ -2057,6 +2057,7 @@ def api_sync_ldap_org(provider_name: str):
             LdapOrgSyncService,
             SyncAlreadyRunningError,
             SyncStatus,
+            _write_ldap_sync_audit_log,
         )
 
         service = LdapOrgSyncService()
@@ -2075,6 +2076,16 @@ def api_sync_ldap_org(provider_name: str):
                 return jsonify({"error": "LDAP provider not found in tenant"}), 404
 
         result = service.sync_org(provider_name=provider_name, tenant_id=tenant_id)
+
+        # Write audit log for manual sync (Issue #3549)
+        _write_ldap_sync_audit_log(
+            result=result,
+            trigger="manual",
+            user_id=g.user_id,
+            username=g.user.get("username") if g.user else None,
+            db=service.db,
+        )
+
         success = result.status == SyncStatus.SUCCESS
         response = {"success": success, "result": result.to_dict()}
         if result.status == SyncStatus.FAILED:
