@@ -1,8 +1,8 @@
 # Active Directory / LDAP Configuration — Active Directory / LDAP 配置
 
-[English](#english) | [中文](#中文)
+[English](#english) | [中文](#%E4%B8%AD%E6%96%87)
 
----
+______________________________________________________________________
 
 ## English
 
@@ -100,12 +100,14 @@ POST /api/sso/providers
 Open ACE supports two LDAP authentication modes:
 
 **Service Account Search Mode (Recommended)**
+
 - **Use case**: Hierarchical OU structures, Active Directory environments, group mapping required
 - **Configuration**: Set `bind_dn` + `bind_password` (stored in `client_secret`)
 - **Behavior**: The system first binds as the service account to search for the user DN, then binds as the user to verify the password
 - **Default**: Automatically enabled when `bind_dn` and `bind_password` are both configured
 
 **Direct Bind Mode**
+
 - **Use case**: Flat OU structures, simple OpenLDAP deployments
 - **Configuration**: Only `base_dn` and `username_attr` required
 - **Behavior**: User DN is constructed as `<username_attr>=<username>,<base_dn>` and used directly for binding
@@ -170,14 +172,16 @@ For LDAP providers, the top-level `success` is advisory only. Check `results[]` 
 | Direct Bind | No `bind_dn`/`bind_password` or `search_bind_mode=false` | Tests socket connectivity only (no permission validation) |
 
 **Direct Bind Mode**: When `skipped: true` appears in `ldap_connection` result, the test only verified that the server is reachable. Permission tests are skipped because:
+
 - No service account is configured, or
 - `search_bind_mode` is explicitly set to `false`
 
 The result `success: true` with `skipped: true` means the server is reachable but permission validity cannot be confirmed. Ensure your `username_attr` and `base_dn` allow user DN construction from the username.
 
 **Service Account Mode**: The test verifies both:
+
 1. Service account can bind
-2. Service account has search permission on `base_dn`
+1. Service account has search permission on `base_dn`
 
 If search fails (e.g., "Service account search failed"), the service account lacks read permissions. Contact your AD/LDAP administrator to grant appropriate permissions.
 
@@ -185,18 +189,18 @@ If search fails (e.g., "Service account search failed"), the service account lac
 
 1. In **Settings → SSO**, add a provider with type **LDAP / Active Directory** and a unique
    provider name. Reusing a name owned by another tenant is rejected with HTTP 409.
-2. Fill `server_url` and `base_dn`; configure TLS (LDAPS or `ldap://` + `start_tls`). Cleartext
+1. Fill `server_url` and `base_dn`; configure TLS (LDAPS or `ldap://` + `start_tls`). Cleartext
    binds require `allow_plaintext_bind: true`.
-3. Enter the bind DN and bind password. The password is stored encrypted as `client_secret`
+1. Enter the bind DN and bind password. The password is stored encrypted as `client_secret`
    and is never shown again.
-4. Use **Test** next to the provider in the provider list. A green result requires
+1. Use **Test** next to the provider in the provider list. A green result requires
    `ldap_connection` and `base_dn` to pass.
-5. Sign out and use the **Domain account** form on the login page. One form covers all enabled
+1. Sign out and use the **Domain account** form on the login page. One form covers all enabled
    LDAP providers; the backend tries them in order.
-6. If directory sync is enabled, `default_tenant_id` and `org_sync_tenant_id` must stay inside
+1. If directory sync is enabled, `default_tenant_id` and `org_sync_tenant_id` must stay inside
    your tenant unless you are a platform administrator. Tenant admins receive HTTP 403 when
    pointing them at another tenant.
-7. LDAP providers cannot be reset to defaults via the API (HTTP 409); edit individual fields
+1. LDAP providers cannot be reset to defaults via the API (HTTP 409); edit individual fields
    instead. Invalid legacy `group_mappings` values load as an empty array with a warning.
 
 #### LDAP Login
@@ -259,7 +263,7 @@ GET /api/admin/audit-logs?action=ldap_org_sync
 - Keep `allow_email_linking` disabled unless directory-controlled email attributes are trusted; an email match binds the directory identity onto an existing local account
 - Directory sync fails closed: if a full paged snapshot cannot be read, no users are deactivated and the run is marked FAILED with a recorded error
 
----
+______________________________________________________________________
 
 ## 中文
 
@@ -357,12 +361,14 @@ POST /api/sso/providers
 Open ACE 支持两种 LDAP 认证模式：
 
 **服务账号搜索模式（推荐）**
+
 - **适用场景**：分层 OU 结构、Active Directory 环境、需要组映射
 - **配置要求**：设置 `bind_dn` + `bind_password`（存储在 `client_secret`）
 - **行为**：系统先以服务账号绑定搜索用户 DN，再以用户身份绑定验证密码
 - **默认值**：当 `bind_dn` 和 `bind_password` 都配置时自动启用
 
 **直接绑定模式**
+
 - **适用场景**：扁平 OU 结构、OpenLDAP 简单部署
 - **配置要求**：仅需 `base_dn` 和 `username_attr`
 - **行为**：用户 DN 通过 `<username_attr>=<username>,<base_dn>` 构造，直接用于绑定
@@ -427,14 +433,16 @@ curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管
 | 直接绑定模式 | 无 `bind_dn`/`bind_password` 或 `search_bind_mode=false` | 仅测试 socket 连通性（不验证权限） |
 
 **直接绑定模式**：当 `ldap_connection` 结果中出现 `skipped: true` 时，表示测试仅验证了服务器可达性。权限测试被跳过，原因如下：
+
 - 未配置服务账号，或
 - `search_bind_mode` 显式设置为 `false`
 
 `success: true` 配合 `skipped: true` 表示服务器可达但无法确认权限有效性。请确保 `username_attr` 和 `base_dn` 允许从用户名构造用户 DN。
 
 **服务账号模式**：测试验证以下两项：
+
 1. 服务账号能够 bind
-2. 服务账号对 `base_dn` 有搜索权限
+1. 服务账号对 `base_dn` 有搜索权限
 
 若搜索失败（如 "Service account search failed"），表示服务账号缺少读取权限。请联系 AD/LDAP 管理员授予适当权限。
 
@@ -442,15 +450,15 @@ curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管
 
 1. 在 **设置 → SSO** 中新增类型为 **LDAP / Active Directory** 的 provider，并使用唯一名称；
    使用其他租户已占用的名称会被拒绝（HTTP 409）。
-2. 填写 `server_url` 与 `base_dn`，并配置 TLS（LDAPS 或 `ldap://` + `start_tls`）；明文绑定
+1. 填写 `server_url` 与 `base_dn`，并配置 TLS（LDAPS 或 `ldap://` + `start_tls`）；明文绑定
    必须显式设置 `allow_plaintext_bind: true`。
-3. 填写 Bind DN 与 Bind 密码。密码会作为 `client_secret` 加密保存，不会再次明文展示。
-4. 在 provider 列表点击 **测试**；只有 `ldap_connection` 与 `base_dn` 通过才视为连接正常。
-5. 退出登录后在登录页使用 **域账号登录** 表单；一个表单覆盖所有启用的 LDAP provider，
+1. 填写 Bind DN 与 Bind 密码。密码会作为 `client_secret` 加密保存，不会再次明文展示。
+1. 在 provider 列表点击 **测试**；只有 `ldap_connection` 与 `base_dn` 通过才视为连接正常。
+1. 退出登录后在登录页使用 **域账号登录** 表单；一个表单覆盖所有启用的 LDAP provider，
    后端会按顺序尝试。
-6. 如启用目录同步，`default_tenant_id` 与 `org_sync_tenant_id` 必须在本租户范围内；
+1. 如启用目录同步，`default_tenant_id` 与 `org_sync_tenant_id` 必须在本租户范围内；
    租户管理员指向其他租户会返回 HTTP 403，平台管理员仅可指向已存在的租户。
-7. LDAP provider 不支持“重置为默认”（API 返回 HTTP 409），请逐项编辑；旧配置中非法的
+1. LDAP provider 不支持“重置为默认”（API 返回 HTTP 409），请逐项编辑；旧配置中非法的
    `group_mappings` 会按空数组加载并给出提示。
 
 #### LDAP 登录
