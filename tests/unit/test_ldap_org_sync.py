@@ -857,7 +857,6 @@ class TestSchedulerLock:
 
     def test_slow_provider_does_not_block_others(self):
         """A slow provider should not block scheduling of other providers."""
-        import time
         from datetime import datetime, timezone
 
         svc = _service()
