@@ -671,7 +671,7 @@ def api_ldap_login():
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
 
-# Issue #3540: provider_name is now required
+    # Issue #3540: provider_name is now required
     if not provider_name:
         audit_logger.log_action(
             action=AuditAction.LOGIN_FAILED,
@@ -782,7 +782,7 @@ def api_ldap_login():
 
         return response
 
-# Failure handling: only real credential failures count toward lockout.
+    # Failure handling: only real credential failures count toward lockout.
     # Issue #3540: Handle 400 errors for invalid provider
     if error and error.get("code") == 400:
         # Invalid provider (not found, wrong type, or inactive):
@@ -875,7 +875,7 @@ def api_ldap_login():
         )
         return jsonify({"error": "Invalid username or password"}), 401
 
-# Unexpected error case - record IP failure to prevent enumeration attacks
+    # Unexpected error case - record IP failure to prevent enumeration attacks
     _record_ip_login_failure(client_ip)
     return jsonify({"error": "Invalid username or password"}), 401
 
