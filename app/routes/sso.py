@@ -27,6 +27,7 @@ from app.repositories.database import adapt_boolean_value
 from app.repositories.user_repo import UserRepository
 from app.services.auth_service import _get_session_timeout_hours
 from app.utils.config import get_config_value
+from app.utils.helpers import is_truthy_flag
 from app.utils.outbound_url_guard import OutboundUrlBlockedError, safe_request
 
 logger = logging.getLogger(__name__)
@@ -537,8 +538,12 @@ def _validate_ldap_target_tenants(
 
 
 def _is_truthy_flag(value: Any) -> bool:
-    """Interpret JSON booleans and legacy string booleans consistently."""
-    return value is True or str(value).lower() == "true"
+    """Interpret JSON booleans and legacy string booleans consistently.
+
+    Issue #3571: This is now a wrapper around the public is_truthy_flag function
+    in app.utils.helpers for backwards compatibility.
+    """
+    return is_truthy_flag(value)
 
 
 def _secret_text(value: Any) -> str:

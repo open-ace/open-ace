@@ -6,6 +6,7 @@ Common helper functions for the application.
 
 import re
 from datetime import date, datetime, timedelta
+from typing import Any
 
 
 def format_tokens(tokens: int) -> str:
@@ -155,3 +156,28 @@ def parse_db_datetime(value) -> datetime | None:
         )
         return datetime.fromisoformat(normalized)
     return None
+
+
+def is_truthy_flag(value: Any) -> bool:
+    """Interpret JSON booleans and legacy string booleans consistently.
+
+    This function matches the frontend asBool() behavior in SSOSettings.tsx.
+    Only the following values are considered truthy:
+    - Python bool True
+    - String "true" (case-insensitive)
+
+    All other values are considered falsy, including:
+    - False, "false", "False", "FALSE"
+    - "0", "1", "yes", "no"
+    - 0, 1, None, "", [], {}
+
+    Issue #3571: Used to parse boolean configuration values from API requests
+    where string values like "false" should not be treated as truthy.
+
+    Args:
+        value: Any value to check.
+
+    Returns:
+        bool: True only if value is True or "true" (case-insensitive).
+    """
+    return value is True or str(value).lower() == "true"

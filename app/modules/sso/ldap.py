@@ -27,6 +27,7 @@ from app.modules.sso.provider import (
     SSOProviderConfig,
     SSOUser,
 )
+from app.utils.helpers import is_truthy_flag
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,17 @@ DEFAULT_USER_OBJECT_CLASSES = ["person", "user", "inetOrgPerson"]
 
 # Default user filter template
 DEFAULT_USER_FILTER = "(&(objectClass={object_class})({username_attr}={username}))"
+
+# Issue #3571: Boolean configuration fields that require consistent string-to-bool parsing
+# Must be kept in sync with frontend LDAP_BOOL_FIELDS in SSOSettings.tsx
+LDAP_BOOL_FIELDS: frozenset[str] = frozenset([
+    "search_bind_mode",
+    "group_mapping_enabled",
+    "use_ssl",
+    "verify_cert",
+    "start_tls",
+    "allow_plaintext_bind",
+])
 
 
 def _escape_ldap_dn_value(value: str) -> str:
@@ -283,12 +295,14 @@ class LDAPProvider(SSOProvider):
         # Default to True for ldaps:// URLs
         url = self.server_url.lower()
         default_ssl = url.startswith("ldaps://")
-        return bool(self.config.extra_params.get("use_ssl", default_ssl))
+        # Issue #3571: Use is_truthy_flag for consistent string-to-bool parsing
+        return is_truthy_flag(self.config.extra_params.get("use_ssl", default_ssl))
 
     @property
     def verify_cert(self) -> bool:
         """Whether to verify server certificate."""
-        return bool(self.config.extra_params.get("verify_cert", True))
+        # Issue #3571: Use is_truthy_flag for consistent string-to-bool parsing
+        return is_truthy_flag(self.config.extra_params.get("verify_cert", True))
 
     @property
     def ca_cert_path(self) -> str | None:
@@ -325,7 +339,8 @@ class LDAPProvider(SSOProvider):
     @property
     def start_tls(self) -> bool:
         """Whether to upgrade an ldap:// connection with StartTLS."""
-        return bool(self.config.extra_params.get("start_tls", False))
+        # Issue #3571: Use is_truthy_flag for consistent string-to-bool parsing
+        return is_truthy_flag(self.config.extra_params.get("start_tls", False))
 
     @property
     def identity_attr(self) -> str:
@@ -490,7 +505,8 @@ class LDAPProvider(SSOProvider):
         params = extra_params or {}
         explicit = params.get("search_bind_mode")
         if explicit is not None:
-            return bool(explicit)
+            # Issue #3571: Use is_truthy_flag for consistent string-to-bool parsing
+            return is_truthy_flag(explicit)
         # Implicit: if bind_dn + password exist, assume service account mode
         return has_bind_dn and has_password
 
@@ -518,7 +534,8 @@ class LDAPProvider(SSOProvider):
         params = extra_params or {}
         explicit = params.get("group_mapping_enabled")
         if explicit is not None:
-            return bool(explicit)
+            # Issue #3571: Use is_truthy_flag for consistent string-to-bool parsing
+            return is_truthy_flag(explicit)
         # Implicit: need bind_dn + password + group_mappings for group mapping
         has_mappings = bool(params.get("group_mappings"))
         return has_bind_dn and has_password and has_mappings
@@ -536,9 +553,10 @@ class LDAPProvider(SSOProvider):
         - start_tls combined with ldaps:// / use_ssl is contradictory.
         """
         server_url = str(config.get("server_url", "")).lower()
-        use_ssl = bool(config.get("use_ssl", server_url.startswith("ldaps://")))
-        start_tls = bool(config.get("start_tls", False))
-        allow_plaintext = bool(config.get("allow_plaintext_bind", False))
+        # Issue #3571: Use is_truthy_flag for consistent string-to-bool parsing
+        use_ssl = is_truthy_flag(config.get("use_ssl", server_url.startswith("ldaps://")))
+        start_tls = is_truthy_flag(config.get("start_tls", False))
+        allow_plaintext = is_truthy_flag(config.get("allow_plaintext_bind", False))
 
         if start_tls and (use_ssl or server_url.startswith("ldaps://")):
             return "start_tls cannot be combined with ldaps:// or use_ssl=true"
