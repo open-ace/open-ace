@@ -58,9 +58,10 @@ def _auth_result(user: SSOUser) -> SSOAuthResult:
 
 
 def _patch_manager(mock_manager):
-    # Issue #3550: Mock get_sso_manager instead of SSOManager class
-    # The call path is now app.routes.auth.get_sso_manager
-    return patch("app.routes.auth.get_sso_manager", return_value=mock_manager)
+    # Issue #3550: Mock get_sso_manager in the module where it's defined
+    # The auth.py imports get_sso_manager from app.routes.sso inside the function,
+    # so we need to mock it at the source module.
+    return patch("app.routes.sso.get_sso_manager", return_value=mock_manager)
 
 
 class TestTryLdapLoginSemantics:
@@ -965,7 +966,7 @@ class TestLdapLoginSingletonManager:
         mock_manager = MagicMock()
         mock_manager.list_providers.return_value = []
 
-        with patch("app.routes.auth.get_sso_manager", return_value=mock_manager) as mock_get:
+        with patch("app.routes.sso.get_sso_manager", return_value=mock_manager) as mock_get:
             result = auth_module._try_ldap_login("alice", "pw")
 
             # Verify get_sso_manager was called
@@ -997,7 +998,7 @@ class TestLdapLoginSingletonManager:
             returned_instances.append(mock_manager)
             return mock_manager
 
-        with patch("app.routes.auth.get_sso_manager", side_effect=track_instance):
+        with patch("app.routes.sso.get_sso_manager", side_effect=track_instance):
             # Perform multiple login attempts
             auth_module._try_ldap_login("alice", "pw1")
             auth_module._try_ldap_login("bob", "pw2")
@@ -1023,7 +1024,7 @@ class TestLdapLoginSingletonManager:
         )
         mock_manager.get_provider.return_value = provider
 
-        with patch("app.routes.auth.get_sso_manager", return_value=mock_manager):
+        with patch("app.routes.sso.get_sso_manager", return_value=mock_manager):
             # Multiple login attempts
             auth_module._try_ldap_login("alice", "pw1")
             auth_module._try_ldap_login("bob", "pw2")
@@ -1043,7 +1044,7 @@ class TestLdapLoginSingletonManager:
             mock_manager = MagicMock()
             mock_manager.list_providers.return_value = []
 
-            with patch("app.routes.auth.get_sso_manager", return_value=mock_manager):
+            with patch("app.routes.sso.get_sso_manager", return_value=mock_manager):
                 result = auth_module._try_ldap_login("alice", "pw")
 
                 # SSOManager class should NOT have been called
