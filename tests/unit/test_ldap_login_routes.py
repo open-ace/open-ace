@@ -1038,7 +1038,9 @@ class TestLdapLoginSingletonManager:
         with patch("app.modules.sso.manager.SSOManager") as mock_class:
             # Set up the mock to not be called
             mock_class.return_value = MagicMock()
-            mock_class.side_effect = AssertionError("SSOManager should not be directly instantiated")
+            mock_class.side_effect = AssertionError(
+                "SSOManager should not be directly instantiated"
+            )
 
             # Instead mock get_sso_manager
             mock_manager = MagicMock()
