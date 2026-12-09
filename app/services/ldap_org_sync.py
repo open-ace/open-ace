@@ -1124,7 +1124,24 @@ class LdapOrgSyncService:
         # Update user info if changed
         current_email = str(existing_user.get("email") or "")
         if user.email and user.email != current_email:
-            if self.user_repo.update_user(user_id=existing_user_id, email=user.email):
+            # Issue #3572: Check if the new email is already used by another user
+            email_user = self.user_repo.get_user_by_email(user.email, include_deleted=False)
+            if email_user and email_user.get("id") != existing_user_id:
+                # Email is occupied by another user
+                if email_user.get("tenant_id") not in (None, tenant_id):
+                    # Cross-tenant conflict: record warning and skip update
+                    result.warnings.append(
+                        f"Skipped email update for LDAP user {user.dn}: "
+                        f"email {user.email} is already owned by tenant {email_user.get('tenant_id')}"
+                    )
+                else:
+                    # Same-tenant conflict: record to conflicts (fail-closed)
+                    result.conflicts.append(
+                        f"Skipped email update for LDAP user {user.dn}: "
+                        f"email {user.email} is already used by another local account "
+                        f"in the same tenant (user_id={email_user.get('id')})"
+                    )
+            elif self.user_repo.update_user(user_id=existing_user_id, email=user.email):
                 updated = True
 
         if existing_user.get("is_active") != user.is_active:
