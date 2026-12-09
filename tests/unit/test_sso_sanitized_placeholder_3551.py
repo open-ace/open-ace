@@ -6,6 +6,7 @@ This module tests:
 2. _filter_sanitized_values correctly filters placeholder values
 3. SAML module correctly reads idp_certificate field
 """
+
 from __future__ import annotations
 
 import pytest
