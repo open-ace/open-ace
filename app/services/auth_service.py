@@ -4,9 +4,12 @@ Open ACE - AI Computing Explorer - Auth Service
 Business logic for authentication and authorization.
 """
 
+import ipaddress
 import logging
 import secrets
+import threading
 import time
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import cast
@@ -357,6 +360,353 @@ def _clear_change_password_failures(user_id: int) -> bool:
     except Exception as e:
         logger.warning(f"Failed to clear change-password attempts for user {user_id}: {e}")
         return False
+
+
+# ============================================================================
+# IP-Based Login Rate Limiting (Issue #3546)
+# ============================================================================
+# These functions implement IP-level rate limiting for login attempts,
+# complementing the existing username-level lockout mechanism.
+#
+# Key features:
+# - Sliding window rate limiting per IP
+# - IPv6 /64 prefix normalization to reduce memory usage
+# - Support for reverse proxy scenarios (X-Forwarded-For)
+# - Configurable whitelist for trusted networks
+# - Independent from username lockout (both dimensions apply)
+# ============================================================================
+
+
+# Maximum entries in the IP rate limit cache
+_IP_RATE_LIMIT_MAX_CACHE = 10000
+
+# IP rate limit settings (loaded from security_settings, with defaults)
+_IP_RATE_LIMIT_DEFAULTS = {
+    "max_ip_failures": 20,  # Maximum failed attempts per IP
+    "window_seconds": 300,  # 5 minutes sliding window
+}
+
+
+def _get_ip_rate_limit_settings() -> dict:
+    """Get IP rate limit settings from security_settings with defaults."""
+    settings = _get_security_settings()
+    return {
+        "max_ip_failures": int(
+            settings.get("ip_rate_limit_max_failures", _IP_RATE_LIMIT_DEFAULTS["max_ip_failures"])
+        ),
+        "window_seconds": int(
+            settings.get("ip_rate_limit_window_seconds", _IP_RATE_LIMIT_DEFAULTS["window_seconds"])
+        ),
+        "whitelist": settings.get("ip_rate_limit_whitelist", []),
+        "trusted_proxies": settings.get("trusted_proxies", []),
+    }
+
+
+def _is_ip_in_cidr(ip: str, cidr: str) -> bool:
+    """Check if an IP address is within a CIDR range.
+
+    Args:
+        ip: IP address string.
+        cidr: CIDR notation string (e.g., "10.0.0.0/8").
+
+    Returns:
+        bool: True if IP is in the CIDR range, False otherwise.
+    """
+    try:
+        ip_obj = ipaddress.ip_address(ip)
+        network = ipaddress.ip_network(cidr, strict=False)
+        return ip_obj in network
+    except (ValueError, TypeError):
+        return False
+
+
+def _normalize_ip_for_rate_limit(ip: str) -> str:
+    """Normalize IP address for rate limiting.
+
+    IPv4 addresses are kept as-is.
+    IPv6 addresses are normalized to /64 prefix to reduce memory usage
+    while maintaining reasonable rate limiting granularity.
+
+    Args:
+        ip: IP address string.
+
+    Returns:
+        str: Normalized IP key for rate limiting.
+    """
+    try:
+        ip_obj = ipaddress.ip_address(ip)
+        if ip_obj.version == 4:
+            return str(ip_obj)
+        else:
+            # IPv6: use /64 prefix
+            # This matches typical IPv6 subnet allocation practices
+            network = ipaddress.ip_network(f"{ip_obj}/64", strict=False)
+            return str(network.network_address) + "::/64"
+    except (ValueError, TypeError):
+        # If parsing fails, return original (should not happen in normal operation)
+        return ip
+
+
+def _get_client_ip(request) -> str:
+    """Get client IP address from request, supporting reverse proxy scenarios.
+
+    Security considerations:
+    - Only trusts X-Forwarded-For from configured trusted proxies
+    - Falls back to request.remote_addr if proxy chain is not trusted
+
+    Args:
+        request: Flask request object.
+
+    Returns:
+        str: Client IP address.
+    """
+    settings = _get_ip_rate_limit_settings()
+    trusted_proxies = settings.get("trusted_proxies", [])
+
+    remote_addr = request.remote_addr or "unknown"
+
+    # If no trusted proxies configured, use remote_addr directly
+    if not trusted_proxies:
+        return remote_addr
+
+    # Check if the request comes from a trusted proxy
+    is_trusted_proxy = any(_is_ip_in_cidr(remote_addr, proxy) for proxy in trusted_proxies)
+
+    if not is_trusted_proxy:
+        return remote_addr
+
+    # Try X-Forwarded-For first (standard header)
+    forwarded_for = request.headers.get("X-Forwarded-For")
+    if forwarded_for:
+        # X-Forwarded-For format: client, proxy1, proxy2, ...
+        # Take the first (leftmost) IP as the original client
+        first_ip = forwarded_for.split(",")[0].strip()
+        if first_ip:
+            return str(first_ip)
+
+    # Try X-Real-IP as fallback
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip:
+        return str(real_ip.strip())
+
+    return remote_addr
+
+
+class _IPLoginRateLimiter:
+    """Thread-safe in-memory rate limiter for login attempts by IP.
+
+    Implements a sliding window rate limiting algorithm.
+    IP addresses are normalized (IPv6 to /64 prefix) for efficiency.
+
+    Attributes:
+        max_failures: Maximum allowed failures per IP within the window.
+        window_seconds: Sliding window duration in seconds.
+        whitelist: List of CIDR ranges to exempt from rate limiting.
+    """
+
+    def __init__(
+        self,
+        max_failures: int = 20,
+        window_seconds: int = 300,
+        whitelist: list[str] | None = None,
+    ) -> None:
+        self._max_failures = max_failures
+        self._window_seconds = window_seconds
+        self._whitelist: list[str] = whitelist or []
+        self._cache: dict[str, list[float]] = defaultdict(list)
+        self._lock = threading.Lock()
+
+    def is_in_whitelist(self, ip: str) -> bool:
+        """Check if an IP is in the whitelist.
+
+        Args:
+            ip: IP address string.
+
+        Returns:
+            bool: True if IP is whitelisted.
+        """
+        return any(_is_ip_in_cidr(ip, cidr) for cidr in self._whitelist)
+
+    def is_allowed(self, ip: str) -> bool:
+        """Check if login is allowed for the given IP.
+
+        Args:
+            ip: IP address string (should be pre-normalized).
+
+        Returns:
+            bool: True if login is allowed, False if rate limited.
+        """
+        if self.is_in_whitelist(ip):
+            return True
+
+        now = time.time()
+        window_start = now - self._window_seconds
+
+        with self._lock:
+            # Clean up expired entries for this IP
+            self._cache[ip] = [ts for ts in self._cache[ip] if ts > window_start]
+
+            # Periodic cleanup when cache is too large
+            if len(self._cache) > _IP_RATE_LIMIT_MAX_CACHE:
+                self._cleanup_cache(window_start)
+
+            return len(self._cache[ip]) < self._max_failures
+
+    def record_failure(self, ip: str) -> None:
+        """Record a failed login attempt for the given IP.
+
+        Args:
+            ip: IP address string (should be pre-normalized).
+        """
+        if self.is_in_whitelist(ip):
+            return
+
+        now = time.time()
+
+        with self._lock:
+            self._cache[ip].append(now)
+
+            # Periodic cleanup when cache is too large
+            if len(self._cache) > _IP_RATE_LIMIT_MAX_CACHE:
+                window_start = now - self._window_seconds
+                self._cleanup_cache(window_start)
+
+    def _cleanup_cache(self, window_start: float) -> None:
+        """Remove expired entries from the cache.
+
+        Called when cache size exceeds the limit.
+        Uses LRU-like eviction: removes oldest entries when cache is too large.
+
+        Args:
+            window_start: Timestamp for the start of the window.
+        """
+        # Remove expired timestamps for each IP
+        expired_ips = []
+        for ip in list(self._cache.keys()):
+            self._cache[ip] = [ts for ts in self._cache[ip] if ts > window_start]
+            if not self._cache[ip]:
+                expired_ips.append(ip)
+
+        # Remove IPs with no remaining timestamps
+        for ip in expired_ips:
+            del self._cache[ip]
+
+        # If still over limit, use LRU-like eviction: remove oldest IPs
+        # Sort IPs by their oldest timestamp and remove the oldest ones
+        if len(self._cache) > _IP_RATE_LIMIT_MAX_CACHE:
+            # Get the oldest timestamp for each IP
+            ip_ages = [
+                (ip, min(timestamps) if timestamps else float("inf"))
+                for ip, timestamps in self._cache.items()
+            ]
+            ip_ages.sort(key=lambda x: x[1])  # Sort by oldest timestamp (oldest first)
+
+            # Remove enough IPs to get under the limit
+            ips_to_remove = len(self._cache) - _IP_RATE_LIMIT_MAX_CACHE + 1
+            for ip, _ in ip_ages[:ips_to_remove]:
+                del self._cache[ip]
+
+    def clear(self) -> None:
+        """Clear all rate limit data (for testing)."""
+        with self._lock:
+            self._cache.clear()
+
+
+# Global IP rate limiter instance
+_ip_login_rate_limiter: _IPLoginRateLimiter | None = None
+
+
+def _get_ip_rate_limiter() -> _IPLoginRateLimiter:
+    """Get or create the global IP rate limiter instance.
+
+    The limiter is lazily initialized with settings from security_settings.
+
+    Returns:
+        _IPLoginRateLimiter: The global rate limiter instance.
+    """
+    global _ip_login_rate_limiter
+    if _ip_login_rate_limiter is None:
+        settings = _get_ip_rate_limit_settings()
+        _ip_login_rate_limiter = _IPLoginRateLimiter(
+            max_failures=settings["max_ip_failures"],
+            window_seconds=settings["window_seconds"],
+            whitelist=settings.get("whitelist", []),
+        )
+    return _ip_login_rate_limiter
+
+
+def _refresh_ip_rate_limiter() -> None:
+    """Refresh the IP rate limiter with updated settings.
+
+    Called when security settings change.
+    """
+    global _ip_login_rate_limiter
+    settings = _get_ip_rate_limit_settings()
+    _ip_login_rate_limiter = _IPLoginRateLimiter(
+        max_failures=settings["max_ip_failures"],
+        window_seconds=settings["window_seconds"],
+        whitelist=settings.get("whitelist", []),
+    )
+
+
+def _check_ip_rate_limit(ip: str) -> tuple[bool, str | None]:
+    """Check if login is allowed from the given IP.
+
+    Args:
+        ip: Client IP address.
+
+    Returns:
+        tuple[bool, str | None]: (is_allowed, error_message).
+        error_message is None if allowed, or a user-friendly message if rate limited.
+    """
+    normalized_ip = _normalize_ip_for_rate_limit(ip)
+    limiter = _get_ip_rate_limiter()
+
+    if limiter.is_allowed(normalized_ip):
+        return True, None
+
+    return False, "Too many failed attempts. Please try again later."
+
+
+def _record_ip_login_failure(ip: str) -> None:
+    """Record a failed login attempt for the given IP.
+
+    Args:
+        ip: Client IP address.
+    """
+    normalized_ip = _normalize_ip_for_rate_limit(ip)
+    limiter = _get_ip_rate_limiter()
+    limiter.record_failure(normalized_ip)
+    logger.debug(f"Recorded login failure for IP: {normalized_ip}")
+
+
+def _check_login_lockout_with_ip(username: str, ip: str) -> tuple[bool, str | None, str | None]:
+    """Combined check for both IP rate limit and username lockout.
+
+    This is the recommended entry point for login endpoints.
+    Checks IP rate limit first (fast, in-memory), then username lockout (database).
+
+    Args:
+        username: Username to check.
+        ip: Client IP address.
+
+    Returns:
+        tuple[bool, str | None, str | None]: (is_allowed, error_message, denied_reason).
+        Returns (True, None, None) if both checks pass.
+        Returns (False, error_message, "ip_rate_limit") if IP rate limit triggers.
+        Returns (False, error_message, "username_locked") if username lockout triggers.
+    """
+    # Check IP rate limit first (fast, in-memory)
+    ip_allowed, ip_error = _check_ip_rate_limit(ip)
+    if not ip_allowed:
+        return False, ip_error, "ip_rate_limit"
+
+    # Check username lockout (database query)
+    is_locked, lockout_error = _check_login_lockout(username)
+    if is_locked:
+        return False, lockout_error, "username_locked"
+
+    return True, None, None
 
 
 # Session token expiration default (overridden by security_settings DB)

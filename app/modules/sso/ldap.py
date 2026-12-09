@@ -17,7 +17,7 @@ import re
 import ssl
 import uuid
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 from app.modules.sso.provider import (
@@ -90,6 +90,55 @@ def _escape_ldap_filter_value(value: str) -> str:
     return result
 
 
+def dn_matches(configured_dn: str, member_of_dn: str) -> bool:
+    """Check if a configured group DN matches a user's memberOf DN.
+
+    This implements DN matching with RDN boundary safety:
+    - Exact match: configured DN equals memberOf DN (case-insensitive)
+    - Prefix match: memberOf DN starts with "{configured_dn}," (ensures RDN boundary)
+    - Inclusion match: memberOf DN contains ",{configured_dn}," or ends with ",{configured_dn}"
+
+    Issue #3545: Prevents false matches like "cn=x" matching "cn=xy,ou=groups".
+
+    Args:
+        configured_dn: The group DN configured by administrator.
+        member_of_dn: The group DN from user's memberOf attribute.
+
+    Returns:
+        True if the DNs match, False otherwise.
+    """
+    # Handle empty or whitespace-only values
+    if not configured_dn or not member_of_dn:
+        return False
+
+    # Normalize: strip whitespace and convert to lowercase
+    config_lower = configured_dn.strip().lower()
+    member_lower = member_of_dn.strip().lower()
+
+    # Check for empty after stripping
+    if not config_lower or not member_lower:
+        return False
+
+    # 1. Exact match (case-insensitive)
+    if config_lower == member_lower:
+        return True
+
+    # 2. Prefix match: memberOf starts with "configured_dn,"
+    # Example: "cn=x" matches "cn=x,ou=groups,dc=example,dc=com"
+    if member_lower.startswith(config_lower + ","):
+        return True
+
+    # 3. Suffix inclusion: memberOf ends with ",configured_dn"
+    # Example: "ou=groups,dc=example" matches "cn=user,ou=groups,dc=example"
+    suffix = "," + config_lower
+    if member_lower.endswith(suffix):
+        return True
+
+    # 4. Middle inclusion: memberOf contains ",configured_dn,"
+    # Example: "ou=admins" matches "cn=john,ou=admins,dc=example"
+    return suffix + "," in member_lower
+
+
 @dataclass
 class LdapGroupMapping:
     """Mapping from LDAP group DN to Open ACE role or team."""
@@ -117,6 +166,41 @@ class LDAPSearchResult:
     def success(self) -> bool:
         """Check if search was successful (found user with no errors)."""
         return self.user_dn is not None and self.error is None
+
+
+@dataclass
+class LDAPTestResult:
+    """Result of LDAP connection test operation.
+
+    Issue #3548: Provides structured result for test_connection method,
+    supporting different modes (service account vs direct bind).
+    """
+
+    success: bool
+    error: str | None = None
+    details: dict[str, Any] | None = (
+        None  # Contains skipped, bind_status, search_status, reachable, etc.
+    )
+
+
+# Valid values for role_demotion_policy
+VALID_DEMOTION_POLICIES = {"never", "on_login"}
+
+
+@dataclass
+class RoleMappingResult:
+    """Result of LDAP group-to-role mapping.
+
+    Issue #3544: Provides structured return value for role mapping decisions,
+    including support for role demotion when configured.
+
+    Attributes:
+        role: The mapped role name, or None if no mapping matched.
+        action: The action to take: "upgrade", "keep", or "demote".
+    """
+
+    role: str | None = None
+    action: Literal["upgrade", "keep", "demote"] = "keep"
 
 
 class LDAPProvider(SSOProvider):
@@ -214,13 +298,29 @@ class LDAPProvider(SSOProvider):
 
     @property
     def group_mapping_enabled(self) -> bool:
-        """Whether group-to-role/team mapping is enabled."""
-        return bool(self.config.extra_params.get("group_mapping_enabled", True))
+        """Whether group-to-role/team mapping is enabled.
+
+        Issue #3543: Default value is inferred based on credentials and mappings:
+        - If explicitly set, use the explicit value
+        - If bind_dn AND password AND group_mappings are all present, default to True
+        - Otherwise, default to False
+        """
+        has_bind_dn = bool(self.bind_dn)
+        has_password = bool(self.bind_password)
+        return self.infer_group_mapping_enabled(self.config.extra_params, has_bind_dn, has_password)
 
     @property
     def search_bind_mode(self) -> bool:
-        """Whether to use service account for searches."""
-        return bool(self.config.extra_params.get("search_bind_mode", True))
+        """Whether to use service account for searches.
+
+        Issue #3543: Default value is inferred based on credential presence:
+        - If explicitly set, use the explicit value
+        - If bind_dn AND password are both present, default to True (service account mode)
+        - Otherwise, default to False (direct bind mode)
+        """
+        has_bind_dn = bool(self.bind_dn)
+        has_password = bool(self.bind_password)
+        return self.infer_search_bind_mode(self.config.extra_params, has_bind_dn, has_password)
 
     @property
     def start_tls(self) -> bool:
@@ -240,6 +340,50 @@ class LDAPProvider(SSOProvider):
     def timeout(self) -> int:
         """Get LDAP operation timeout in seconds."""
         return int(self.config.extra_params.get("timeout", LDAP_TIMEOUT))
+
+    @property
+    def role_demotion_policy(self) -> str:
+        """Get the role demotion policy.
+
+        Issue #3544: Controls whether role demotion is allowed during login.
+
+        Returns:
+            "never" (default) or "on_login".
+        """
+        policy = self.config.extra_params.get("role_demotion_policy", "never")
+        if not isinstance(policy, str) or policy not in VALID_DEMOTION_POLICIES:
+            logger.warning(
+                "Invalid role_demotion_policy '%s', defaulting to 'never'",
+                policy,
+            )
+            return "never"
+        return policy
+
+    @property
+    def role_demotion_default(self) -> str | None:
+        """Get the default role for demotion.
+
+        Issue #3544: When role_demotion_policy is "on_login" and no group mapping
+        matches, this is the role the user will be demoted to.
+
+        Returns:
+            A valid role name, or None to keep the current role.
+        """
+        default = self.config.extra_params.get("role_demotion_default", "user")
+        if default is None:
+            # Explicitly set to None means "keep current role"
+            return None
+
+        # Validate that the role is in PERSISTABLE_ROLES
+        from app.models.user import PERSISTABLE_ROLES
+
+        if not isinstance(default, str) or default not in PERSISTABLE_ROLES:
+            logger.warning(
+                "Invalid role_demotion_default '%s', defaulting to 'user'",
+                default,
+            )
+            return "user"
+        return default
 
     def build_sync_user_filter(self) -> str:
         """Build a user filter suitable for directory sync (no user-specific placeholders).
@@ -318,6 +462,66 @@ class LDAPProvider(SSOProvider):
             warnings.append(f"Unsupported placeholders in user_filter: {unknown}")
 
         return warnings
+
+    @staticmethod
+    def infer_search_bind_mode(
+        extra_params: dict[str, Any] | None,
+        has_bind_dn: bool,
+        has_password: bool,
+    ) -> bool:
+        """Infer the effective search_bind_mode value from configuration.
+
+        Issue #3543: Default value is inferred based on credential presence:
+        - If explicitly set, return the explicit value
+        - If bind_dn AND password are both present, default to True (service account mode)
+        - Otherwise, default to False (direct bind mode)
+
+        This ensures consistent behavior between validation layer (routes) and
+        runtime layer (provider properties).
+
+        Args:
+            extra_params: The extra_params dict from provider configuration.
+            has_bind_dn: Whether bind_dn is configured.
+            has_password: Whether bind password (client_secret) is configured.
+
+        Returns:
+            bool: The effective search_bind_mode value.
+        """
+        params = extra_params or {}
+        explicit = params.get("search_bind_mode")
+        if explicit is not None:
+            return bool(explicit)
+        # Implicit: if bind_dn + password exist, assume service account mode
+        return has_bind_dn and has_password
+
+    @staticmethod
+    def infer_group_mapping_enabled(
+        extra_params: dict[str, Any] | None,
+        has_bind_dn: bool,
+        has_password: bool,
+    ) -> bool:
+        """Infer the effective group_mapping_enabled value from configuration.
+
+        Issue #3543: Default value is inferred based on credentials and mappings:
+        - If explicitly set, return the explicit value
+        - If bind_dn AND password AND group_mappings are all present, default to True
+        - Otherwise, default to False
+
+        Args:
+            extra_params: The extra_params dict from provider configuration.
+            has_bind_dn: Whether bind_dn is configured.
+            has_password: Whether bind password (client_secret) is configured.
+
+        Returns:
+            bool: The effective group_mapping_enabled value.
+        """
+        params = extra_params or {}
+        explicit = params.get("group_mapping_enabled")
+        if explicit is not None:
+            return bool(explicit)
+        # Implicit: need bind_dn + password + group_mappings for group mapping
+        has_mappings = bool(params.get("group_mappings"))
+        return has_bind_dn and has_password and has_mappings
 
     @staticmethod
     def validate_transport(config: dict[str, Any]) -> str | None:
@@ -1077,31 +1281,40 @@ class LDAPProvider(SSOProvider):
         self,
         member_of: list[str],
         current_role: str | None = None,
-    ) -> str | None:
+    ) -> RoleMappingResult:
         """Map LDAP groups to an Open ACE role.
+
+        Issue #3544: Returns a structured result indicating the role and action
+        to take, supporting role demotion when configured.
 
         Args:
             member_of: List of group DNs the user belongs to.
             current_role: User's current role (to prevent privilege escalation).
 
         Returns:
-            Role name to assign, or None to keep current.
+            RoleMappingResult with role and action fields.
         """
+        # If group mapping is disabled, keep current role
         if not self.group_mapping_enabled:
-            return None
+            return RoleMappingResult(role=None, action="keep")
 
         mappings = self.get_group_mappings()
+        # If no group mappings configured, keep current role
         if not mappings:
-            return None
-
-        member_of_lower = [dn.lower() for dn in member_of]
+            return RoleMappingResult(role=None, action="keep")
 
         for mapping in mappings:
             if mapping.target_type != "role":
                 continue
 
-            group_dn_lower = mapping.group_dn.lower()
-            if any(group_dn_lower in dn_lower for dn_lower in member_of_lower):
+            # Issue #3545: Use RDN-boundary-safe DN matching
+            matching_dn = None
+            for dn in member_of:
+                if dn_matches(mapping.group_dn, dn):
+                    matching_dn = dn
+                    break
+
+            if matching_dn:
                 target_role = mapping.target_value
 
                 # Security: prevent privilege escalation
@@ -1114,10 +1327,40 @@ class LDAPProvider(SSOProvider):
                     )
                     continue
 
+                logger.debug(f"LDAP group DN match: {mapping.group_dn} matched {matching_dn}")
                 logger.info(f"LDAP group mapping: {mapping.group_dn} -> role={target_role}")
-                return target_role
+                return RoleMappingResult(role=target_role, action="upgrade")
 
-        return None
+        # No matching group found - check demotion policy
+        if self.role_demotion_policy == "on_login":
+            demotion_role = self.role_demotion_default
+            if demotion_role is None:
+                # Configured to keep current role when demoting
+                logger.info(
+                    "LDAP group mapping: no match, policy=on_login, "
+                    "demotion_default=None - keeping current role"
+                )
+                return RoleMappingResult(role=None, action="keep")
+
+            # Check admin role protection for demotion
+            from app.models.user import ADMIN_ROLES
+
+            if current_role in ADMIN_ROLES and demotion_role not in ADMIN_ROLES:
+                logger.warning(
+                    "Refusing to demote admin user (current_role=%s) to non-admin role %s",
+                    current_role,
+                    demotion_role,
+                )
+                return RoleMappingResult(role=None, action="keep")
+
+            logger.info(
+                "LDAP group mapping: no match, policy=on_login - demoting to role=%s",
+                demotion_role,
+            )
+            return RoleMappingResult(role=demotion_role, action="demote")
+
+        # Default: no match, policy=never - keep current role
+        return RoleMappingResult(role=None, action="keep")
 
     def map_groups_to_teams(
         self,
@@ -1138,60 +1381,130 @@ class LDAPProvider(SSOProvider):
         if not mappings:
             return []
 
-        member_of_lower = [dn.lower() for dn in member_of]
         team_ids: list[str] = []
 
         for mapping in mappings:
             if mapping.target_type != "team":
                 continue
 
-            group_dn_lower = mapping.group_dn.lower()
-            if any(group_dn_lower in dn_lower for dn_lower in member_of_lower):
-                team_ids.append(mapping.target_value)
-                logger.info(
-                    f"LDAP group mapping: {mapping.group_dn} -> team={mapping.target_value}"
-                )
+            # Issue #3545: Use RDN-boundary-safe DN matching
+            for dn in member_of:
+                if dn_matches(mapping.group_dn, dn):
+                    team_ids.append(mapping.target_value)
+                    logger.debug(f"LDAP group DN match: {mapping.group_dn} matched {dn}")
+                    logger.info(
+                        f"LDAP group mapping: {mapping.group_dn} -> team={mapping.target_value}"
+                    )
+                    break  # Only add each team once per mapping
 
         return team_ids
 
     def test_connection(self) -> tuple[bool, str | None]:
         """Test connection to LDAP server.
 
+        Issue #3548: Refactored to align with login path behavior:
+        - search_bind_mode=True with service account: test bind + search permissions
+        - search_bind_mode=False or no service account: test socket connectivity only
+
         Returns:
             Tuple of (success, error_message).
+        """
+        if not self.server_url or not self.base_dn:
+            return False, "LDAP server URL and base DN must be configured"
+
+        has_bind_dn = bool(self.bind_dn)
+        has_password = bool(self.bind_password)
+
+        # Scenario C: Mixed configuration error (only bind_dn or only bind_password)
+        if has_bind_dn != has_password:
+            return False, "bind_dn and bind_password must be configured together"
+
+        # Scenario A: search_bind_mode=True with service account
+        if self.search_bind_mode and has_bind_dn and has_password:
+            return self._test_service_account_bind_and_search()
+
+        # Scenario B: search_bind_mode=False or no service account
+        return self._test_socket_reachable()
+
+    def _test_service_account_bind_and_search(self) -> tuple[bool, str | None]:
+        """Test service account bind and search permissions.
+
+        Issue #3548: Used when search_bind_mode=True with service account configured.
+        Tests both bind permission and search permission to match login path.
         """
         try:
             import ldap3
         except ImportError:
             return False, "ldap3 package not installed"
 
-        if not self.server_url or not self.base_dn:
-            return False, "LDAP server URL and base DN must be configured"
+        connection = None
+        try:
+            server = self._build_server()
+
+            # Step 1: Test service account bind
+            connection = self.open_connection(
+                server,
+                user=self.bind_dn,
+                password=self.bind_password,
+            )
+
+            # Step 2: Test SUBTREE search (1 record, with limits)
+            connection.search(
+                search_base=self.base_dn,
+                search_filter="(objectClass=*)",
+                search_scope=ldap3.SUBTREE,
+                attributes=["objectClass"],
+                size_limit=1,
+                time_limit=self.timeout,
+            )
+
+            return True, None
+
+        except ldap3.core.exceptions.LDAPBindError as e:
+            return False, f"Service account bind failed: {e}"
+        except ldap3.core.exceptions.LDAPSearchError as e:
+            return False, f"Service account search failed: {e}"
+        except ldap3.core.exceptions.LDAPExceptionError as e:
+            return False, f"LDAP error: {e}"
+        except Exception as e:
+            return False, f"Connection failed: {e}"
+        finally:
+            if connection is not None:
+                try:
+                    connection.unbind()
+                except Exception:
+                    pass
+
+    def _test_socket_reachable(self) -> tuple[bool, str | None]:
+        """Test socket connectivity without bind.
+
+        Issue #3548: Used when search_bind_mode=False or no service account.
+        Only tests if the LDAP server is reachable via socket.
+        """
+        try:
+            import ldap3
+        except ImportError:
+            return False, "ldap3 package not installed"
 
         connection = None
         try:
             server = self._build_server()
 
-            # Test anonymous or service account bind
-            if self.bind_dn and self.bind_password:
-                connection = self.open_connection(
-                    server,
-                    user=self.bind_dn,
-                    password=self.bind_password,
-                )
-            else:
-                connection = self.open_connection(server)
-
-            # Test search on base DN
-            connection.search(
-                search_base=self.base_dn,
-                search_filter="(objectClass=*)",
-                search_scope=ldap3.BASE,
-                attributes=["objectClass"],
+            # Create connection without auto_bind
+            connection = ldap3.Connection(
+                server,
+                auto_bind=ldap3.AUTO_BIND_NONE,
+                receive_timeout=self.timeout,
             )
+
+            # Only open socket, do not bind
+            if not connection.open():
+                return False, "Failed to open LDAP socket"
 
             return True, None
 
+        except ldap3.core.exceptions.LDAPSocketOpenError as e:
+            return False, f"Server unreachable: {e}"
         except ldap3.core.exceptions.LDAPExceptionError as e:
             return False, f"LDAP error: {e}"
         except Exception as e:

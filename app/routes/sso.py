@@ -497,12 +497,62 @@ def _secret_text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _ldap_needs_bind_secret(extra_params: dict[str, Any] | None) -> bool:
-    """LDAP service-account search and group mapping both need a bind secret."""
+def _validate_ldap_bind_pair(
+    extra_params: dict[str, Any] | None,
+    client_secret: Any,
+) -> tuple[bool, str | None]:
+    """Validate that bind_dn and bind password are configured together.
+
+    Issue #3543: bind_dn and bind password must be either both set or both empty.
+    Configuring only one without the other is a configuration error.
+
+    Args:
+        extra_params: The extra_params dict from provider configuration.
+        client_secret: The client_secret (bind password) value.
+
+    Returns:
+        tuple: (is_valid, error_message). error_message is None if valid.
+    """
     params = extra_params or {}
-    return _is_truthy_flag(params.get("search_bind_mode")) or _is_truthy_flag(
-        params.get("group_mapping_enabled")
-    )
+    has_bind_dn = bool(params.get("bind_dn"))
+    has_password = bool(_secret_text(client_secret))
+
+    if has_bind_dn and not has_password:
+        return False, "bind_dn and bind password must be configured together, or both left empty"
+    if has_password and not has_bind_dn:
+        return False, "bind_dn and bind password must be configured together, or both left empty"
+    return True, None
+
+
+def _ldap_needs_bind_secret(
+    extra_params: dict[str, Any] | None,
+    client_secret: Any,
+) -> bool:
+    """Determine if LDAP provider needs a bind secret.
+
+    Issue #3543: Uses the unified inference logic to determine if a bind secret
+    is needed based on the effective search_bind_mode or group_mapping_enabled values.
+
+    This ensures consistency between validation layer and runtime layer.
+
+    Args:
+        extra_params: The extra_params dict from provider configuration.
+        client_secret: The client_secret (bind password) value.
+
+    Returns:
+        bool: True if bind secret is needed, False otherwise.
+    """
+    from app.modules.sso.ldap import LDAPProvider
+
+    params = extra_params or {}
+    has_bind_dn = bool(params.get("bind_dn"))
+    has_password = bool(_secret_text(client_secret))
+
+    # Use the unified inference functions
+    search_bind = LDAPProvider.infer_search_bind_mode(params, has_bind_dn, has_password)
+    group_mapping = LDAPProvider.infer_group_mapping_enabled(params, has_bind_dn, has_password)
+
+    return search_bind or group_mapping
 
 
 def _validate_ldap_group_mappings(
@@ -554,41 +604,117 @@ def _get_client_ip() -> str | None:
 @sso_bp.route("/providers", methods=["GET"])
 @public_endpoint
 def list_sso_providers():
-    """List available SSO providers."""
+    """List available SSO providers.
+
+    Issue #3547: Security hardening for multi-tenant deployments.
+
+    Query Parameters:
+        tenant_slug: Tenant identifier for filtering (string, optional).
+        tenant_id: Tenant ID for filtering (int, optional, deprecated for unauthenticated requests).
+
+    Behavior:
+        - Unauthenticated requests:
+          - Only return active providers (is_active=True)
+          - Remove tenant_id from response to prevent tenant enumeration
+          - Return empty predefined array (login page doesn't need it)
+          - tenant_slug: filter by slug, return only that tenant's providers
+          - No tenant parameter: return only platform-level providers (tenant_id IS NULL)
+        - Authenticated requests:
+          - Keep existing behavior for backward compatibility
+          - tenant_id parameter works as before
+          - predefined array returned normally for admin UI
+    """
+    tenant_slug = request.args.get("tenant_slug")
     tenant_id = request.args.get("tenant_id", type=int)
 
-    providers = get_sso_manager().list_providers(tenant_id=tenant_id)
+    # Check authentication status
+    is_authenticated = hasattr(g, "user_id") and g.user_id is not None
+
+    # Determine effective tenant_id and filter strategy
+    effective_tenant_id = None
+    filter_platform_only = False  # Flag for unauthenticated no-param case
+
+    if tenant_slug:
+        # tenant_slug has highest priority
+        try:
+            from app.services.tenant_service import TenantService
+
+            tenant_service = TenantService()
+            tenant = tenant_service.get_tenant_by_slug(tenant_slug)
+            if tenant and tenant.is_active():
+                effective_tenant_id = tenant.id
+            else:
+                # Tenant not found or inactive - return empty list
+                effective_tenant_id = -1  # Sentinel value to return empty
+        except Exception as e:
+            logger.warning(f"Failed to lookup tenant by slug {tenant_slug}: {e}")
+            effective_tenant_id = -1  # Return empty on error
+    elif tenant_id is not None and is_authenticated:
+        # tenant_id only works for authenticated requests (backward compatibility)
+        effective_tenant_id = tenant_id
+    elif not is_authenticated:
+        # Unauthenticated request without tenant_slug: return only platform-level providers
+        filter_platform_only = True
+
+    # Query providers with appropriate filters
+    sso_manager = get_sso_manager()
+
+    if effective_tenant_id == -1:
+        # Tenant not found or inactive - return empty list
+        providers = []
+    elif filter_platform_only:
+        # Unauthenticated no-param: return only platform-level (tenant_id IS NULL) and active
+        all_providers = sso_manager.list_providers(is_active=True)
+        providers = [p for p in all_providers if p.get("tenant_id") is None]
+    elif effective_tenant_id is not None:
+        # Specific tenant filter
+        providers = sso_manager.list_providers(tenant_id=effective_tenant_id, is_active=True)
+    elif is_authenticated:
+        # Authenticated without tenant filter: return all (backward compatible)
+        # Still filter is_active=True for consistency
+        providers = sso_manager.list_providers(is_active=True)
+    else:
+        # Fallback (should not reach here due to filter_platform_only)
+        providers = []
 
     # Transform provider fields to match frontend SSOProvider type:
     # - provider_type -> type
     # - is_active -> is_enabled
+    # Issue #3547: Remove tenant_id for unauthenticated requests
     registered = [
         {
             "name": p.get("name"),
             "type": p.get("provider_type"),
             "is_enabled": p.get("is_active", True),
-            "tenant_id": p.get("tenant_id"),
+            # Only include tenant_id for authenticated requests
+            **({"tenant_id": p.get("tenant_id")} if is_authenticated else {}),
         }
         for p in providers
     ]
 
-    # Also include predefined providers with full config (type, display_name, icon)
-    predefined_names = list_providers()
-    predefined = []
-    for name in predefined_names:
-        config = get_provider_config(name)
-        if config:
-            # Determine default icon based on provider type if not configured
-            provider_type = config.get("provider_type", "oidc")
-            default_icon = "bi-shield-lock" if provider_type == "oidc" else "bi-key"
-            predefined.append(
-                {
-                    "name": name,
-                    "type": provider_type,
-                    "display_name": config.get("name", name),
-                    "icon": config.get("icon") or default_icon,
-                }
-            )
+    # Handle predefined providers
+    # Issue #3547: Return empty array for unauthenticated requests (login page doesn't need it)
+    if is_authenticated:
+        # Also include predefined providers with full config (type, display_name, icon)
+        predefined_names = list_providers()
+        predefined = []
+        for name in predefined_names:
+            config = get_provider_config(name)
+            if config:
+                # Determine default icon based on provider type if not configured
+                provider_type = config.get("provider_type", "oidc")
+                default_icon = "bi-shield-lock" if provider_type == "oidc" else "bi-key"
+                predefined.append(
+                    {
+                        "name": name,
+                        "type": provider_type,
+                        "display_name": config.get("name", name),
+                        "icon": config.get("icon") or default_icon,
+                    }
+                )
+    else:
+        # Unauthenticated: return empty array to reduce information exposure
+        predefined = []
 
     return jsonify(
         {
@@ -724,7 +850,11 @@ def register_provider():
         transport_error = LDAPProvider.validate_transport(extra_params)
         if transport_error:
             return jsonify({"error": transport_error}), 400
-        if _ldap_needs_bind_secret(extra_params) and not _secret_text(client_secret):
+        # Issue #3543: Validate bind_dn and password are configured together
+        pair_ok, pair_error = _validate_ldap_bind_pair(extra_params, client_secret)
+        if not pair_ok:
+            return jsonify({"error": pair_error}), 400
+        if _ldap_needs_bind_secret(extra_params, client_secret) and not _secret_text(client_secret):
             return (
                 jsonify(
                     {
@@ -950,6 +1080,12 @@ def update_provider(provider_name: str):
         transport_error = LDAPProvider.validate_transport(update_extra)
         if transport_error:
             return jsonify({"error": transport_error}), 400
+        # Issue #3543: Validate bind_dn and password are configured together
+        pair_ok, pair_error = _validate_ldap_bind_pair(
+            update_extra, new_config.get("client_secret")
+        )
+        if not pair_ok:
+            return jsonify({"error": pair_error}), 400
         mappings_ok, mappings_error = _validate_ldap_group_mappings(update_extra)
         if not mappings_ok:
             return jsonify({"error": mappings_error}), 400
@@ -958,9 +1094,9 @@ def update_provider(provider_name: str):
         )
         if not allowed_target:
             return jsonify({"error": target_error}), 403 if "无权" in str(target_error) else 400
-        if _ldap_needs_bind_secret(update_extra) and not _secret_text(
-            new_config.get("client_secret")
-        ):
+        if _ldap_needs_bind_secret(
+            update_extra, new_config.get("client_secret")
+        ) and not _secret_text(new_config.get("client_secret")):
             return (
                 jsonify(
                     {
@@ -1351,13 +1487,32 @@ def test_provider_connection(provider_name: str):
             provider = get_sso_manager().get_provider(provider_name)
             if provider and isinstance(provider, LDAPProvider):
                 ldap_ok, ldap_error = provider.test_connection()
-                results.append(
-                    {
-                        "check": "ldap_connection",
-                        "success": ldap_ok,
-                        "error": ldap_error,
-                    }
+
+                # Issue #3548: Determine skipped status based on mode
+                # Direct bind mode (no service account or search_bind_mode=False) skips permission tests
+                has_bind_dn = bool(provider.bind_dn)
+                has_password = bool(provider.bind_password)
+                is_direct_bind_mode = not provider.search_bind_mode or not (
+                    has_bind_dn and has_password
                 )
+
+                # Build result entry
+                ldap_result = {
+                    "check": "ldap_connection",
+                    "success": ldap_ok,
+                    "error": ldap_error,
+                }
+
+                # Add skipped status for direct bind mode
+                if is_direct_bind_mode:
+                    ldap_result["skipped"] = True
+                    # Add details for informational display
+                    ldap_result["details"] = {
+                        "reachable": ldap_ok,
+                        "mode": "direct_bind",
+                    }
+
+                results.append(ldap_result)
                 if not ldap_ok:
                     all_passed = False
 

@@ -548,7 +548,8 @@ class TestGetActionCategories:
         # Issue #3273: Added 2 tool_account_mapping verification actions (69 -> 71)
         # PR #3423: Added PROXY_KEY_ECHO_BLOCKED (71 -> 72)
         # Issue #3500: Added 4 external issuer + 2 mapping actions (73 -> 79)
-        assert total_actions == 79, f"Expected 79 actions, got {total_actions}"
+        # Issue #3549: Added ldap_org_sync action (79 -> 80)
+        assert total_actions == 80, f"Expected 80 actions, got {total_actions}"
 
     def test_get_action_categories_matches_enum_values(self):
         """Test that all action values match AuditAction enum values."""

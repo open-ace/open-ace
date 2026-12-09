@@ -50,6 +50,7 @@ class TestAuditActionsSynchronization:
             "Feishu Configuration": 2,  # FEISHU_CONFIG_SAVE, FEISHU_CONFIG_DELETE
             "Notification Integration": 4,  # WEBHOOK/DINGTALK save and delete
             "Tool Account Mapping": 6,  # TOOL_ACCOUNT_MAPPING CREATE, UPDATE, DELETE, BATCH, VERIFY, VERIFY_BATCH (Issue #3273)
+            "LDAP Sync": 1,  # LDAP_ORG_SYNC (Issue #3549)
         }
 
         total_expected = sum(expected_categories.values())

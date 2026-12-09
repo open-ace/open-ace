@@ -2,6 +2,7 @@
 Tests for LDAP provider functionality.
 
 Issue #3505: Active Directory / LDAP integration
+Issue #3544: LDAP group-to-role mapping demotion support
 """
 
 import datetime
@@ -17,10 +18,12 @@ from app.modules.sso.ldap import (
     LDAPS_PORT,
     LdapGroupMapping,
     LDAPProvider,
+    RoleMappingResult,
+    dn_matches,
 )
 from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory, SSOProviderConfig, SSOUser
 
-pytestmark = [pytest.mark.issue(3505), pytest.mark.issue(3541)]
+pytestmark = [pytest.mark.issue(3505), pytest.mark.issue(3541), pytest.mark.issue(3544)]
 
 
 class MockLDAPEntry:
@@ -194,12 +197,14 @@ class TestLDAPGroupMappings:
         ]
 
         # Non-admin user cannot get admin role via group mapping (privilege escalation prevention)
-        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
-        assert role is None  # Blocked because tenant_admin is an admin role
+        result = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None  # Blocked because tenant_admin is an admin role
+        assert result.action == "keep"
 
     def test_map_groups_to_role_non_admin_role(self, ldap_provider):
         """Non-admin role can be assigned to non-admin user."""
         # Create a config with a non-admin role mapping
+        # Issue #3543: bind_dn and client_secret must both be configured for group mapping
         config = SSOProviderConfig(
             name="test_ldap",
             provider_type="ldap",
@@ -210,6 +215,7 @@ class TestLDAPGroupMappings:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group mapping
                 "group_mappings": [
                     {
                         "group_dn": "cn=managers,ou=groups,dc=example,dc=com",
@@ -223,13 +229,15 @@ class TestLDAPGroupMappings:
         provider = LDAPProvider(config)
 
         member_of = ["cn=managers,ou=groups,dc=example,dc=com"]
-        role = provider.map_groups_to_role(member_of, current_role="user")
-        assert role == "manager"  # Non-admin role is allowed
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role == "manager"  # Non-admin role is allowed
+        assert result.action == "upgrade"
 
     def test_map_groups_to_role_no_match(self, ldap_provider):
         member_of = ["cn=other,ou=groups,dc=example,dc=com"]
-        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
-        assert role is None
+        result = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
 
     def test_map_groups_to_role_prevents_privilege_escalation(self, ldap_provider):
         """Non-admin user cannot get admin role via group mapping."""
@@ -237,20 +245,22 @@ class TestLDAPGroupMappings:
         member_of = ["cn=admins,ou=groups,dc=example,dc=com"]
 
         # Current role is user (not admin)
-        role = ldap_provider.map_groups_to_role(member_of, current_role="user")
+        result = ldap_provider.map_groups_to_role(member_of, current_role="user")
 
         # Should refuse to grant admin role
-        assert role is None
+        assert result.role is None
+        assert result.action == "keep"
 
     def test_map_groups_to_role_allows_admin_to_admin(self, ldap_provider):
         """Admin user can get admin role via group mapping."""
         member_of = ["cn=admins,ou=groups,dc=example,dc=com"]
 
         # Current role is already tenant_admin
-        role = ldap_provider.map_groups_to_role(member_of, current_role="tenant_admin")
+        result = ldap_provider.map_groups_to_role(member_of, current_role="tenant_admin")
 
         # Should allow
-        assert role == "tenant_admin"
+        assert result.role == "tenant_admin"
+        assert result.action == "upgrade"
 
     def test_map_groups_to_teams(self, ldap_provider):
         member_of = [
@@ -264,13 +274,18 @@ class TestLDAPGroupMappings:
     # Issue #3541: Additional boundary tests for group mapping
 
     def test_map_groups_to_role_substring_match(self, ldap_provider):
-        """Test that group_dn matching uses substring containment.
+        """Test that group_dn matching uses RDN-boundary-safe suffix matching.
 
-        The code uses `group_dn_lower in dn_lower` which checks if
-        the configured group_dn is a substring of any member_of DN.
-        This allows partial DN matching (e.g., matching by OU).
+        Issue #3545: DN matching now uses exact match or suffix match with RDN boundary.
+        The suffix match ensures that "ou=admins,dc=example,dc=com" matches
+        "cn=john,ou=admins,dc=example,dc=com" because the memberOf DN ends with
+        ",ou=admins,dc=example,dc=com" (comma ensures RDN component boundary).
+
+        This prevents false matches like "cn=x" matching "cn=xy,ou=groups".
+
+        Issue #3543: bind_dn and client_secret must both be configured for group mapping.
         """
-        # Create a config where group_dn is a substring of member_of
+        # Create a config where group_dn is a valid suffix of member_of
         config = SSOProviderConfig(
             name="test_ldap",
             provider_type="ldap",
@@ -281,10 +296,12 @@ class TestLDAPGroupMappings:
             extra_params={
                 "server_url": "ldap://ldap.example.com",
                 "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group mapping
                 "group_mappings": [
                     {
-                        # This is a substring of the full member_of DN
-                        "group_dn": "ou=admins,dc=example",
+                        # This is a valid suffix of the full member_of DN
+                        # "cn=john,ou=admins,dc=example,dc=com" ends with ",ou=admins,dc=example,dc=com"
+                        "group_dn": "ou=admins,dc=example,dc=com",
                         "target_type": "role",
                         "target_value": "manager",
                         "priority": 10,
@@ -294,11 +311,12 @@ class TestLDAPGroupMappings:
         )
         provider = LDAPProvider(config)
 
-        # member_of contains the full DN, which includes the substring
+        # member_of contains the full DN, which ends with the group_dn suffix
         member_of = ["cn=john,ou=admins,dc=example,dc=com"]
-        role = provider.map_groups_to_role(member_of, current_role="user")
-        # The substring match should work
-        assert role == "manager"
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        # The valid suffix match should work
+        assert result.role == "manager"
+        assert result.action == "upgrade"
 
     def test_map_groups_to_role_no_substring_match(self, ldap_provider):
         """Test that unrelated group DNs do not match."""
@@ -326,8 +344,9 @@ class TestLDAPGroupMappings:
 
         # member_of contains a completely different group
         member_of = ["cn=other,ou=groups,dc=example,dc=com"]
-        role = provider.map_groups_to_role(member_of, current_role="user")
-        assert role is None
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
 
     def test_map_groups_to_role_priority_ordering(self):
         """Test that mappings are processed in priority order (highest first)."""
@@ -402,6 +421,332 @@ class TestLDAPGroupMappings:
         assert mappings[0].target_value == "manager"
         assert mappings[1].priority == -10
         assert mappings[1].target_value == "user"
+
+
+class TestRoleDemotionPolicy:
+    """Issue #3544: Test role demotion policy configuration and behavior."""
+
+    def test_role_demotion_policy_default(self):
+        """Test that role_demotion_policy defaults to 'never'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "never"
+
+    def test_role_demotion_policy_on_login(self):
+        """Test that role_demotion_policy can be set to 'on_login'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": "on_login",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "on_login"
+
+    def test_role_demotion_policy_invalid_defaults_to_never(self):
+        """Test that invalid role_demotion_policy defaults to 'never' with warning."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": "invalid_value",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "never"
+
+    def test_role_demotion_policy_wrong_type_defaults_to_never(self):
+        """Test that non-string role_demotion_policy defaults to 'never'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": 123,  # Wrong type
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_policy == "never"
+
+    def test_role_demotion_default_defaults_to_user(self):
+        """Test that role_demotion_default defaults to 'user'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_default == "user"
+
+    def test_role_demotion_default_can_be_null(self):
+        """Test that role_demotion_default can be set to null."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_default": None,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_default is None
+
+    def test_role_demotion_default_invalid_defaults_to_user(self):
+        """Test that invalid role_demotion_default defaults to 'user'."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_default": "invalid_role",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.role_demotion_default == "user"
+
+    def test_no_match_policy_never_returns_keep(self):
+        """Test that with policy=never, no match returns keep action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
+                ],
+                "role_demotion_policy": "never",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # User not in any mapped group
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_no_match_policy_on_login_returns_demote(self):
+        """Test that with policy=on_login, no match returns demote action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
+                ],
+                "role_demotion_policy": "on_login",
+                "role_demotion_default": "user",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # User not in any mapped group
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role == "user"
+        assert result.action == "demote"
+
+    def test_no_match_policy_on_login_null_default_returns_keep(self):
+        """Test that with policy=on_login and default=null, no match returns keep."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
+                ],
+                "role_demotion_policy": "on_login",
+                "role_demotion_default": None,
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # User not in any mapped group
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_no_group_mappings_returns_keep(self):
+        """Test that with no group mappings, result is keep action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "role_demotion_policy": "on_login",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        result = provider.map_groups_to_role(["cn=other,dc=example,dc=com"], current_role="manager")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_admin_demotion_protection(self):
+        """Test that admin users cannot be demoted to non-admin role."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for group_mapping_enabled=True
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "tenant_admin",
+                    },
+                ],
+                "role_demotion_policy": "on_login",
+                "role_demotion_default": "user",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # Admin user not in any mapped group - should not be demoted
+        result = provider.map_groups_to_role(
+            ["cn=other,dc=example,dc=com"], current_role="tenant_admin"
+        )
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_group_mapping_disabled_returns_keep(self):
+        """Test that with group_mapping_enabled=False, result is keep action."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=admins,dc=example,dc=com",
+                        "target_type": "role",
+                        "target_value": "manager",
+                    },
+                ],
+                "group_mapping_enabled": False,
+                "role_demotion_policy": "on_login",
+            },
+        )
+        provider = LDAPProvider(config)
+
+        result = provider.map_groups_to_role(["cn=admins,dc=example,dc=com"], current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_role_mapping_result_dataclass(self):
+        """Test RoleMappingResult dataclass behavior."""
+        # Test default values
+        result1 = RoleMappingResult()
+        assert result1.role is None
+        assert result1.action == "keep"
+
+        # Test explicit values
+        result2 = RoleMappingResult(role="manager", action="upgrade")
+        assert result2.role == "manager"
+        assert result2.action == "upgrade"
+
+        result3 = RoleMappingResult(role="user", action="demote")
+        assert result3.role == "user"
+        assert result3.action == "demote"
 
 
 class TestLDAPBuildServer:
@@ -1261,3 +1606,541 @@ class TestLDAPErrorCategory:
                 assert result.success is False
                 assert result.error == "ldap_bind_error"
                 assert result.error_category == SSOErrorCategory.DIRECTORY
+
+
+class TestLDAPInferSearchBindMode:
+    """Issue #3543: Test search_bind_mode inference logic."""
+
+    def test_infer_explicit_true(self):
+        """Explicitly set search_bind_mode=true returns True."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": True}, has_bind_dn=True, has_password=True
+        )
+        assert result is True
+
+    def test_infer_explicit_false(self):
+        """Explicitly set search_bind_mode=false returns False."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": False}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+    def test_infer_implicit_with_credentials(self):
+        """With bind_dn and password, implicit default is True."""
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=True, has_password=True)
+        assert result is True
+
+    def test_infer_implicit_without_credentials(self):
+        """Without bind_dn and password, implicit default is False."""
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=False, has_password=False)
+        assert result is False
+
+    def test_infer_implicit_with_bind_dn_only(self):
+        """With bind_dn but no password, implicit default is False."""
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=True, has_password=False)
+        assert result is False
+
+    def test_infer_implicit_with_password_only(self):
+        """With password but no bind_dn, implicit default is False."""
+        result = LDAPProvider.infer_search_bind_mode({}, has_bind_dn=False, has_password=True)
+        assert result is False
+
+    def test_infer_explicit_true_overrides_credentials(self):
+        """Explicit true overrides the credential-based inference."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": True}, has_bind_dn=False, has_password=False
+        )
+        assert result is True
+
+    def test_infer_explicit_false_overrides_credentials(self):
+        """Explicit false overrides the credential-based inference."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": False}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+
+class TestLDAPInferGroupMappingEnabled:
+    """Issue #3543: Test group_mapping_enabled inference logic."""
+
+    def test_infer_explicit_true(self):
+        """Explicitly set group_mapping_enabled=true returns True."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": True}, has_bind_dn=True, has_password=True
+        )
+        assert result is True
+
+    def test_infer_explicit_false(self):
+        """Explicitly set group_mapping_enabled=false returns False."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": False}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+    def test_infer_implicit_with_credentials_and_mappings(self):
+        """With bind_dn, password, and group_mappings, implicit default is True."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ]
+            },
+            has_bind_dn=True,
+            has_password=True,
+        )
+        assert result is True
+
+    def test_infer_implicit_without_mappings(self):
+        """Without group_mappings, implicit default is False."""
+        result = LDAPProvider.infer_group_mapping_enabled({}, has_bind_dn=True, has_password=True)
+        assert result is False
+
+    def test_infer_implicit_without_credentials(self):
+        """Without bind_dn and password, implicit default is False."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ]
+            },
+            has_bind_dn=False,
+            has_password=False,
+        )
+        assert result is False
+
+    def test_infer_implicit_partial_credentials(self):
+        """With only bind_dn (no password), implicit default is False."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ]
+            },
+            has_bind_dn=True,
+            has_password=False,
+        )
+        assert result is False
+
+    def test_infer_empty_mappings_is_false(self):
+        """Empty group_mappings is treated as no mappings."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mappings": []}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+
+class TestLDAPSearchBindModeProperty:
+    """Issue #3543: Test search_bind_mode property uses inference logic."""
+
+    def test_property_default_with_credentials(self):
+        """Property returns True when bind_dn and password are configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is True
+
+    def test_property_default_without_credentials(self):
+        """Property returns False when bind_dn and password are not configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is False
+
+    def test_property_explicit_true(self):
+        """Property returns True when explicitly set to true."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "search_bind_mode": True,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is True
+
+    def test_property_explicit_false(self):
+        """Property returns False when explicitly set to false."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "search_bind_mode": False,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.search_bind_mode is False
+
+
+class TestLDAPGroupMappingEnabledProperty:
+    """Issue #3543: Test group_mapping_enabled property uses inference logic."""
+
+    def test_property_default_with_credentials_and_mappings(self):
+        """Property returns True when bind_dn, password, and group_mappings are configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is True
+
+    def test_property_default_without_mappings(self):
+        """Property returns False when group_mappings is not configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is False
+
+    def test_property_default_without_credentials(self):
+        """Property returns False when bind_dn and password are not configured."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is False
+
+    def test_property_explicit_true(self):
+        """Property returns True when explicitly set to true."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "group_mapping_enabled": True,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is True
+
+    def test_property_explicit_false(self):
+        """Property returns False when explicitly set to false."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="password",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {"group_dn": "cn=admin,dc=x", "target_type": "role", "target_value": "admin"}
+                ],
+                "group_mapping_enabled": False,
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.group_mapping_enabled is False
+
+
+class TestDNMatches:
+    """Tests for the dn_matches function.
+
+    Issue #3545: DN matching with RDN boundary safety.
+    """
+
+    @pytest.mark.parametrize(
+        "configured_dn,member_of_dn,expected_match,description",
+        [
+            # Exact match cases
+            ("cn=x", "cn=x", True, "Exact match - simple DN"),
+            (
+                "CN=Admins,ou=Groups",
+                "cn=admins,ou=groups,dc=example,dc=com",
+                True,
+                "Case insensitive prefix match",
+            ),
+            (
+                "cn=admins,ou=groups,dc=example,dc=com",
+                "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM",
+                True,
+                "Exact match - case insensitive",
+            ),
+            # Suffix match cases (valid RDN boundary)
+            ("cn=x", "cn=x,ou=g,dc=example,dc=com", True, "Valid suffix match - single RDN"),
+            (
+                "cn=x,ou=g",
+                "cn=user,cn=x,ou=g,dc=example,dc=com",
+                True,
+                "Valid suffix match - multiple RDNs",
+            ),
+            (
+                "ou=admins,dc=example,dc=com",
+                "cn=john,ou=admins,dc=example,dc=com",
+                True,
+                "Valid suffix match - partial DN",
+            ),
+            # Prefix false match cases (the core issue #3545)
+            (
+                "cn=x",
+                "cn=xy,ou=g,dc=example,dc=com",
+                False,
+                "Prefix false match rejected - cn=x vs cn=xy",
+            ),
+            (
+                "cn=adm",
+                "cn=admin,ou=groups,dc=example,dc=com",
+                False,
+                "Prefix false match rejected - cn=adm vs cn=admin",
+            ),
+            (
+                "cn=a",
+                "cn=abc,ou=groups,dc=example,dc=com",
+                False,
+                "Prefix false match rejected - cn=a vs cn=abc",
+            ),
+            # Incomplete suffix cases
+            (
+                "cn=x,ou=g",
+                "cn=x,ou=groups,dc=example,dc=com",
+                False,
+                "Incomplete suffix - ou=g vs ou=groups",
+            ),
+            (
+                "ou=admins",
+                "cn=user,ou=admins_group,dc=example,dc=com",
+                False,
+                "RDN value prefix - ou=admins vs ou=admins_group",
+            ),
+            # Boundary conditions
+            ("", "cn=x,dc=example,dc=com", False, "Empty configured DN"),
+            ("cn=x", "", False, "Empty memberOf DN"),
+            ("   ", "cn=x,dc=example,dc=com", False, "Whitespace-only configured DN"),
+            ("cn=x", "   ", False, "Whitespace-only memberOf DN"),
+            (" cn=x ", "cn=x", True, "Whitespace trimmed - exact match"),
+            (" cn=x ", "cn=x,ou=g,dc=example,dc=com", True, "Whitespace trimmed - suffix match"),
+        ],
+    )
+    def test_dn_matches_parametrized(
+        self, configured_dn: str, member_of_dn: str, expected_match: bool, description: str
+    ):
+        """Verify DN matching with RDN boundary safety."""
+        result = dn_matches(configured_dn, member_of_dn)
+        assert result == expected_match, f"Failed: {description}"
+
+    def test_dn_matches_exact_equality(self):
+        """Exact match works regardless of case."""
+        assert dn_matches(
+            "cn=admins,ou=groups,dc=example,dc=com", "CN=ADMINS,OU=GROUPS,DC=EXAMPLE,DC=COM"
+        )
+        assert dn_matches("cn=test", "cn=test")
+
+    def test_dn_matches_suffix_with_rdn_boundary(self):
+        """Suffix match requires RDN boundary (comma separator)."""
+        # Valid suffix with RDN boundary
+        assert dn_matches("ou=groups,dc=example,dc=com", "cn=user,ou=groups,dc=example,dc=com")
+        # Invalid prefix match
+        assert not dn_matches("cn=adm", "cn=admin,ou=groups,dc=example,dc=com")
+
+    def test_dn_matches_prevents_privilege_escalation_scenario(self):
+        """Core issue #3545: short group_dn should not match longer unrelated DNs."""
+        # This is the key scenario from the issue
+        assert not dn_matches("cn=x", "cn=xy,ou=groups,dc=example,dc=com")
+        # But should match valid suffix
+        assert dn_matches("cn=x", "cn=x,ou=groups,dc=example,dc=com")
+
+
+class TestGroupMappingWithDNMatches:
+    """Integration tests for group mapping with new DN matching logic.
+
+    Issue #3545: Verify that map_groups_to_role and map_groups_to_teams
+    use the new RDN-boundary-safe matching.
+    """
+
+    def test_map_groups_to_role_prefix_no_match(self):
+        """Verify prefix false match is rejected in role mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=adm",  # Should NOT match cn=admin
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=admin" - should NOT match "cn=adm"
+        member_of = ["cn=admin,ou=groups,dc=example,dc=com"]
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role is None
+        assert result.action == "keep"
+
+    def test_map_groups_to_role_valid_suffix_match(self):
+        """Verify valid suffix match works in role mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=x",  # Should match cn=x,ou=groups,...
+                        "target_type": "role",
+                        "target_value": "manager",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=x" as part of the DN - should match
+        member_of = ["cn=x,ou=groups,dc=example,dc=com"]
+        result = provider.map_groups_to_role(member_of, current_role="user")
+        assert result.role == "manager"
+        assert result.action == "upgrade"
+
+    def test_map_groups_to_teams_prefix_no_match(self):
+        """Verify prefix false match is rejected in team mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=x",  # Should NOT match cn=xy
+                        "target_type": "team",
+                        "target_value": "team-456",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=xy" - should NOT match "cn=x"
+        member_of = ["cn=xy,ou=groups,dc=example,dc=com"]
+        teams = provider.map_groups_to_teams(member_of)
+        assert teams == []
+
+    def test_map_groups_to_teams_valid_suffix_match(self):
+        """Verify valid suffix match works in team mapping."""
+        config = SSOProviderConfig(
+            name="test_ldap",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "group_mappings": [
+                    {
+                        "group_dn": "cn=x",
+                        "target_type": "team",
+                        "target_value": "team-456",
+                        "priority": 10,
+                    },
+                ],
+            },
+        )
+        provider = LDAPProvider(config)
+
+        # member_of contains "cn=x" as suffix - should match
+        member_of = ["cn=x,ou=groups,dc=example,dc=com"]
+        teams = provider.map_groups_to_teams(member_of)
+        assert teams == ["team-456"]

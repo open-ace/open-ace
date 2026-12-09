@@ -1923,9 +1923,6 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDn: 'Base DN',
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind password',
-    ldapBindPasswordHint: 'Stored encrypted. Leave empty to keep the existing value when editing.',
-    ldapBindPasswordRequired:
-      'Bind password is required for service-account search or group mapping',
     ldapUsernameAttr: 'Username attribute',
     ldapIdentityAttr: 'Stable identity attribute',
     ldapCaCertPath: 'CA certificate path',
@@ -1956,6 +1953,13 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN is required',
     ldapTransportInvalid:
       'Use LDAPS, StartTLS, or explicitly allow plaintext bind. StartTLS cannot be combined with LDAPS.',
+    ldapBindPairRequired:
+      'bind_dn and bind password must be configured together, or both left empty',
+    ldapBindDnRequired:
+      'bind_dn is required when service-account search or group mapping is enabled',
+    ldapBindPasswordRequired:
+      'bind password is required when service-account search or group mapping is enabled',
+    ldapBindPasswordHint: 'Required when bind_dn is set. This password is stored encrypted.',
     ldapTestConnection: 'Test',
     ldapConnectionOk: 'LDAP connection OK',
     ldapConnectionFailed: 'LDAP connection failed',
@@ -4588,8 +4592,6 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDn: 'Base DN',
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind 密码',
-    ldapBindPasswordHint: '密码加密保存；编辑时留空表示保留原值。',
-    ldapBindPasswordRequired: '启用服务账号搜索或组映射时，Bind 密码为必填项',
     ldapUsernameAttr: '用户名字段',
     ldapIdentityAttr: '稳定身份字段',
     ldapCaCertPath: 'CA 证书路径',
@@ -4620,6 +4622,10 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN 为必填项',
     ldapTransportInvalid:
       '请使用 LDAPS 或 StartTLS，或显式允许明文绑定；StartTLS 不能与 LDAPS 同时使用。',
+    ldapBindPairRequired: 'bind_dn 和 bind 密码必须同时配置，或同时留空',
+    ldapBindDnRequired: '启用服务账号搜索或组映射时需要配置 bind_dn',
+    ldapBindPasswordRequired: '启用服务账号搜索或组映射时需要配置 bind 密码',
+    ldapBindPasswordHint: '配置 bind_dn 时必须提供，密码将被加密存储',
     ldapTestConnection: '测试',
     ldapConnectionOk: 'LDAP 连接正常',
     ldapConnectionFailed: 'LDAP 连接失败',
@@ -5816,9 +5822,6 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDn: 'Base DN',
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind パスワード',
-    ldapBindPasswordHint: '暗号化して保存されます。編集時に空欄なら既存値を保持します。',
-    ldapBindPasswordRequired:
-      'サービスアカウント検索またはグループマッピングには Bind パスワードが必要です',
     ldapUsernameAttr: 'ユーザー名属性',
     ldapIdentityAttr: '安定 ID 属性',
     ldapCaCertPath: 'CA 証明書パス',
@@ -5849,6 +5852,12 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN は必須です',
     ldapTransportInvalid:
       'LDAPS か StartTLS を使用するか、平文バインドを明示的に許可してください。StartTLS は LDAPS と併用できません。',
+    ldapBindPairRequired: 'bind_dn と bind パスワードは一緒に設定するか、両方とも空にしてください',
+    ldapBindDnRequired:
+      'サービスアカウント検索またはグループマッピングが有効な場合、bind_dn は必須です',
+    ldapBindPasswordRequired:
+      'サービスアカウント検索またはグループマッピングが有効な場合、bind パスワードは必須です',
+    ldapBindPasswordHint: 'bind_dn を設定する場合に必須。パスワードは暗号化されて保存されます',
     ldapTestConnection: 'テスト',
     ldapConnectionOk: 'LDAP 接続正常',
     ldapConnectionFailed: 'LDAP 接続失敗',
@@ -8266,9 +8275,6 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDn: 'Base DN',
     ldapBindDn: 'Bind DN',
     ldapBindPassword: 'Bind 비밀번호',
-    ldapBindPasswordHint: '암호화되어 저장됩니다. 편집 시 비워 두면 기존 값을 유지합니다.',
-    ldapBindPasswordRequired:
-      '서비스 계정 검색 또는 그룹 매핑을 사용하려면 Bind 비밀번호가 필요합니다',
     ldapUsernameAttr: '사용자 이름 속성',
     ldapIdentityAttr: '안정적 ID 속성',
     ldapCaCertPath: 'CA 인증서 경로',
@@ -8299,6 +8305,11 @@ export const translations: Record<Language, Translations> = {
     ldapBaseDnRequired: 'Base DN은 필수입니다',
     ldapTransportInvalid:
       'LDAPS 또는 StartTLS를 사용하거나 평문 바인드를 명시적으로 허용하세요. StartTLS는 LDAPS와 함께 사용할 수 없습니다.',
+    ldapBindPairRequired: 'bind_dn과 bind 비밀번호는 함께 설정하거나 모두 비워두세요',
+    ldapBindDnRequired: '서비스 계정 검색 또는 그룹 매핑이 활성화된 경우 bind_dn이 필요합니다',
+    ldapBindPasswordRequired:
+      '서비스 계정 검색 또는 그룹 매핑이 활성화된 경우 bind 비밀번호가 필요합니다',
+    ldapBindPasswordHint: 'bind_dn을 설정할 때 필수입니다. 비밀번호는 암호화되어 저장됩니다',
     ldapTestConnection: '테스트',
     ldapConnectionOk: 'LDAP 연결 정상',
     ldapConnectionFailed: 'LDAP 연결 실패',

@@ -195,6 +195,9 @@ class AuditAction(Enum):
     PROJECT_USER_REMOVE = "project_user_remove"
     PROJECT_USER_BATCH_UPDATE = "project_user_batch_update"
 
+    # LDAP organization sync actions (Issue #3549)
+    LDAP_ORG_SYNC = "ldap_org_sync"
+
 
 class AuditSeverity(Enum):
     """Severity levels for audit events."""
@@ -1340,6 +1343,19 @@ def get_action_categories() -> dict[str, dict[str, Any]]:
                     "value": "tool_account_mapping_verify_batch",
                     "label": "Tool Account Mapping Verify Batch",
                     "i18n_key": "actionToolAccountMappingVerifyBatch",
+                },
+            ],
+        },
+        # Issue #3549: LDAP organization sync actions
+        "ldap_sync": {
+            "label": "LDAP Sync",
+            "i18n_key": "categoryLdapSync",
+            "resource_types": ["ldap_provider"],
+            "actions": [
+                {
+                    "value": "ldap_org_sync",
+                    "label": "LDAP Organization Sync",
+                    "i18n_key": "actionLdapOrgSync",
                 },
             ],
         },

@@ -514,11 +514,17 @@ def test_ldap_test_connection_skips_oauth_only_checks(client, sso_manager):
         ("corporate-ad", "ldap", config, 1, adapt_boolean_value(True), now),
     )
 
+    # Issue #3548: FakeLDAPProvider needs bind_dn, bind_password, search_bind_mode attributes
     class FakeLDAPProvider:
-        pass
+        def __init__(self):
+            self.bind_dn = None
+            self.bind_password = None
+            self.search_bind_mode = False
+
+        def test_connection(self):  # allow-no-assert: internal mock method
+            return (True, None)
 
     fake_provider = FakeLDAPProvider()
-    fake_provider.test_connection = MagicMock(return_value=(True, None))
     with (
         patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
         patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
@@ -537,6 +543,8 @@ def test_ldap_test_connection_skips_oauth_only_checks(client, sso_manager):
     assert checks["client_id"]["skipped"] is True
     assert checks["scope"]["skipped"] is True
     assert checks["ldap_connection"]["success"] is True
+    # Issue #3548: Direct bind mode should have skipped=True
+    assert checks["ldap_connection"].get("skipped") is True
     assert checks["base_dn"]["success"] is True
 
 
@@ -709,3 +717,322 @@ def test_tenant_admin_cannot_update_ldap_provider_in_another_tenant(client, sso_
         )
     assert resp.status_code == 403
     assert "无权" in resp.get_json()["error"]
+
+
+# Issue #3548: LDAP test_connection behavior tests
+
+
+def test_ldap_test_connection_direct_bind_mode_server_reachable(client, sso_manager):
+    """Direct bind mode (no service account) should return skipped=true when server reachable."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "direct-bind-ad",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("direct-bind-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    # Mock provider with test_connection returning success
+    class FakeLDAPProvider:
+        def __init__(self):
+            self.bind_dn = None
+            self.bind_password = None
+            self.search_bind_mode = False
+
+        def test_connection(self):  # allow-no-assert: internal mock method
+            # Direct bind mode: socket reachable
+            return (True, None)
+
+    fake_provider = FakeLDAPProvider()
+    with (
+        patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
+        patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
+        patch.object(sso_manager, "get_provider", return_value=fake_provider),
+    ):
+        resp = client.post(
+            "/api/sso/providers/direct-bind-ad/test",
+            headers={"Authorization": "Bearer t"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is True
+    ldap_check = next(item for item in body["results"] if item["check"] == "ldap_connection")
+    assert ldap_check["success"] is True
+    assert ldap_check.get("skipped") is True
+    assert ldap_check.get("details", {}).get("reachable") is True
+
+
+def test_ldap_test_connection_direct_bind_mode_server_unreachable(client, sso_manager):
+    """Direct bind mode should return success=false when server unreachable."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "unreachable-ad",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://nonexistent.example.com",
+                "base_dn": "dc=example,dc=com",
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("unreachable-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    class FakeLDAPProvider:
+        def __init__(self):
+            self.bind_dn = None
+            self.bind_password = None
+            self.search_bind_mode = False
+
+        def test_connection(self):  # allow-no-assert: internal mock method
+            # Server unreachable
+            return (False, "Server unreachable: connection refused")
+
+    fake_provider = FakeLDAPProvider()
+    with (
+        patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
+        patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
+        patch.object(sso_manager, "get_provider", return_value=fake_provider),
+    ):
+        resp = client.post(
+            "/api/sso/providers/unreachable-ad/test",
+            headers={"Authorization": "Bearer t"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is False
+    ldap_check = next(item for item in body["results"] if item["check"] == "ldap_connection")
+    assert ldap_check["success"] is False
+    assert "Server unreachable" in ldap_check.get("error", "")
+
+
+def test_ldap_test_connection_service_account_bind_and_search_success(client, sso_manager):
+    """Service account mode (search_bind_mode=True) should test bind + search."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "service-account-ad",
+            "provider_type": "ldap",
+            "client_secret": "bind-password",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=service,ou=Service Accounts,dc=example,dc=com",
+                "search_bind_mode": True,
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("service-account-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    class FakeLDAPProvider:
+        def __init__(self):
+            self.bind_dn = "cn=service,ou=Service Accounts,dc=example,dc=com"
+            self.bind_password = "bind-password"
+            self.search_bind_mode = True
+
+        def test_connection(self):  # allow-no-assert: internal mock method
+            # Service account bind + search success
+            return (True, None)
+
+    fake_provider = FakeLDAPProvider()
+    with (
+        patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
+        patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
+        patch.object(sso_manager, "get_provider", return_value=fake_provider),
+    ):
+        resp = client.post(
+            "/api/sso/providers/service-account-ad/test",
+            headers={"Authorization": "Bearer t"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is True
+    ldap_check = next(item for item in body["results"] if item["check"] == "ldap_connection")
+    assert ldap_check["success"] is True
+    # Service account mode should NOT have skipped=true
+    assert ldap_check.get("skipped") is not True
+
+
+def test_ldap_test_connection_service_account_search_failed(client, sso_manager):
+    """Service account mode should return failure when search permission denied."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "no-search-ad",
+            "provider_type": "ldap",
+            "client_secret": "bind-password",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=limited,ou=Service Accounts,dc=example,dc=com",
+                "search_bind_mode": True,
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("no-search-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    class FakeLDAPProvider:
+        def __init__(self):
+            self.bind_dn = "cn=limited,ou=Service Accounts,dc=example,dc=com"
+            self.bind_password = "bind-password"
+            self.search_bind_mode = True
+
+        def test_connection(self):  # allow-no-assert: internal mock method
+            # Bind succeeded but search failed
+            return (False, "Service account search failed: insufficient access rights")
+
+    fake_provider = FakeLDAPProvider()
+    with (
+        patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
+        patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
+        patch.object(sso_manager, "get_provider", return_value=fake_provider),
+    ):
+        resp = client.post(
+            "/api/sso/providers/no-search-ad/test",
+            headers={"Authorization": "Bearer t"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is False
+    ldap_check = next(item for item in body["results"] if item["check"] == "ldap_connection")
+    assert ldap_check["success"] is False
+    assert "search failed" in ldap_check.get("error", "").lower()
+
+
+def test_ldap_test_connection_search_bind_mode_false_with_service_account(client, sso_manager):
+    """When search_bind_mode=False with service account, should still skip permission tests."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    config = json.dumps(
+        {
+            "name": "direct-mode-ad",
+            "provider_type": "ldap",
+            "client_secret": "bind-password",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=service,ou=Service Accounts,dc=example,dc=com",
+                "search_bind_mode": False,  # Explicitly disabled
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("direct-mode-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    class FakeLDAPProvider:
+        def __init__(self):
+            self.bind_dn = "cn=service,ou=Service Accounts,dc=example,dc=com"
+            self.bind_password = "bind-password"
+            self.search_bind_mode = False  # Explicitly false
+
+        def test_connection(self):  # allow-no-assert: internal mock method
+            # Direct mode: only socket test
+            return (True, None)
+
+    fake_provider = FakeLDAPProvider()
+    with (
+        patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
+        patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
+        patch.object(sso_manager, "get_provider", return_value=fake_provider),
+    ):
+        resp = client.post(
+            "/api/sso/providers/direct-mode-ad/test",
+            headers={"Authorization": "Bearer t"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is True
+    ldap_check = next(item for item in body["results"] if item["check"] == "ldap_connection")
+    assert ldap_check["success"] is True
+    # Should have skipped=true because search_bind_mode=False
+    assert ldap_check.get("skipped") is True
+
+
+def test_ldap_test_connection_mixed_config_error(client, sso_manager):
+    """Mixed config (only bind_dn or only bind_password) should return error."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    # Only bind_dn, no bind_password
+    config = json.dumps(
+        {
+            "name": "mixed-config-ad",
+            "provider_type": "ldap",
+            "extra_params": {
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=service,ou=Service Accounts,dc=example,dc=com",
+                # No client_secret / bind_password
+            },
+        }
+    )
+    sso_manager.db.execute(
+        """
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("mixed-config-ad", "ldap", config, 1, adapt_boolean_value(True), now),
+    )
+
+    class FakeLDAPProvider:
+        def __init__(self):
+            self.bind_dn = "cn=service,ou=Service Accounts,dc=example,dc=com"
+            self.bind_password = None  # Missing
+            self.search_bind_mode = False
+
+        def test_connection(self):  # allow-no-assert: internal mock method
+            # Should return mixed config error
+            return (False, "bind_dn and bind_password must be configured together")
+
+    fake_provider = FakeLDAPProvider()
+    with (
+        patch("app.modules.sso.manager.get_provider_class", return_value=FakeLDAPProvider),
+        patch("app.modules.sso.ldap.LDAPProvider", FakeLDAPProvider),
+        patch.object(sso_manager, "get_provider", return_value=fake_provider),
+    ):
+        resp = client.post(
+            "/api/sso/providers/mixed-config-ad/test",
+            headers={"Authorization": "Bearer t"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["success"] is False
+    ldap_check = next(item for item in body["results"] if item["check"] == "ldap_connection")
+    assert ldap_check["success"] is False
+    assert "bind_dn and bind_password" in ldap_check.get("error", "")

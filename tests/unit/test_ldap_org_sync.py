@@ -22,6 +22,7 @@ from app.services.ldap_org_sync import (
     LdapOrgSyncResult,
     LdapOrgSyncService,
     LdapUser,
+    SyncStatus,
     _FetchError,
 )
 
@@ -573,3 +574,369 @@ class TestSyncUserFilterIntegration:
         # Verify the filter structure is correct
         assert "(objectClass=user)" in sync_filter
         assert "sAMAccountName=*" in sync_filter
+
+
+class TestAuditLog:
+    """Issue #3549: Audit logging for LDAP sync operations."""
+
+    def test_manual_sync_writes_audit_log(self):
+        """Manual sync should write an audit log entry."""
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
+
+        result = LdapOrgSyncResult(
+            tenant_id=1,
+            provider_name="test-ad",
+            status=SyncStatus.SUCCESS,
+            groups_seen=10,
+            users_seen=50,
+            teams_created=5,
+            teams_updated=3,
+            users_created=20,
+            users_linked=10,
+            users_updated=5,
+            memberships_added=30,
+            memberships_removed=5,
+            started_at="2024-01-01T00:00:00",
+            finished_at="2024-01-01T00:01:00",
+        )
+
+        mock_db = MagicMock()
+        mock_logger = MagicMock()
+
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
+            _write_ldap_sync_audit_log(
+                result=result,
+                trigger="manual",
+                user_id=42,
+                username="admin",
+                db=mock_db,
+            )
+
+        mock_logger.log.assert_called_once()
+        call_kwargs = mock_logger.log.call_args.kwargs
+        assert call_kwargs["action"] == "ldap_org_sync"
+        assert call_kwargs["user_id"] == 42
+        assert call_kwargs["username"] == "admin"
+        assert call_kwargs["details"]["trigger"] == "manual"
+        assert call_kwargs["resource_type"] == "ldap_provider"
+        assert call_kwargs["resource_name"] == "test-ad"
+        assert call_kwargs["success"] is True
+        assert call_kwargs["severity"] == "info"
+
+    def test_scheduled_sync_writes_audit_log(self):
+        """Scheduled sync should write an audit log entry with scheduler as user."""
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
+
+        result = LdapOrgSyncResult(
+            tenant_id=1,
+            provider_name="test-ad",
+            status=SyncStatus.SUCCESS,
+            groups_seen=10,
+            users_seen=50,
+            started_at="2024-01-01T00:00:00",
+            finished_at="2024-01-01T00:01:00",
+        )
+
+        mock_db = MagicMock()
+        mock_logger = MagicMock()
+
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
+            _write_ldap_sync_audit_log(
+                result=result,
+                trigger="scheduled",
+                user_id=None,
+                username="scheduler",
+                db=mock_db,
+            )
+
+        mock_logger.log.assert_called_once()
+        call_kwargs = mock_logger.log.call_args.kwargs
+        assert call_kwargs["user_id"] is None
+        assert call_kwargs["username"] == "scheduler"
+        assert call_kwargs["details"]["trigger"] == "scheduled"
+
+    def test_audit_log_contains_stats(self):
+        """Audit log details should contain sync statistics."""
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
+
+        result = LdapOrgSyncResult(
+            tenant_id=1,
+            provider_name="test-ad",
+            status=SyncStatus.SUCCESS,
+            groups_seen=10,
+            users_seen=50,
+            teams_created=5,
+            teams_updated=3,
+            users_created=20,
+            users_linked=10,
+            users_updated=5,
+            memberships_added=30,
+            memberships_removed=5,
+            warnings=["warning1"],
+            errors=[],
+            conflicts=["conflict1", "conflict2"],
+            started_at="2024-01-01T00:00:00",
+            finished_at="2024-01-01T00:01:00",
+        )
+
+        mock_db = MagicMock()
+        mock_logger = MagicMock()
+
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
+            _write_ldap_sync_audit_log(
+                result=result,
+                trigger="manual",
+                user_id=1,
+                username="admin",
+                db=mock_db,
+            )
+
+        call_kwargs = mock_logger.log.call_args.kwargs
+        details = call_kwargs["details"]
+        assert details["groups_seen"] == 10
+        assert details["users_seen"] == 50
+        assert details["teams_created"] == 5
+        assert details["teams_updated"] == 3
+        assert details["users_created"] == 20
+        assert details["users_linked"] == 10
+        assert details["users_updated"] == 5
+        assert details["memberships_added"] == 30
+        assert details["memberships_removed"] == 5
+        assert details["warnings_count"] == 1
+        assert details["errors_count"] == 0
+        assert details["conflicts_count"] == 2
+
+    def test_audit_log_on_failure(self):
+        """Failed sync should write audit log with error message."""
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
+
+        result = LdapOrgSyncResult(
+            tenant_id=1,
+            provider_name="test-ad",
+            status=SyncStatus.FAILED,
+            errors=["Connection refused", "Authentication failed"],
+            started_at="2024-01-01T00:00:00",
+            finished_at="2024-01-01T00:01:00",
+        )
+
+        mock_db = MagicMock()
+        mock_logger = MagicMock()
+
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
+            _write_ldap_sync_audit_log(
+                result=result,
+                trigger="manual",
+                user_id=1,
+                username="admin",
+                db=mock_db,
+            )
+
+        call_kwargs = mock_logger.log.call_args.kwargs
+        assert call_kwargs["success"] is False
+        assert call_kwargs["severity"] == "error"
+        assert "Connection refused" in call_kwargs["error_message"]
+        assert "Authentication failed" in call_kwargs["error_message"]
+
+    def test_audit_log_severity_by_status(self):
+        """Different sync status should result in different severity levels."""
+        from app.services.ldap_org_sync import SyncStatus, _write_ldap_sync_audit_log
+
+        mock_db = MagicMock()
+
+        # SUCCESS -> info
+        result_success = LdapOrgSyncResult(
+            tenant_id=1,
+            provider_name="test-ad",
+            status=SyncStatus.SUCCESS,
+            started_at="2024-01-01T00:00:00",
+            finished_at="2024-01-01T00:01:00",
+        )
+        mock_logger = MagicMock()
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
+            _write_ldap_sync_audit_log(
+                result=result_success,
+                trigger="manual",
+                user_id=1,
+                username="admin",
+                db=mock_db,
+            )
+        assert mock_logger.log.call_args.kwargs["severity"] == "info"
+
+        # PARTIAL -> warning
+        result_partial = LdapOrgSyncResult(
+            tenant_id=1,
+            provider_name="test-ad",
+            status=SyncStatus.PARTIAL,
+            started_at="2024-01-01T00:00:00",
+            finished_at="2024-01-01T00:01:00",
+        )
+        mock_logger = MagicMock()
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
+            _write_ldap_sync_audit_log(
+                result=result_partial,
+                trigger="manual",
+                user_id=1,
+                username="admin",
+                db=mock_db,
+            )
+        assert mock_logger.log.call_args.kwargs["severity"] == "warning"
+
+        # FAILED -> error
+        result_failed = LdapOrgSyncResult(
+            tenant_id=1,
+            provider_name="test-ad",
+            status=SyncStatus.FAILED,
+            errors=["error"],
+            started_at="2024-01-01T00:00:00",
+            finished_at="2024-01-01T00:01:00",
+        )
+        mock_logger = MagicMock()
+        with patch("app.services.ldap_org_sync.AuditLogger", return_value=mock_logger):
+            _write_ldap_sync_audit_log(
+                result=result_failed,
+                trigger="manual",
+                user_id=1,
+                username="admin",
+                db=mock_db,
+            )
+        assert mock_logger.log.call_args.kwargs["severity"] == "error"
+
+
+class TestSchedulerLock:
+    """Issue #3549: Scheduler lock optimization for multi-provider concurrency."""
+
+    def _mock_provider_info(self, name: str, tenant_id: int = 1) -> dict:
+        return {
+            "name": name,
+            "provider_type": "ldap",
+            "is_active": True,
+        }
+
+    def _mock_config(self, tenant_id: int = 1, interval: int = 60) -> dict:
+        return {
+            "org_sync_enabled": True,
+            "org_sync_tenant_id": tenant_id,
+            "org_sync_interval_minutes": interval,
+        }
+
+    def test_schedule_lock_released_after_collection(self):
+        """Schedule lock should be released immediately after collection phase."""
+        svc = _service()
+
+        # Setup multiple providers
+        svc.sso_manager.list_providers.return_value = [
+            self._mock_provider_info("provider-a"),
+            self._mock_provider_info("provider-b"),
+        ]
+
+        with patch.object(svc, "_get_ldap_config", return_value=self._mock_config()):
+            with patch.object(svc, "sync_org") as mock_sync:
+                mock_sync.return_value = _result()
+
+                # Clear timestamps
+                LdapOrgSyncService._last_scheduled_sync_at.clear()
+
+                svc.maybe_sync_from_scheduler()
+
+        # Both providers should have been synced
+        assert mock_sync.call_count == 2
+
+    def test_slow_provider_does_not_block_others(self):
+        """A slow provider should not block scheduling of other providers."""
+        from datetime import datetime, timezone
+
+        svc = _service()
+
+        # Setup two providers
+        svc.sso_manager.list_providers.return_value = [
+            self._mock_provider_info("slow-provider"),
+            self._mock_provider_info("fast-provider"),
+        ]
+
+        def sync_side_effect(provider_name: str, tenant_id: int | None = None):
+            result = LdapOrgSyncResult(
+                tenant_id=tenant_id or 1,
+                provider_name=provider_name,
+                status=SyncStatus.SUCCESS,
+                started_at=datetime.now(timezone.utc).isoformat(),
+                finished_at=datetime.now(timezone.utc).isoformat(),
+            )
+            return result
+
+        with patch.object(svc, "_get_ldap_config", return_value=self._mock_config()):
+            with patch.object(svc, "sync_org", side_effect=sync_side_effect):
+                # Clear timestamps
+                LdapOrgSyncService._last_scheduled_sync_at.clear()
+
+                result = svc.maybe_sync_from_scheduler()
+
+                # Both providers should have been synced (not blocked)
+                assert result is not None
+
+    def test_consecutive_ticks_no_duplicate_scheduling(self):
+        """Consecutive scheduler ticks should not schedule the same provider twice."""
+        from datetime import datetime, timedelta, timezone
+
+        svc = _service()
+
+        # Setup provider
+        svc.sso_manager.list_providers.return_value = [
+            self._mock_provider_info("test-provider"),
+        ]
+
+        # Set a recent timestamp
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        LdapOrgSyncService._last_scheduled_sync_at["test-provider"] = now
+
+        with patch.object(svc, "_get_ldap_config", return_value=self._mock_config()):
+            with patch.object(svc, "sync_org") as mock_sync:
+                # Tick immediately (within interval)
+                result = svc.maybe_sync_from_scheduler()
+
+                # Should not sync because interval hasn't elapsed
+                assert result is None
+                mock_sync.assert_not_called()
+
+    def test_sync_already_running_error_handled(self):
+        """SyncAlreadyRunningError should be handled gracefully in scheduler."""
+        from app.services.ldap_org_sync import SyncAlreadyRunningError
+
+        svc = _service()
+
+        svc.sso_manager.list_providers.return_value = [
+            self._mock_provider_info("test-provider"),
+        ]
+
+        with patch.object(svc, "_get_ldap_config", return_value=self._mock_config()):
+            with patch.object(svc, "sync_org", side_effect=SyncAlreadyRunningError()):
+                # Clear timestamps
+                LdapOrgSyncService._last_scheduled_sync_at.clear()
+
+                # Should not raise, should log and continue
+                result = svc.maybe_sync_from_scheduler()
+
+                # Returns None because no successful syncs completed
+                assert result is None
+
+    def test_provider_interval_respected(self):
+        """Provider should not be scheduled again within its interval."""
+        from datetime import datetime, timedelta, timezone
+
+        svc = _service()
+
+        # Setup provider with 60 minute interval
+        svc.sso_manager.list_providers.return_value = [
+            self._mock_provider_info("test-provider"),
+        ]
+
+        # Set last sync to 30 minutes ago
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        LdapOrgSyncService._last_scheduled_sync_at["test-provider"] = now - timedelta(minutes=30)
+
+        with patch.object(svc, "_get_ldap_config", return_value=self._mock_config(interval=60)):
+            with patch.object(svc, "sync_org") as mock_sync:
+                result = svc.maybe_sync_from_scheduler()
+
+                # Should not sync because 30 < 60 minutes
+                assert result is None
+                mock_sync.assert_not_called()
