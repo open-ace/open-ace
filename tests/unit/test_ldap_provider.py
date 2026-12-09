@@ -2194,3 +2194,364 @@ class TestGroupMappingWithDNMatches:
         member_of = ["cn=x,ou=groups,dc=example,dc=com"]
         teams = provider.map_groups_to_teams(member_of)
         assert teams == ["team-456"]
+
+
+class TestIsTruthyFlag:
+    """Issue #3571: Test is_truthy_flag function for consistent boolean parsing."""
+
+    @pytest.mark.parametrize(
+        "value,expected",
+        [
+            # Python boolean values
+            (True, True),
+            (False, False),
+            # String "true" variations
+            ("true", True),
+            ("True", True),
+            ("TRUE", True),
+            # String with whitespace is NOT truthy (str.lower doesn't strip)
+            ("  true  ", False),
+            # String "false" variations - the core bug
+            ("false", False),
+            ("False", False),
+            ("FALSE", False),
+            # Numeric strings that should NOT be truthy
+            ("0", False),
+            ("1", False),
+            # Numbers that should NOT be truthy
+            (0, False),
+            (1, False),
+            (-1, False),
+            # Non-standard boolean representations that should NOT be truthy
+            ("yes", False),
+            ("no", False),
+            ("on", False),
+            ("off", False),
+            # Empty/null values
+            ("", False),
+            (None, False),
+            # Collections that should NOT be truthy
+            ([], False),
+            ({}, False),
+            ([True], False),
+            # String with boolean-like content but not exactly "true"
+            ("tru", False),
+            ("truee", False),
+            (" enabled", False),
+        ],
+    )
+    def test_is_truthy_flag_parametrized(self, value, expected):
+        """Verify is_truthy_flag behavior matches frontend asBool."""
+        from app.utils.helpers import is_truthy_flag
+
+        assert is_truthy_flag(value) == expected
+
+    def test_is_truthy_flag_true_only(self):
+        """Verify only True or 'true' is truthy."""
+        from app.utils.helpers import is_truthy_flag
+
+        # Only these should be truthy
+        assert is_truthy_flag(True) is True
+        assert is_truthy_flag("true") is True
+        assert is_truthy_flag("True") is True
+        assert is_truthy_flag("TRUE") is True
+
+        # Everything else should be falsy
+        assert is_truthy_flag(False) is False
+        assert is_truthy_flag("false") is False
+        assert is_truthy_flag("1") is False
+        assert is_truthy_flag(1) is False
+
+
+class TestLDAPInferSearchBindModeStringValues:
+    """Issue #3571: Test string boolean values in infer_search_bind_mode."""
+
+    def test_infer_explicit_string_false(self):
+        """String 'false' should NOT enable search_bind_mode."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": "false"}, has_bind_dn=True, has_password=True
+        )
+        assert result is False  # Before fix: this would be True (BUG)
+
+    def test_infer_explicit_string_true(self):
+        """String 'true' should enable search_bind_mode."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": "true"}, has_bind_dn=False, has_password=False
+        )
+        assert result is True
+
+    def test_infer_explicit_string_uppercase_true(self):
+        """String 'TRUE' (uppercase) should enable search_bind_mode."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": "TRUE"}, has_bind_dn=False, has_password=False
+        )
+        assert result is True
+
+    def test_infer_explicit_string_uppercase_false(self):
+        """String 'FALSE' (uppercase) should NOT enable search_bind_mode."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": "FALSE"}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+    def test_infer_explicit_string_one_is_false(self):
+        """String '1' should NOT enable search_bind_mode (not 'true')."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": "1"}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+    def test_infer_explicit_string_zero_is_false(self):
+        """String '0' should NOT enable search_bind_mode."""
+        result = LDAPProvider.infer_search_bind_mode(
+            {"search_bind_mode": "0"}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+
+class TestLDAPInferGroupMappingEnabledStringValues:
+    """Issue #3571: Test string boolean values in infer_group_mapping_enabled."""
+
+    def test_infer_explicit_string_false(self):
+        """String 'false' should NOT enable group_mapping_enabled."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": "false"}, has_bind_dn=True, has_password=True
+        )
+        assert result is False  # Before fix: this would be True (BUG)
+
+    def test_infer_explicit_string_true(self):
+        """String 'true' should enable group_mapping_enabled."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": "true"}, has_bind_dn=False, has_password=False
+        )
+        assert result is True
+
+    def test_infer_explicit_string_uppercase_true(self):
+        """String 'TRUE' (uppercase) should enable group_mapping_enabled."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": "TRUE"}, has_bind_dn=False, has_password=False
+        )
+        assert result is True
+
+    def test_infer_explicit_string_uppercase_false(self):
+        """String 'FALSE' (uppercase) should NOT enable group_mapping_enabled."""
+        result = LDAPProvider.infer_group_mapping_enabled(
+            {"group_mapping_enabled": "FALSE"}, has_bind_dn=True, has_password=True
+        )
+        assert result is False
+
+
+class TestLDAPBoolPropertiesStringValues:
+    """Issue #3571: Test string boolean values in LDAP boolean properties."""
+
+    def test_use_ssl_string_false(self):
+        """String 'false' for use_ssl should be falsy, default to URL-based default."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",  # ldap:// defaults to no SSL
+                "base_dn": "dc=example,dc=com",
+                "use_ssl": "false",
+            },
+        )
+        provider = LDAPProvider(config)
+        # "false" is not truthy, so use_ssl should be False (the URL default)
+        assert provider.use_ssl is False
+
+    def test_use_ssl_string_true(self):
+        """String 'true' for use_ssl should be truthy."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",  # ldap:// defaults to no SSL
+                "base_dn": "dc=example,dc=com",
+                "use_ssl": "true",
+            },
+        )
+        provider = LDAPProvider(config)
+        # "true" is truthy, so use_ssl should be True (explicit override)
+        assert provider.use_ssl is True
+
+    def test_verify_cert_string_false(self):
+        """String 'false' for verify_cert should be falsy."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "verify_cert": "false",
+            },
+        )
+        provider = LDAPProvider(config)
+        # "false" is not truthy, so verify_cert should be False
+        assert provider.verify_cert is False
+
+    def test_verify_cert_string_true(self):
+        """String 'true' for verify_cert should be truthy."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "verify_cert": "true",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.verify_cert is True
+
+    def test_start_tls_string_false(self):
+        """String 'false' for start_tls should be falsy."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": "false",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.start_tls is False
+
+    def test_start_tls_string_true(self):
+        """String 'true' for start_tls should be truthy."""
+        config = SSOProviderConfig(
+            name="test",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": "true",
+            },
+        )
+        provider = LDAPProvider(config)
+        assert provider.start_tls is True
+
+
+class TestLDAPValidateTransportStringValues:
+    """Issue #3571: Test string boolean values in validate_transport."""
+
+    def test_allow_plaintext_bind_string_false(self):
+        """String 'false' for allow_plaintext_bind should NOT allow plaintext."""
+        # ldap:// without TLS should be rejected when allow_plaintext_bind="false"
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "allow_plaintext_bind": "false",
+            }
+        )
+        # Should return an error (not None)
+        assert error is not None
+        assert "cleartext" in error.lower()
+
+    def test_allow_plaintext_bind_string_true(self):
+        """String 'true' for allow_plaintext_bind should allow plaintext."""
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "allow_plaintext_bind": "true",
+            }
+        )
+        # Should be allowed
+        assert error is None
+
+    def test_start_tls_string_false_with_ldap_url(self):
+        """String 'false' for start_tls should not enable StartTLS."""
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": "false",
+                # No allow_plaintext_bind, so should be rejected
+            }
+        )
+        assert error is not None
+
+    def test_start_tls_string_true(self):
+        """String 'true' for start_tls should enable StartTLS."""
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": "true",
+            }
+        )
+        # StartTLS provides security, so should be allowed
+        assert error is None
+
+    def test_use_ssl_string_true(self):
+        """String 'true' for use_ssl should enable SSL."""
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "use_ssl": "true",
+            }
+        )
+        # SSL provides security, so should be allowed
+        assert error is None
+
+    def test_start_tls_string_true_with_ldaps_url_rejected(self):
+        """StartTLS with ldaps:// should still be rejected."""
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldaps://ldap.example.com",
+                "start_tls": "true",
+            }
+        )
+        assert error is not None
+        assert "start_tls" in error.lower()
+
+
+class TestLDAPBoolFieldsConstant:
+    """Issue #3571: Test LDAP_BOOL_FIELDS constant."""
+
+    def test_ldap_bool_fields_contains_expected_fields(self):
+        """Verify LDAP_BOOL_FIELDS contains all expected fields."""
+        from app.modules.sso.ldap import LDAP_BOOL_FIELDS
+
+        expected_fields = {
+            "search_bind_mode",
+            "group_mapping_enabled",
+            "use_ssl",
+            "verify_cert",
+            "start_tls",
+            "allow_plaintext_bind",
+        }
+        assert expected_fields == LDAP_BOOL_FIELDS
+
+    def test_ldap_bool_fields_is_frozenset(self):
+        """Verify LDAP_BOOL_FIELDS is a frozenset (immutable)."""
+        from app.modules.sso.ldap import LDAP_BOOL_FIELDS
+
+        assert isinstance(LDAP_BOOL_FIELDS, frozenset)
