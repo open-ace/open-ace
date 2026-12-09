@@ -64,12 +64,15 @@ def _patch_manager(mock_manager):
 class TestTryLdapLoginSemantics:
     """B2/B3: three-tuple return, opt-in email, disabled gate, tenant scope."""
 
-    def test_no_provider_returns_all_none(self):
+    def test_no_provider_returns_400_error(self):
+        """Issue #3540: Provider not found returns 400 error."""
         mgr = MagicMock()
-        mgr.list_providers.return_value = []
+        mgr.get_provider.return_value = None  # Provider not found
         with _patch_manager(mgr):
-            result = auth_module._try_ldap_login("alice", "pw")
-        assert result == (None, None, None)
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "nonexistent")
+        assert user is None and token is None
+        assert error and error["code"] == 400
+        assert error["error"] == "invalid_provider"
 
     def test_bad_credentials_return_401_error(self):
         mgr = MagicMock()
@@ -82,7 +85,7 @@ class TestTryLdapLoginSemantics:
         )
         mgr.get_provider.return_value = provider
         with _patch_manager(mgr):
-            user, token, error = auth_module._try_ldap_login("alice", "bad")
+            user, token, error = auth_module._try_ldap_login("alice", "bad", "ad")
         assert user is None and token is None
         assert error and error["code"] == 401
 
@@ -104,7 +107,7 @@ class TestTryLdapLoginSemantics:
                 return_value={"id": 42, "is_active": False, "tenant_id": 1},
             ),
         ):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
         assert user is None
         assert error and error["code"] == 403
         assert error["error"] == "account_disabled"
@@ -131,7 +134,7 @@ class TestTryLdapLoginSemantics:
             ),
             patch("app.repositories.user_repo.UserRepository.get_user_by_email") as by_email,
         ):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
 
         by_email.assert_not_called()
         create.assert_called_once()
@@ -155,7 +158,7 @@ class TestTryLdapLoginSemantics:
                 return_value={"id": 7, "tenant_id": 2, "is_active": True},
             ),
         ):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
         assert error and error["code"] == 403
         assert error["error"] == "tenant_mismatch"
 
@@ -179,7 +182,7 @@ class TestTryLdapLoginSemantics:
                 "app.routes.sso._create_user_from_sso", side_effect=_AutoProvisionDenied("denied")
             ),
         ):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
         assert error and error["code"] == 403
         assert error["error"] == "auto_provision_disabled"
 
@@ -206,7 +209,7 @@ class TestTryLdapLoginSemantics:
                 return_value={"id": 7, "is_active": True, "tenant_id": 1},
             ),
         ):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
         assert error and error["code"] == 403
         assert error["error"] == "identity_conflict"
 
@@ -226,7 +229,7 @@ class TestTryLdapLoginSemantics:
         ]
 
         with _patch_manager(mgr):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
         assert error and error["code"] == 403
         assert error["error"] == "identity_conflict"
 
@@ -273,7 +276,7 @@ class TestDirectoryErrorHandling:
         mgr.get_provider.return_value = provider
 
         with _patch_manager(mgr):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
 
         assert user is None
         assert token is None
@@ -298,7 +301,7 @@ class TestDirectoryErrorHandling:
         mgr.get_provider.return_value = provider
 
         with _patch_manager(mgr):
-            user, token, error = auth_module._try_ldap_login("alice", "bad")
+            user, token, error = auth_module._try_ldap_login("alice", "bad", "ad")
 
         assert user is None
         assert token is None
@@ -327,7 +330,7 @@ class TestDirectoryErrorHandling:
             patch("app.routes.auth._record_failed_login") as mock_route_record,
         ):
             # Simulate the api_ldap_login endpoint behavior
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
 
             # Verify 503 is returned
             assert error and error["code"] == 503
@@ -353,86 +356,61 @@ class TestDirectoryErrorHandling:
         mgr.get_provider.return_value = provider
 
         with _patch_manager(mgr):
-            user, token, error = auth_module._try_ldap_login("alice", "bad")
+            user, token, error = auth_module._try_ldap_login("alice", "bad", "ad")
 
             # Verify 401 is returned
             assert error and error["code"] == 401
 
     def test_mixed_provider_errors_directory_continues(self):
-        """Test that directory error on one provider allows trying next provider."""
+        """Issue #3540: No longer iterates providers - tests single provider behavior.
+
+        This test now verifies that a directory error on the specified provider
+        returns 503, not iteration across providers.
+        """
         from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory
 
         mgr = MagicMock()
         mgr.list_providers.return_value = [
-            {"name": "ad1", "provider_type": "ldap", "is_active": True},
-            {"name": "ad2", "provider_type": "ldap", "is_active": True},
+            {"name": "ad", "provider_type": "ldap", "is_active": True}
         ]
 
-        # First provider returns directory error
-        provider1 = _provider()
-        provider1.authenticate_user.return_value = SSOAuthResult(
+        provider = _provider()
+        provider.authenticate_user.return_value = SSOAuthResult(
             success=False,
             error="ldap_connection_error",
             error_category=SSOErrorCategory.DIRECTORY,
         )
+        mgr.get_provider.return_value = provider
 
-        # Second provider succeeds
-        provider2 = _provider()
-        sso_user = _sso_user()
-        provider2.authenticate_user.return_value = _auth_result(sso_user)
+        with _patch_manager(mgr):
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
 
-        mgr.get_provider.side_effect = [provider1, provider2]
-        mgr.get_user_by_sso_identity.return_value = 42
-
-        with (
-            _patch_manager(mgr),
-            patch(
-                "app.repositories.user_repo.UserRepository.get_user_by_id",
-                return_value={
-                    "id": 42,
-                    "is_active": True,
-                    "tenant_id": 1,
-                    "role": "user",
-                    "username": "alice",
-                },
-            ),
-            patch("app.routes.auth._create_session_for_user", return_value="token123"),
-        ):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
-
-        # Should succeed with second provider
-        assert user is not None
-        assert token == "token123"
-        assert error is None
+        # Should return 503 for directory error (no longer tries other providers)
+        assert user is None
+        assert token is None
+        assert error is not None
+        assert error["code"] == 503
 
     def test_all_providers_directory_error_returns_503(self):
-        """Test that if all providers have directory errors, 503 is returned."""
+        """Test that directory error on specified provider returns 503."""
         from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory
 
         mgr = MagicMock()
         mgr.list_providers.return_value = [
-            {"name": "ad1", "provider_type": "ldap", "is_active": True},
-            {"name": "ad2", "provider_type": "ldap", "is_active": True},
+            {"name": "ad", "provider_type": "ldap", "is_active": True},
         ]
 
-        provider1 = _provider()
-        provider1.authenticate_user.return_value = SSOAuthResult(
-            success=False,
-            error="ldap_connection_error",
-            error_category=SSOErrorCategory.DIRECTORY,
-        )
-
-        provider2 = _provider()
-        provider2.authenticate_user.return_value = SSOAuthResult(
+        provider = _provider()
+        provider.authenticate_user.return_value = SSOAuthResult(
             success=False,
             error="ldap_bind_error",
             error_category=SSOErrorCategory.DIRECTORY,
         )
 
-        mgr.get_provider.side_effect = [provider1, provider2]
+        mgr.get_provider.return_value = provider
 
         with _patch_manager(mgr):
-            user, token, error = auth_module._try_ldap_login("alice", "pw")
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
 
         assert user is None
         assert token is None
@@ -440,35 +418,30 @@ class TestDirectoryErrorHandling:
         assert error["code"] == 503
 
     def test_mixed_provider_credential_and_directory_returns_401(self):
-        """Test that if one provider has credential error, 401 is returned."""
+        """Issue #3540: No longer iterates providers - tests single provider behavior.
+
+        This test now verifies that credential error on the specified provider
+        returns 401, not iteration across providers.
+        """
         from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory
 
         mgr = MagicMock()
         mgr.list_providers.return_value = [
-            {"name": "ad1", "provider_type": "ldap", "is_active": True},
-            {"name": "ad2", "provider_type": "ldap", "is_active": True},
+            {"name": "ad", "provider_type": "ldap", "is_active": True},
         ]
 
-        # First provider returns directory error
-        provider1 = _provider()
-        provider1.authenticate_user.return_value = SSOAuthResult(
-            success=False,
-            error="ldap_connection_error",
-            error_category=SSOErrorCategory.DIRECTORY,
-        )
-
-        # Second provider returns credential error
-        provider2 = _provider()
-        provider2.authenticate_user.return_value = SSOAuthResult(
+        # Provider returns credential error
+        provider = _provider()
+        provider.authenticate_user.return_value = SSOAuthResult(
             success=False,
             error="invalid_credentials",
             error_category=SSOErrorCategory.CREDENTIAL,
         )
 
-        mgr.get_provider.side_effect = [provider1, provider2]
+        mgr.get_provider.return_value = provider
 
         with _patch_manager(mgr):
-            user, token, error = auth_module._try_ldap_login("alice", "bad")
+            user, token, error = auth_module._try_ldap_login("alice", "bad", "ad")
 
         assert user is None
         assert token is None
@@ -833,6 +806,118 @@ class TestLdapGroupRoleMappingRoute:
 
                 # Verify no role update was called
                 mock_user_repo.update_user.assert_not_called()
+
+
+# =============================================================================
+# Issue #3540: Provider isolation tests
+# =============================================================================
+
+
+class TestLdapProviderIsolation:
+    """Test Issue #3540: LDAP login must specify provider_name.
+
+    Ensures that:
+    - provider_name is required for LDAP login
+    - Password is only sent to the specified provider
+    - Invalid provider_name returns 400 error
+    - Non-LDAP provider type returns 400 error
+    """
+
+    pytestmark = [pytest.mark.issue(3540)]
+
+    def test_provider_name_required_in_signature(self):
+        """Test that _try_ldap_login requires provider_name argument."""
+        import inspect
+
+        sig = inspect.signature(auth_module._try_ldap_login)
+        params = list(sig.parameters.keys())
+        assert "provider_name" in params
+        assert params == ["username", "password", "provider_name"]
+
+    def test_invalid_provider_returns_400(self):
+        """Test that non-existent provider returns 400 error."""
+        mgr = MagicMock()
+        mgr.get_provider.return_value = None
+        with _patch_manager(mgr):
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "nonexistent")
+        assert user is None and token is None
+        assert error and error["code"] == 400
+        assert error["error"] == "invalid_provider"
+
+    def test_non_ldap_provider_returns_400(self):
+        """Test that non-LDAP provider type returns 400 error."""
+        from app.modules.sso.oauth2 import OAuth2Provider
+        from app.modules.sso.provider import SSOProviderConfig
+
+        config = SSOProviderConfig(
+            name="google",
+            provider_type="oauth2",
+            client_id="test",
+            client_secret="secret",
+            authorization_url="https://example.com/auth",
+            token_url="https://example.com/token",
+        )
+        oauth_provider = OAuth2Provider(config)
+
+        mgr = MagicMock()
+        mgr.get_provider.return_value = oauth_provider
+        mgr.list_providers.return_value = [
+            {"name": "google", "provider_type": "oauth", "is_active": True}
+        ]
+
+        with _patch_manager(mgr):
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "google")
+
+        assert user is None and token is None
+        assert error and error["code"] == 400
+        assert error["error"] == "invalid_provider_type"
+
+    def test_inactive_provider_returns_400(self):
+        """Test that inactive provider returns 400 error."""
+        mgr = MagicMock()
+        provider = _provider()
+        mgr.get_provider.return_value = provider
+        mgr.list_providers.return_value = [
+            {"name": "ad", "provider_type": "ldap", "is_active": False}
+        ]
+
+        with _patch_manager(mgr):
+            user, token, error = auth_module._try_ldap_login("alice", "pw", "ad")
+
+        assert user is None and token is None
+        assert error and error["code"] == 400
+        assert error["error"] == "invalid_provider"
+
+    def test_password_only_sent_to_specified_provider(self):
+        """Test that password is only sent to the specified provider.
+
+        This is the core security fix for Issue #3540: verify that
+        authenticate_user is called exactly once on the specified provider,
+        not iterated across all providers.
+        """
+        mgr = MagicMock()
+        provider = _provider()
+        provider.authenticate_user.return_value = SSOAuthResult(
+            success=False, error="invalid_credentials"
+        )
+        mgr.get_provider.return_value = provider
+        mgr.list_providers.return_value = [
+            {"name": "ad", "provider_type": "ldap", "is_active": True}
+        ]
+
+        with _patch_manager(mgr):
+            auth_module._try_ldap_login("alice", "secret123", "ad")
+
+        # Verify authenticate_user was called exactly once on the specified provider
+        provider.authenticate_user.assert_called_once_with("alice", "secret123")
+
+        # Verify get_provider was called with the specified provider name
+        mgr.get_provider.assert_called_once_with("ad")
+
+
+# =============================================================================
+# Issue #3544: Role demotion tests
+# =============================================================================
 
 
 class TestRoleDemotionRoute:

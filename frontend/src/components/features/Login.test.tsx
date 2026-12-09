@@ -59,11 +59,12 @@ describe('Login LDAP form', () => {
     vi.mocked(authApi.ldapLogin).mockResolvedValue({ success: false });
   });
 
-  it('submits LDAP credentials without rendering an OAuth button for LDAP', async () => {
+  it('submits LDAP credentials with auto-selected provider_name (Issue #3540)', async () => {
     render(<Login />);
 
     expect(await screen.findByText('Domain account')).toBeInTheDocument();
-    expect(screen.queryByText(/corporate-ad/i)).not.toBeInTheDocument();
+    // Issue #3540: Single LDAP provider should show "Using <provider>" hint
+    expect(screen.queryByText(/Using corporate-ad/i)).toBeInTheDocument();
 
     fireEvent.change(document.getElementById('ldap-username')!, {
       target: { value: 'alice' },
@@ -74,7 +75,12 @@ describe('Login LDAP form', () => {
     fireEvent.click(document.querySelector('#ldap-login-form button')!);
 
     await vi.waitFor(() => {
-      expect(authApi.ldapLogin).toHaveBeenCalledWith({ username: 'alice', password: 'secret' });
+      // Issue #3540: provider_name is required, auto-selected for single provider
+      expect(authApi.ldapLogin).toHaveBeenCalledWith({
+        username: 'alice',
+        password: 'secret',
+        provider_name: 'corporate-ad',
+      });
     });
   });
 });
