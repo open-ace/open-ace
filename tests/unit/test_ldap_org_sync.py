@@ -620,15 +620,13 @@ class TestSyncUserFilterIntegration:
 
         with patch.object(svc, "_paged_ldap_search", side_effect=mock_paged_search):
             with patch.object(provider, "_build_server", return_value=mock_server):
-                with patch.object(
-                    provider, "open_connection", return_value=mock_connection
-                ):
+                with patch.object(provider, "open_connection", return_value=mock_connection):
                     svc._fetch_directory_snapshot(provider)
 
         # There should be at least 2 searches: groups and users
-        assert len(captured_filters) >= 2, (
-            f"Expected at least 2 searches, got {len(captured_filters)}: {captured_filters}"
-        )
+        assert (
+            len(captured_filters) >= 2
+        ), f"Expected at least 2 searches, got {len(captured_filters)}: {captured_filters}"
 
         # The second search is for users - verify it uses the sync filter
         user_search_filter = captured_filters[1]
@@ -641,13 +639,13 @@ class TestSyncUserFilterIntegration:
         )
 
         # The filter should contain the expected sync-safe content
-        assert "objectclass" in user_search_filter.lower(), (
-            f"Expected 'objectclass' in filter: {user_search_filter}"
-        )
+        assert (
+            "objectclass" in user_search_filter.lower()
+        ), f"Expected 'objectclass' in filter: {user_search_filter}"
         # Should have sAMAccountName=* (the {username} replaced with wildcard)
-        assert "sAMAccountName=*" in user_search_filter, (
-            f"Expected 'sAMAccountName=*' in filter: {user_search_filter}"
-        )
+        assert (
+            "sAMAccountName=*" in user_search_filter
+        ), f"Expected 'sAMAccountName=*' in filter: {user_search_filter}"
 
 
 class TestAuditLog:

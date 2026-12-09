@@ -97,7 +97,9 @@ class TestUserFilterWarnings:
             },
         )
 
-        assert response.status_code == 201, f"Expected 201, got {response.status_code}: {response.json}"
+        assert (
+            response.status_code == 201
+        ), f"Expected 201, got {response.status_code}: {response.json}"
         data = response.json
         assert "message" in data
         assert "warnings" in data, f"Expected 'warnings' in response: {data}"
@@ -129,10 +131,12 @@ class TestUserFilterWarnings:
         # warnings should not be present if empty
         assert "warnings" not in data or len(data.get("warnings", [])) == 0
 
-    def test_update_ldap_provider_with_username_placeholder_returns_warning(self, client, sso_manager):
+    def test_update_ldap_provider_with_username_placeholder_returns_warning(
+        self, client, sso_manager
+    ):
         """Test that updating LDAP provider with {username} in user_filter returns warning."""
-        from datetime import datetime, timezone
         import json
+        from datetime import datetime, timezone
 
         # First create a provider directly in DB
         now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -144,19 +148,21 @@ class TestUserFilterWarnings:
             (
                 "test-ldap-update-warning",
                 "ldap",
-                json.dumps({
-                    "name": "test-ldap-update-warning",
-                    "provider_type": "ldap",
-                    "client_id": "",
-                    "client_secret": "bind_password",
-                    "authorization_url": "",
-                    "token_url": "",
-                    "extra_params": {
-                        "server_url": "ldaps://ldap.example.com",
-                        "base_dn": "dc=example,dc=com",
-                        "bind_dn": "cn=admin,dc=example,dc=com",
-                    },
-                }),
+                json.dumps(
+                    {
+                        "name": "test-ldap-update-warning",
+                        "provider_type": "ldap",
+                        "client_id": "",
+                        "client_secret": "bind_password",
+                        "authorization_url": "",
+                        "token_url": "",
+                        "extra_params": {
+                            "server_url": "ldaps://ldap.example.com",
+                            "base_dn": "dc=example,dc=com",
+                            "bind_dn": "cn=admin,dc=example,dc=com",
+                        },
+                    }
+                ),
                 None,
                 adapt_boolean_value(True),
                 now,
@@ -177,7 +183,9 @@ class TestUserFilterWarnings:
             },
         )
 
-        assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.json}"
+        assert (
+            response.status_code == 200
+        ), f"Expected 200, got {response.status_code}: {response.json}"
         data = response.json
         assert "message" in data
         assert "warnings" in data, f"Expected 'warnings' in response: {data}"
@@ -206,4 +214,6 @@ class TestUserFilterWarnings:
         assert response.status_code == 201
         data = response.json
         assert "warnings" in data
-        assert any("unsupported" in w.lower() for w in data["warnings"]), f"Expected unsupported warning: {data['warnings']}"
+        assert any(
+            "unsupported" in w.lower() for w in data["warnings"]
+        ), f"Expected unsupported warning: {data['warnings']}"
