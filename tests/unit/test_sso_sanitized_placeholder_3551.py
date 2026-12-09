@@ -9,6 +9,8 @@ This module tests:
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from app.modules.sso.provider import SSOProviderConfig
@@ -236,7 +238,9 @@ class TestSAMLModuleCertificateFields:
         # The provider should be able to read the certificate
         certs = provider._configured_certificates()
         assert len(certs) == 1
-        assert cert_body in certs[0]
+        # Extract base64 content from PEM format and compare
+        cert_base64 = re.sub(r"-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+", "", certs[0])
+        assert cert_base64 == cert_body
 
     def test_saml_reads_idp_x509_cert(self):
         """SAML module should read idp_x509_cert field (backward compatible)."""
@@ -312,7 +316,9 @@ class TestSAMLModuleCertificateFields:
         certs = provider._configured_certificates()
         # Should use idp_certificate (cert_body1), not idp_x509_cert (cert_body2)
         assert len(certs) == 1
-        assert cert_body1 in certs[0]
+        # Extract base64 content from PEM format and compare
+        cert_base64 = re.sub(r"-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+", "", certs[0])
+        assert cert_base64 == cert_body1
 
 
 if __name__ == "__main__":
