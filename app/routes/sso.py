@@ -799,6 +799,9 @@ def register_provider():
     """Register a new SSO provider (admin only)."""
     data = request.get_json()
 
+    # Issue #3556: Collect non-blocking warnings to return in response
+    warnings: list[str] = []
+
     if not data:
         return jsonify({"error": "Request body required"}), 400
 
@@ -850,6 +853,11 @@ def register_provider():
         transport_error = LDAPProvider.validate_transport(extra_params)
         if transport_error:
             return jsonify({"error": transport_error}), 400
+        # Issue #3556: Validate user_filter template and collect warnings
+        user_filter = extra_params.get("user_filter", "")
+        if user_filter:
+            filter_warnings = LDAPProvider.validate_user_filter_template(user_filter)
+            warnings.extend(filter_warnings)
         # Issue #3543: Validate bind_dn and password are configured together
         pair_ok, pair_error = _validate_ldap_bind_pair(extra_params, client_secret)
         if not pair_ok:
@@ -948,13 +956,20 @@ def register_provider():
         ip_address=_get_client_ip(),
     )
 
-    return jsonify({"message": f"Provider {provider_name} registered successfully"}), 201
+    # Issue #3556: Include warnings in response if any
+    response_data: dict[str, Any] = {"message": f"Provider {provider_name} registered successfully"}
+    if warnings:
+        response_data["warnings"] = warnings
+    return jsonify(response_data), 201
 
 
 @sso_bp.route("/providers/<provider_name>", methods=["PUT"])
 @admin_required
 def update_provider(provider_name: str):
     """Update an existing SSO provider configuration."""
+    # Issue #3556: Collect non-blocking warnings to return in response
+    warnings: list[str] = []
+
     # Validate tenant access
     allowed, provider_tenant_id, error = validate_tenant_access(provider_name=provider_name)
     if not allowed:
@@ -1080,6 +1095,11 @@ def update_provider(provider_name: str):
         transport_error = LDAPProvider.validate_transport(update_extra)
         if transport_error:
             return jsonify({"error": transport_error}), 400
+        # Issue #3556: Validate user_filter template and collect warnings
+        user_filter = update_extra.get("user_filter", "")
+        if user_filter:
+            filter_warnings = LDAPProvider.validate_user_filter_template(user_filter)
+            warnings.extend(filter_warnings)
         # Issue #3543: Validate bind_dn and password are configured together
         pair_ok, pair_error = _validate_ldap_bind_pair(
             update_extra, new_config.get("client_secret")
@@ -1172,13 +1192,15 @@ def update_provider(provider_name: str):
         ip_address=_get_client_ip(),
     )
 
-    return jsonify(
-        {
-            "message": f"Provider {provider_name} updated successfully",
-            "updated_at": now.isoformat(),
-            "auto_enabled": was_disabled,
-        }
-    )
+    # Issue #3556: Include warnings in response if any
+    response_data: dict[str, Any] = {
+        "message": f"Provider {provider_name} updated successfully",
+        "updated_at": now.isoformat(),
+        "auto_enabled": was_disabled,
+    }
+    if warnings:
+        response_data["warnings"] = warnings
+    return jsonify(response_data)
 
 
 @sso_bp.route("/providers/<provider_name>/enable", methods=["PATCH"])

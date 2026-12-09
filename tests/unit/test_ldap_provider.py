@@ -1274,6 +1274,56 @@ class TestBuildSyncUserFilter:
         # Should fall back to default filter
         assert result == "(objectClass=user)"
 
+    def test_format_empty_brace_falls_back(self, caplog):
+        """Issue #3556: {} 空花括号应回退默认 filter 并记录警告。
+
+        Python str.format() 对空花括号 {} 会抛出 IndexError，
+        应被捕获并回退到默认 filter。
+        """
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "user_filter": "(cn={})",  # 触发 IndexError
+            },
+        )
+        provider = LDAPProvider(config)
+        with caplog.at_level("WARNING"):
+            result = provider.build_sync_user_filter()
+        assert result == "(objectClass=user)"
+        assert "Failed to format user_filter" in caplog.text
+
+    def test_format_numeric_index_falls_back(self, caplog):
+        """Issue #3556: {0} 数字索引应回退默认 filter 并记录警告。
+
+        Python str.format() 对数字索引 {0} 会抛出 IndexError，
+        应被捕获并回退到默认 filter。
+        """
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "user_filter": "(cn={0})",  # 触发 IndexError
+            },
+        )
+        provider = LDAPProvider(config)
+        with caplog.at_level("WARNING"):
+            result = provider.build_sync_user_filter()
+        assert result == "(objectClass=user)"
+        assert "Failed to format user_filter" in caplog.text
+
 
 class TestValidateUserFilterTemplate:
     """Issue #3542: user_filter template validation."""
