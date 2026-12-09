@@ -195,30 +195,107 @@ class TestResponseCodeUnification:
                     assert response.status_code == 429
                     assert "Too many" in response.get_json()["error"]
 
-    def test_credential_error_returns_401_status_code(self):
-        """Credential error should return 401 status code.
+    def test_credential_error_returns_401_status_code(self, auth_app):
+        """Credential error should return 401 status code with generic error message.
 
-        Verified in app/routes/auth.py:401 response for credential errors.
+        Issue #3570: HTTP endpoint test for wrong credentials.
         """
-        # This test verifies the route behavior for wrong credentials.
-        # The actual HTTP response is tested in unit tests for auth.py.
-        # Here we verify the expected status code constant.
-        expected_status = 401
-        assert expected_status == 401, "Credential errors must return 401"
+        from app.services import auth_service
 
-    def test_policy_denial_returns_401_not_403(self):
+        app, tmp_db = auth_app
+        auth_service._security_settings_cache.clear()
+
+        with pytest.MonkeyPatch.context() as m:
+            # Mock lockout check to allow login attempt
+            m.setattr(
+                "app.routes.auth._check_login_lockout_with_ip",
+                lambda username, ip: (True, None, None),
+            )
+            # Mock auth_service.login to return credential error
+            m.setattr(
+                "app.routes.auth.auth_service.login",
+                lambda username, password, verify_func: (None, "Invalid username or password"),
+            )
+
+            with patch("app.repositories.database.Database") as mock_db_class:
+                mock_db_class.return_value = tmp_db
+
+                client = app.test_client()
+                response = client.post(
+                    "/auth/login",
+                    json={"username": "testuser", "password": "wrongpass"},
+                )
+                assert response.status_code == 401
+                assert response.get_json()["error"] == "Invalid username or password"
+
+    def test_policy_denial_returns_401_not_403(self, auth_app):
         """Policy denial should return 401, not 403, to prevent enumeration.
 
-        Verified in app/routes/auth.py:
-        - Disabled account returns 401 with generic error message
-        - Not 403 with specific reason code that could aid account enumeration
+        Issue #3570: Disabled account must return 401 with generic error message.
         """
-        # This test verifies that policy denials return 401, not 403.
-        # The implementation in auth.py returns 401 for all authentication
-        # failures to prevent username enumeration attacks.
-        expected_status = 401
-        forbidden_status = 403
-        assert expected_status != forbidden_status, "Policy denials must return 401, not 403"
+        from app.services import auth_service
+
+        app, tmp_db = auth_app
+        auth_service._security_settings_cache.clear()
+
+        with pytest.MonkeyPatch.context() as m:
+            # Mock lockout check to allow login attempt
+            m.setattr(
+                "app.routes.auth._check_login_lockout_with_ip",
+                lambda username, ip: (True, None, None),
+            )
+            # Mock auth_service.login to return account disabled (policy denial)
+            m.setattr(
+                "app.routes.auth.auth_service.login",
+                lambda username, password, verify_func: (None, "Account is disabled"),
+            )
+
+            with patch("app.repositories.database.Database") as mock_db_class:
+                mock_db_class.return_value = tmp_db
+
+                client = app.test_client()
+                response = client.post(
+                    "/auth/login",
+                    json={"username": "disableduser", "password": "anypass"},
+                )
+                # Key assertion: must be 401, not 403
+                assert response.status_code == 401
+                # Must NOT expose "Account is disabled"
+                assert response.get_json()["error"] == "Invalid username or password"
+
+    def test_username_lockout_returns_429(self, auth_app):
+        """Username lockout should return 429 status code.
+
+        Issue #3570: HTTP endpoint test for username-level lockout.
+        This is distinct from IP rate limit (test_ip_rate_limit_returns_429).
+        """
+        from app.services import auth_service
+
+        app, tmp_db = auth_app
+        auth_service._security_settings_cache.clear()
+
+        with pytest.MonkeyPatch.context() as m:
+            # Mock lockout check to return username locked
+            m.setattr(
+                "app.routes.auth._check_login_lockout_with_ip",
+                lambda username, ip: (
+                    False,
+                    "Account temporarily locked. Try again in 5 minutes.",
+                    "username_locked",
+                ),
+            )
+
+            with patch("app.repositories.database.Database") as mock_db_class:
+                mock_db_class.return_value = tmp_db
+
+                client = app.test_client()
+                response = client.post(
+                    "/auth/login",
+                    json={"username": "lockeduser", "password": "anypass"},
+                )
+                assert response.status_code == 429
+                error_msg = response.get_json()["error"].lower()
+                assert "locked" in error_msg or "too many" in error_msg
 
 
 class TestWhitelistExemption:
