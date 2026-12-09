@@ -1012,3 +1012,202 @@ class TestSchedulerLock:
                 # Should not sync because 30 < 60 minutes
                 assert result is None
                 mock_sync.assert_not_called()
+
+
+class TestUpdateEmailConflict:
+    """Issue #3572: 已有账户 email 更新的同租户冲突校验。"""
+
+    def _user(
+        self, email: str | None, dn: str = "cn=user,dc=example,dc=com", stable_id: str | None = None
+    ) -> LdapUser:
+        return LdapUser(
+            dn=dn,
+            username="user",
+            provider_user_id=stable_id or str(uuid.uuid4()),
+            email=email,
+        )
+
+    def _setup_existing_user(
+        self, svc, user_id: int = 42, tenant_id: int = 1, email: str = "old@example.com"
+    ) -> dict:
+        """Setup an existing user with identity row."""
+        stable_id = str(uuid.uuid4())
+        existing_user = {
+            "id": user_id,
+            "tenant_id": tenant_id,
+            "is_active": True,
+            "email": email,
+        }
+        svc.sso_manager.get_identity_row.return_value = {
+            "user_id": user_id,
+            "provider_user_id": stable_id,
+        }
+        svc.user_repo.get_user_by_id.return_value = existing_user
+        return existing_user, stable_id
+
+    def test_update_email_same_tenant_conflict(self):
+        """Issue #3572: 已有账户 email 改为同租户其他用户已占用地址 → 不写入、计入 conflicts。"""
+        svc = _service()
+        result = _result()
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
+
+        # Email already exists in same tenant (different user)
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 99,
+            "tenant_id": 1,
+            "email": "conflict@example.com",
+        }
+
+        user = self._user(email="conflict@example.com", stable_id=stable_id)
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid == 42
+        assert not created
+        assert linked  # Identity should still be linked
+        assert not updated  # Email update should be skipped
+        assert result.conflicts
+        assert "conflict@example.com" in result.conflicts[0]
+        assert "user_id=99" in result.conflicts[0]
+        svc.user_repo.update_user.assert_not_called()
+
+    def test_update_email_to_self(self):
+        """Issue #3572: 已有账户 email 更新为自身当前 email → 无冲突、不重复更新。"""
+        svc = _service()
+        result = _result()
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="same@example.com"
+        )
+
+        # Email unchanged
+        user = self._user(email="same@example.com", stable_id=stable_id)
+
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid == 42
+        assert not updated
+        # get_user_by_email should not be called when email is unchanged
+        svc.user_repo.get_user_by_email.assert_not_called()
+        svc.user_repo.update_user.assert_not_called()
+
+    def test_update_email_to_self_by_lookup(self):
+        """Issue #3572: 已有账户 email 改为自身占用（通过 get_user_by_email 返回自身）→ 执行更新。"""
+        svc = _service()
+        result = _result()
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
+
+        # get_user_by_email returns the same user (self-occupation)
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 42,  # Same user ID
+            "tenant_id": 1,
+            "email": "new@example.com",
+        }
+        svc.user_repo.update_user.return_value = True
+
+        user = self._user(email="new@example.com", stable_id=stable_id)
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid == 42
+        assert updated  # Update should proceed
+        assert not result.conflicts
+        assert not result.warnings
+        svc.user_repo.update_user.assert_called_once_with(user_id=42, email="new@example.com")
+
+    def test_update_email_cross_tenant_unchanged(self):
+        """Issue #3572: 已有账户 email 改为跨租户用户已占用地址 → warnings、不更新 email。"""
+        svc = _service()
+        result = _result()
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, tenant_id=1, email="old@example.com"
+        )
+
+        # Email exists in different tenant
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 88,
+            "tenant_id": 2,  # Different tenant
+            "email": "cross@example.com",
+        }
+
+        user = self._user(email="cross@example.com", stable_id=stable_id)
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid == 42
+        assert not updated
+        assert result.warnings  # Cross-tenant conflict goes to warnings
+        assert not result.conflicts
+        assert "tenant 2" in result.warnings[0]
+        svc.user_repo.update_user.assert_not_called()
+
+    def test_update_email_available(self):
+        """Issue #3572: 已有账户 email 改为未被占用的地址 → 正常更新。"""
+        svc = _service()
+        result = _result()
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
+
+        # Email is available
+        svc.user_repo.get_user_by_email.return_value = None
+        svc.user_repo.update_user.return_value = True
+
+        user = self._user(email="available@example.com", stable_id=stable_id)
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid == 42
+        assert updated
+        assert not result.conflicts
+        assert not result.warnings
+        svc.user_repo.update_user.assert_called_once_with(user_id=42, email="available@example.com")
+
+    def test_update_email_to_soft_deleted_user(self):
+        """Issue #3572: 已有账户 email 改为软删除用户的地址 → 无冲突、正常更新。"""
+        svc = _service()
+        result = _result()
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
+
+        # Soft-deleted user is not returned by get_user_by_email(include_deleted=False)
+        svc.user_repo.get_user_by_email.return_value = None
+        svc.user_repo.update_user.return_value = True
+
+        user = self._user(email="deleted@example.com", stable_id=stable_id)
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid == 42
+        assert updated
+        assert not result.conflicts
+        # Verify get_user_by_email was called with include_deleted=False
+        svc.user_repo.get_user_by_email.assert_called_once_with(
+            "deleted@example.com", include_deleted=False
+        )
+
+    def test_update_email_conflict_identity_still_linked(self):
+        """Issue #3572: email 冲突时 identity 仍正常 link。"""
+        svc = _service()
+        result = _result()
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
+
+        # Email conflict
+        svc.user_repo.get_user_by_email.return_value = {
+            "id": 99,
+            "tenant_id": 1,
+            "email": "conflict@example.com",
+        }
+
+        user = self._user(email="conflict@example.com", stable_id=stable_id)
+        uid, created, linked, updated = svc._resolve_local_user(user, "ad", 1, result)
+
+        assert uid == 42
+        assert linked  # Identity should still be linked
+        # Verify link_identity was called
+        svc.sso_manager.link_identity.assert_called_once()
+        call_kwargs = svc.sso_manager.link_identity.call_args.kwargs
+        assert call_kwargs["user_id"] == 42
+        assert call_kwargs["provider_name"] == "ad"
+        assert call_kwargs["provider_user_id"] == stable_id
