@@ -1407,11 +1407,6 @@ class LDAPProvider(SSOProvider):
         Returns:
             Tuple of (success, error_message).
         """
-        try:
-            import ldap3
-        except ImportError:
-            return False, "ldap3 package not installed"
-
         if not self.server_url or not self.base_dn:
             return False, "LDAP server URL and base DN must be configured"
 
@@ -1435,7 +1430,10 @@ class LDAPProvider(SSOProvider):
         Issue #3548: Used when search_bind_mode=True with service account configured.
         Tests both bind permission and search permission to match login path.
         """
-        import ldap3
+        try:
+            import ldap3
+        except ImportError:
+            return False, "ldap3 package not installed"
 
         connection = None
         try:
@@ -1481,7 +1479,10 @@ class LDAPProvider(SSOProvider):
         Issue #3548: Used when search_bind_mode=False or no service account.
         Only tests if the LDAP server is reachable via socket.
         """
-        import ldap3
+        try:
+            import ldap3
+        except ImportError:
+            return False, "ldap3 package not installed"
 
         connection = None
         try:

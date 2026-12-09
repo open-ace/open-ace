@@ -896,7 +896,7 @@ def test_ldap_test_connection_service_account_search_failed(client, sso_manager)
     )
     sso_manager.db.execute(
         """
-        INSERT INTO sSO_providers (name, provider_type, config, tenant_id, is_active, updated_at)
+        INSERT INTO sso_providers (name, provider_type, config, tenant_id, is_active, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
         ("no-search-ad", "ldap", config, 1, adapt_boolean_value(True), now),
