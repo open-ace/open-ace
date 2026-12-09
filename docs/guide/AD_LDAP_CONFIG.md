@@ -1,6 +1,6 @@
 # Active Directory / LDAP Configuration — Active Directory / LDAP 配置
 
-[English](#english) | [中文](#%E4%B8%AD%E6%96%87)
+[English](#english) | [中文](#中文)
 
 ______________________________________________________________________
 
