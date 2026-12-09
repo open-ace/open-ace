@@ -426,7 +426,7 @@ class LDAPProvider(SSOProvider):
 
             return result_filter
 
-        except (KeyError, ValueError) as e:
+        except (KeyError, ValueError, IndexError) as e:
             logger.warning("Failed to format user_filter for sync: %s, using default", e)
             return f"(objectClass={object_class})"
 

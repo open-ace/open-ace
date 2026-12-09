@@ -575,6 +575,78 @@ class TestSyncUserFilterIntegration:
         assert "(objectClass=user)" in sync_filter
         assert "sAMAccountName=*" in sync_filter
 
+    def test_fetch_directory_snapshot_passes_sync_filter_to_paged_search(self):
+        """Issue #3556: 验证 _fetch_directory_snapshot 将 build_sync_user_filter() 结果传给分页搜索。
+
+        这是回归保护测试：如果 ldap_org_sync.py:754 被改回旧实现
+        (直接使用 extra_params.get("user_filter", ...) 而非 build_sync_user_filter())，
+        此测试应该失败，因为 filter 中会包含 {username} 占位符。
+        """
+        from app.modules.sso.ldap import LDAPProvider
+        from app.modules.sso.provider import SSOProviderConfig
+
+        svc = _service()
+
+        # Create provider with bind_dn and bind_password for org sync
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",  # bind_password
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",  # Required for org sync
+                "user_filter": "(&(objectClass={object_class})({username_attr}={username}))",
+            },
+        )
+        provider = LDAPProvider(config)
+        svc.sso_manager.get_provider.return_value = provider
+
+        # Mock _paged_ldap_search to capture the filter argument
+        captured_filters: list[str] = []
+
+        def mock_paged_search(conn, search_base, search_filter, attributes, errors):
+            captured_filters.append(search_filter)
+            return iter([])  # Return empty iterator
+
+        # Mock connection setup
+        mock_server = MagicMock()
+        mock_connection = MagicMock()
+        mock_connection.result = {"result": 0, "controls": {}}
+        mock_connection.unbind = MagicMock()
+
+        with patch.object(svc, "_paged_ldap_search", side_effect=mock_paged_search):
+            with patch.object(provider, "_build_server", return_value=mock_server):
+                with patch.object(provider, "open_connection", return_value=mock_connection):
+                    svc._fetch_directory_snapshot(provider)
+
+        # There should be at least 2 searches: groups and users
+        assert (
+            len(captured_filters) >= 2
+        ), f"Expected at least 2 searches, got {len(captured_filters)}: {captured_filters}"
+
+        # The second search is for users - verify it uses the sync filter
+        user_search_filter = captured_filters[1]
+
+        # Key assertion: the filter should NOT contain {username} placeholder
+        # If this fails, it means _fetch_directory_snapshot is not using build_sync_user_filter()
+        assert "{username}" not in user_search_filter, (
+            f"User search filter still contains {{username}} placeholder: {user_search_filter}. "
+            "This indicates _fetch_directory_snapshot is not calling build_sync_user_filter()."
+        )
+
+        # The filter should contain the expected sync-safe content
+        assert (
+            "objectclass" in user_search_filter.lower()
+        ), f"Expected 'objectclass' in filter: {user_search_filter}"
+        # Should have sAMAccountName=* (the {username} replaced with wildcard)
+        assert (
+            "sAMAccountName=*" in user_search_filter
+        ), f"Expected 'sAMAccountName=*' in filter: {user_search_filter}"
+
 
 class TestAuditLog:
     """Issue #3549: Audit logging for LDAP sync operations."""
