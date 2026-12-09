@@ -514,6 +514,13 @@ export const AUDIT_ACTION_OPTIONS_FALLBACK: AuditActionItem[] = [
     category: 'tool_account_mapping',
     i18n_key: 'actionToolAccountMappingVerifyBatch',
   },
+  // Issue #3549: LDAP organization sync
+  {
+    value: 'ldap_org_sync',
+    label: 'LDAP Organization Sync',
+    category: 'ldap_sync',
+    i18n_key: 'actionLdapOrgSync',
+  },
 ];
 
 export const AUDIT_CATEGORIES_FALLBACK: AuditCategory[] = [
@@ -609,6 +616,13 @@ export const AUDIT_CATEGORIES_FALLBACK: AuditCategory[] = [
     label: 'Tool Account Mapping',
     i18n_key: 'categoryToolAccountMapping',
     resource_types: ['tool_account_mapping'],
+  },
+  // Issue #3549: LDAP organization sync
+  {
+    key: 'ldap_sync',
+    label: 'LDAP Sync',
+    i18n_key: 'categoryLdapSync',
+    resource_types: ['ldap_provider'],
   },
 ];
 

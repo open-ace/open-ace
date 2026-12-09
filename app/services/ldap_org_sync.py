@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any
 
+from app.modules.governance.audit_logger import AuditLogger, AuditSeverity
 from app.modules.sso.manager import SSOManager
 from app.modules.workspace.collaboration import CollaborationManager
 from app.repositories.database import Database, release_postgresql_connection
@@ -156,6 +157,80 @@ class LdapOrgSyncResult:
             "errors": list(self.errors),
             "conflicts": list(self.conflicts),
         }
+
+
+def _write_ldap_sync_audit_log(
+    result: LdapOrgSyncResult,
+    trigger: str,
+    user_id: int | None = None,
+    username: str | None = None,
+    db: Database | None = None,
+) -> None:
+    """Write an audit log entry for an LDAP organization sync.
+
+    Args:
+        result: The sync result containing statistics and status.
+        trigger: "manual" or "scheduled".
+        user_id: ID of the user who triggered the sync (None for scheduled).
+        username: Username of the user who triggered the sync ("scheduler" for scheduled).
+        db: Optional Database instance for dependency injection.
+
+    This function catches all exceptions to ensure audit logging failures
+    never affect the sync operation itself.
+    """
+    try:
+        # Determine severity based on sync status
+        if result.status == SyncStatus.SUCCESS:
+            severity = AuditSeverity.INFO.value
+            success = True
+            error_message = None
+        elif result.status == SyncStatus.PARTIAL:
+            severity = AuditSeverity.WARNING.value
+            success = True
+            error_message = None
+        else:  # FAILED
+            severity = AuditSeverity.ERROR.value
+            success = False
+            error_message = "; ".join(result.errors) if result.errors else "Sync failed"
+
+        details = {
+            "provider_name": result.provider_name,
+            "tenant_id": result.tenant_id,
+            "status": result.status.value,
+            "groups_seen": result.groups_seen,
+            "users_seen": result.users_seen,
+            "teams_created": result.teams_created,
+            "teams_updated": result.teams_updated,
+            "users_created": result.users_created,
+            "users_linked": result.users_linked,
+            "users_updated": result.users_updated,
+            "memberships_added": result.memberships_added,
+            "memberships_removed": result.memberships_removed,
+            "warnings_count": len(result.warnings),
+            "errors_count": len(result.errors),
+            "conflicts_count": len(result.conflicts),
+            "trigger": trigger,
+            "started_at": result.started_at,
+            "finished_at": result.finished_at,
+        }
+
+        audit_logger = AuditLogger(db=db)
+        audit_logger.log(
+            action="ldap_org_sync",
+            user_id=user_id,
+            username=username,
+            severity=severity,
+            resource_type="ldap_provider",
+            resource_id=None,
+            resource_name=result.provider_name,
+            details=details,
+            success=success,
+            error_message=error_message,
+            tenant_id=result.tenant_id,
+        )
+    except Exception:
+        # Audit logging failure must not affect sync result
+        logger.warning("Failed to write LDAP sync audit log", exc_info=True)
 
 
 class LdapOrgSyncService:
@@ -351,6 +426,10 @@ class LdapOrgSyncService:
         we enumerate all active providers here. Each provider's tenant is
         resolved from its own config (org_sync_tenant_id/default_tenant_id)
         and validated inside sync_org; we never pass a fabricated tenant_id.
+
+        Issue #3549: The schedule lock is held only briefly during collection,
+        not during sync execution. This allows multiple providers to sync
+        concurrently without blocking each other's scheduling.
         """
         # Check for enabled LDAP providers with sync configured
         providers = self.sso_manager.list_providers()
@@ -361,43 +440,75 @@ class LdapOrgSyncService:
         if not ldap_providers:
             return None
 
-        # Run sync for each configured provider
+        # Phase 1: Collect providers that need sync (brief lock)
+        # The schedule lock is held only during collection, not during sync execution.
+        providers_to_sync = []
+        if self._schedule_lock.acquire(blocking=False):
+            try:
+                now = datetime.now(timezone.utc).replace(tzinfo=None)
+                for provider_info in ldap_providers:
+                    provider_name = provider_info.get("name")
+                    if not provider_name:
+                        continue
+
+                    config = self._get_ldap_config(provider_name)
+                    if not config:
+                        continue
+
+                    if not bool(config.get("org_sync_enabled", False)):
+                        continue
+
+                    # Check interval
+                    interval_minutes = max(int(config.get("org_sync_interval_minutes") or 60), 5)
+                    last_at = self.__class__._last_scheduled_sync_at.get(provider_name)
+
+                    if last_at and (now - last_at) < timedelta(minutes=interval_minutes):
+                        continue  # Interval not elapsed
+
+                    # Mark as scheduled immediately to prevent duplicate scheduling
+                    # from subsequent ticks while this tick is still processing
+                    self.__class__._last_scheduled_sync_at[provider_name] = now
+                    providers_to_sync.append(
+                        {
+                            "name": provider_name,
+                            "tenant_id": config.get("org_sync_tenant_id"),
+                        }
+                    )
+            finally:
+                self._schedule_lock.release()  # Release immediately after collection
+
+        if not providers_to_sync:
+            return None
+
+        # Phase 2: Execute syncs outside the schedule lock
+        # Each provider uses its own advisory lock for mutual exclusion.
         results = []
-        for provider_info in ldap_providers:
-            provider_name = provider_info.get("name")
-            if not provider_name:
-                continue
-
-            config = self._get_ldap_config(provider_name)
-            if not config:
-                continue
-
-            if not bool(config.get("org_sync_enabled", False)):
-                continue
-
-            # Check interval
-            interval_minutes = max(int(config.get("org_sync_interval_minutes") or 60), 5)
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
-
-            if not self._schedule_lock.acquire(blocking=False):
-                continue
+        for provider_info in providers_to_sync:
+            provider_name = provider_info["name"]
+            tenant_id = provider_info["tenant_id"]
 
             try:
-                last_at = self.__class__._last_scheduled_sync_at.get(provider_name)
-                if last_at and (now - last_at) < timedelta(minutes=interval_minutes):
-                    continue
-
                 result = self.sync_org(
                     provider_name=provider_name,
-                    tenant_id=config.get("org_sync_tenant_id"),
+                    tenant_id=tenant_id,
                 )
-                if result.status == SyncStatus.SUCCESS:
-                    self.__class__._last_scheduled_sync_at[provider_name] = now
                 results.append(result)
+
+                # Write audit log for scheduled sync (Issue #3549)
+                _write_ldap_sync_audit_log(
+                    result=result,
+                    trigger="scheduled",
+                    user_id=None,
+                    username="scheduler",
+                    db=self.db,
+                )
+            except SyncAlreadyRunningError:
+                # Advisory lock conflict: another sync is in progress for this provider.
+                # The timestamp was already updated during collection, so the next
+                # scheduled sync will wait for the interval.
+                logger.info(f"Scheduled sync skipped for {provider_name}: sync already running")
             except Exception as e:
                 logger.exception(f"Scheduled LDAP sync failed for {provider_name}: {e}")
-            finally:
-                self._schedule_lock.release()
 
         return results[0] if results else None
 
