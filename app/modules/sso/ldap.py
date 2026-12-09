@@ -56,14 +56,16 @@ DEFAULT_USER_FILTER = "(&(objectClass={object_class})({username_attr}={username}
 
 # Issue #3571: Boolean configuration fields that require consistent string-to-bool parsing
 # Must be kept in sync with frontend LDAP_BOOL_FIELDS in SSOSettings.tsx
-LDAP_BOOL_FIELDS: frozenset[str] = frozenset([
-    "search_bind_mode",
-    "group_mapping_enabled",
-    "use_ssl",
-    "verify_cert",
-    "start_tls",
-    "allow_plaintext_bind",
-])
+LDAP_BOOL_FIELDS: frozenset[str] = frozenset(
+    [
+        "search_bind_mode",
+        "group_mapping_enabled",
+        "use_ssl",
+        "verify_cert",
+        "start_tls",
+        "allow_plaintext_bind",
+    ]
+)
 
 
 def _escape_ldap_dn_value(value: str) -> str:

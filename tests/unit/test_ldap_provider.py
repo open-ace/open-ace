@@ -2462,61 +2462,73 @@ class TestLDAPValidateTransportStringValues:
     def test_allow_plaintext_bind_string_false(self):
         """String 'false' for allow_plaintext_bind should NOT allow plaintext."""
         # ldap:// without TLS should be rejected when allow_plaintext_bind="false"
-        error = LDAPProvider.validate_transport({
-            "server_url": "ldap://ldap.example.com",
-            "base_dn": "dc=example,dc=com",
-            "allow_plaintext_bind": "false",
-        })
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "allow_plaintext_bind": "false",
+            }
+        )
         # Should return an error (not None)
         assert error is not None
         assert "cleartext" in error.lower()
 
     def test_allow_plaintext_bind_string_true(self):
         """String 'true' for allow_plaintext_bind should allow plaintext."""
-        error = LDAPProvider.validate_transport({
-            "server_url": "ldap://ldap.example.com",
-            "base_dn": "dc=example,dc=com",
-            "allow_plaintext_bind": "true",
-        })
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "allow_plaintext_bind": "true",
+            }
+        )
         # Should be allowed
         assert error is None
 
     def test_start_tls_string_false_with_ldap_url(self):
         """String 'false' for start_tls should not enable StartTLS."""
-        error = LDAPProvider.validate_transport({
-            "server_url": "ldap://ldap.example.com",
-            "base_dn": "dc=example,dc=com",
-            "start_tls": "false",
-            # No allow_plaintext_bind, so should be rejected
-        })
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": "false",
+                # No allow_plaintext_bind, so should be rejected
+            }
+        )
         assert error is not None
 
     def test_start_tls_string_true(self):
         """String 'true' for start_tls should enable StartTLS."""
-        error = LDAPProvider.validate_transport({
-            "server_url": "ldap://ldap.example.com",
-            "base_dn": "dc=example,dc=com",
-            "start_tls": "true",
-        })
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "start_tls": "true",
+            }
+        )
         # StartTLS provides security, so should be allowed
         assert error is None
 
     def test_use_ssl_string_true(self):
         """String 'true' for use_ssl should enable SSL."""
-        error = LDAPProvider.validate_transport({
-            "server_url": "ldap://ldap.example.com",
-            "base_dn": "dc=example,dc=com",
-            "use_ssl": "true",
-        })
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldap://ldap.example.com",
+                "base_dn": "dc=example,dc=com",
+                "use_ssl": "true",
+            }
+        )
         # SSL provides security, so should be allowed
         assert error is None
 
     def test_start_tls_string_true_with_ldaps_url_rejected(self):
         """StartTLS with ldaps:// should still be rejected."""
-        error = LDAPProvider.validate_transport({
-            "server_url": "ldaps://ldap.example.com",
-            "start_tls": "true",
-        })
+        error = LDAPProvider.validate_transport(
+            {
+                "server_url": "ldaps://ldap.example.com",
+                "start_tls": "true",
+            }
+        )
         assert error is not None
         assert "start_tls" in error.lower()
 
@@ -2536,7 +2548,7 @@ class TestLDAPBoolFieldsConstant:
             "start_tls",
             "allow_plaintext_bind",
         }
-        assert LDAP_BOOL_FIELDS == expected_fields
+        assert expected_fields == LDAP_BOOL_FIELDS
 
     def test_ldap_bool_fields_is_frozenset(self):
         """Verify LDAP_BOOL_FIELDS is a frozenset (immutable)."""
