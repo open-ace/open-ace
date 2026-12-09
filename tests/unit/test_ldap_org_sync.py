@@ -1049,7 +1049,9 @@ class TestUpdateEmailConflict:
         """Issue #3572: 已有账户 email 改为同租户其他用户已占用地址 → 不写入、计入 conflicts。"""
         svc = _service()
         result = _result()
-        existing_user, stable_id = self._setup_existing_user(svc, user_id=42, email="old@example.com")
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
 
         # Email already exists in same tenant (different user)
         svc.user_repo.get_user_by_email.return_value = {
@@ -1074,7 +1076,9 @@ class TestUpdateEmailConflict:
         """Issue #3572: 已有账户 email 更新为自身当前 email → 无冲突、不重复更新。"""
         svc = _service()
         result = _result()
-        existing_user, stable_id = self._setup_existing_user(svc, user_id=42, email="same@example.com")
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="same@example.com"
+        )
 
         # Email unchanged
         user = self._user(email="same@example.com", stable_id=stable_id)
@@ -1091,7 +1095,9 @@ class TestUpdateEmailConflict:
         """Issue #3572: 已有账户 email 改为自身占用（通过 get_user_by_email 返回自身）→ 执行更新。"""
         svc = _service()
         result = _result()
-        existing_user, stable_id = self._setup_existing_user(svc, user_id=42, email="old@example.com")
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
 
         # get_user_by_email returns the same user (self-occupation)
         svc.user_repo.get_user_by_email.return_value = {
@@ -1114,7 +1120,9 @@ class TestUpdateEmailConflict:
         """Issue #3572: 已有账户 email 改为跨租户用户已占用地址 → warnings、不更新 email。"""
         svc = _service()
         result = _result()
-        existing_user, stable_id = self._setup_existing_user(svc, user_id=42, tenant_id=1, email="old@example.com")
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, tenant_id=1, email="old@example.com"
+        )
 
         # Email exists in different tenant
         svc.user_repo.get_user_by_email.return_value = {
@@ -1137,7 +1145,9 @@ class TestUpdateEmailConflict:
         """Issue #3572: 已有账户 email 改为未被占用的地址 → 正常更新。"""
         svc = _service()
         result = _result()
-        existing_user, stable_id = self._setup_existing_user(svc, user_id=42, email="old@example.com")
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
 
         # Email is available
         svc.user_repo.get_user_by_email.return_value = None
@@ -1156,7 +1166,9 @@ class TestUpdateEmailConflict:
         """Issue #3572: 已有账户 email 改为软删除用户的地址 → 无冲突、正常更新。"""
         svc = _service()
         result = _result()
-        existing_user, stable_id = self._setup_existing_user(svc, user_id=42, email="old@example.com")
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
 
         # Soft-deleted user is not returned by get_user_by_email(include_deleted=False)
         svc.user_repo.get_user_by_email.return_value = None
@@ -1177,7 +1189,9 @@ class TestUpdateEmailConflict:
         """Issue #3572: email 冲突时 identity 仍正常 link。"""
         svc = _service()
         result = _result()
-        existing_user, stable_id = self._setup_existing_user(svc, user_id=42, email="old@example.com")
+        existing_user, stable_id = self._setup_existing_user(
+            svc, user_id=42, email="old@example.com"
+        )
 
         # Email conflict
         svc.user_repo.get_user_by_email.return_value = {
