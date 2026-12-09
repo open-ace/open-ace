@@ -273,11 +273,11 @@ def _try_ldap_login(username: str, password: str) -> tuple[dict | None, str | No
       * ``(data, token, None)``           -> success.
     """
     from app.modules.sso.ldap import LDAPProvider
-    from app.modules.sso.manager import SSOManager
     from app.modules.sso.provider import SSOErrorCategory
+    from app.routes.sso import get_sso_manager
 
     try:
-        sso_manager = SSOManager()
+        sso_manager = get_sso_manager()
     except Exception as e:
         logger.warning(f"Failed to get SSO manager for LDAP login: {e}")
         return None, None, None

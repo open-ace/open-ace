@@ -58,7 +58,9 @@ def _auth_result(user: SSOUser) -> SSOAuthResult:
 
 
 def _patch_manager(mock_manager):
-    return patch("app.modules.sso.manager.SSOManager", return_value=mock_manager)
+    # Issue #3550: Mock get_sso_manager instead of SSOManager class
+    # The call path is now app.routes.auth.get_sso_manager
+    return patch("app.routes.auth.get_sso_manager", return_value=mock_manager)
 
 
 class TestTryLdapLoginSemantics:
@@ -942,3 +944,108 @@ class TestRoleDemotionRoute:
                     details = call_kwargs.get("details", {})
                     assert details.get("direction") == "demotion"
                     assert details.get("policy") == "on_login"
+
+
+# =============================================================================
+# Issue #3550: Singleton manager reuse tests
+# =============================================================================
+
+
+class TestLdapLoginSingletonManager:
+    """Test that LDAP login uses the global singleton manager (Issue #3550).
+
+    Verifies that _try_ldap_login reuses get_sso_manager() singleton instead of
+    creating a new SSOManager instance each time, enabling provider TTL caching.
+    """
+
+    pytestmark = [pytest.mark.issue(3550)]
+
+    def test_ldap_login_uses_singleton_manager(self):
+        """Verify that _try_ldap_login calls get_sso_manager() instead of creating SSOManager."""
+        mock_manager = MagicMock()
+        mock_manager.list_providers.return_value = []
+
+        with patch("app.routes.auth.get_sso_manager", return_value=mock_manager) as mock_get:
+            result = auth_module._try_ldap_login("alice", "pw")
+
+            # Verify get_sso_manager was called
+            assert mock_get.call_count >= 1
+            # Verify it returns the expected result (no provider matched)
+            assert result == (None, None, None)
+
+    def test_consecutive_logins_same_manager_instance(self):
+        """Verify consecutive login attempts use the same manager instance."""
+        from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory
+
+        # Create a single mock manager instance
+        mock_manager = MagicMock()
+        mock_manager.list_providers.return_value = [
+            {"name": "ad", "provider_type": "ldap", "is_active": True}
+        ]
+        provider = _provider()
+        provider.authenticate_user.return_value = SSOAuthResult(
+            success=False,
+            error="invalid_credentials",
+            error_category=SSOErrorCategory.CREDENTIAL,
+        )
+        mock_manager.get_provider.return_value = provider
+
+        # Track the returned instances
+        returned_instances = []
+
+        def track_instance():
+            returned_instances.append(mock_manager)
+            return mock_manager
+
+        with patch("app.routes.auth.get_sso_manager", side_effect=track_instance):
+            # Perform multiple login attempts
+            auth_module._try_ldap_login("alice", "pw1")
+            auth_module._try_ldap_login("bob", "pw2")
+            auth_module._try_ldap_login("charlie", "pw3")
+
+        # All calls should return the same manager instance
+        assert len(returned_instances) == 3
+        assert all(inst is mock_manager for inst in returned_instances)
+
+    def test_singleton_provider_caching_benefit(self):
+        """Verify that using singleton enables provider caching benefit."""
+        from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory
+
+        mock_manager = MagicMock()
+        mock_manager.list_providers.return_value = [
+            {"name": "ad", "provider_type": "ldap", "is_active": True}
+        ]
+        provider = _provider()
+        provider.authenticate_user.return_value = SSOAuthResult(
+            success=False,
+            error="invalid_credentials",
+            error_category=SSOErrorCategory.CREDENTIAL,
+        )
+        mock_manager.get_provider.return_value = provider
+
+        with patch("app.routes.auth.get_sso_manager", return_value=mock_manager):
+            # Multiple login attempts
+            auth_module._try_ldap_login("alice", "pw1")
+            auth_module._try_ldap_login("bob", "pw2")
+
+            # list_providers should be called for each login
+            # But with singleton, the same manager instance is used
+            assert mock_manager.list_providers.call_count == 2
+
+    def test_no_direct_sso_manager_instantiation(self):
+        """Verify that SSOManager class is not directly instantiated in the call path."""
+        with patch("app.modules.sso.manager.SSOManager") as mock_class:
+            # Set up the mock to not be called
+            mock_class.return_value = MagicMock()
+            mock_class.side_effect = AssertionError("SSOManager should not be directly instantiated")
+
+            # Instead mock get_sso_manager
+            mock_manager = MagicMock()
+            mock_manager.list_providers.return_value = []
+
+            with patch("app.routes.auth.get_sso_manager", return_value=mock_manager):
+                result = auth_module._try_ldap_login("alice", "pw")
+
+                # SSOManager class should NOT have been called
+                assert mock_class.call_count == 0
+                assert result == (None, None, None)

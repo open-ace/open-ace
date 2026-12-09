@@ -980,7 +980,15 @@ class LDAPProvider(SSOProvider):
                     pass
 
     def _build_server(self) -> Any:
-        """Build ldap3 Server object from configuration."""
+        """Build ldap3 Server object from configuration.
+
+        Issue #3550: Caches the Server object to avoid repeated creation.
+        The Server object is thread-safe and can be shared across connections.
+        """
+        # Issue #3550: Return cached server if available
+        if self._server is not None:
+            return self._server
+
         import ldap3
 
         url = self.server_url
@@ -1020,13 +1028,15 @@ class LDAPProvider(SSOProvider):
                     validate=ssl.CERT_NONE,
                 )
 
-        return ldap3.Server(
+        # Issue #3550: Cache the server object
+        self._server = ldap3.Server(
             host,
             port=port,
             use_ssl=use_ssl,
             tls=tls,
             connect_timeout=self.timeout,
         )
+        return self._server
 
     def _build_user_dn(self, username: str) -> str:
         """Build user DN from username for direct bind.
