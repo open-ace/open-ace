@@ -239,7 +239,9 @@ class TestSAMLModuleCertificateFields:
         certs = provider._configured_certificates()
         assert len(certs) == 1
         # Extract base64 content from PEM format and compare
-        cert_base64 = re.sub(r"-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+", "", certs[0])
+        cert_base64 = re.sub(
+            r"-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+", "", certs[0]
+        )
         assert cert_base64 == cert_body
 
     def test_saml_reads_idp_x509_cert(self):
@@ -317,7 +319,9 @@ class TestSAMLModuleCertificateFields:
         # Should use idp_certificate (cert_body1), not idp_x509_cert (cert_body2)
         assert len(certs) == 1
         # Extract base64 content from PEM format and compare
-        cert_base64 = re.sub(r"-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+", "", certs[0])
+        cert_base64 = re.sub(
+            r"-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+", "", certs[0]
+        )
         assert cert_base64 == cert_body1
 
 
