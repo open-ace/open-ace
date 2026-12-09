@@ -1,10 +1,12 @@
 """
 Unit tests for Issue #3551: Sanitized placeholder handling.
+and Issue #3573: Top-level sensitive field sanitization.
 
 This module tests:
 1. sanitize_config_for_audit correctly masks SAML certificate fields
-2. _filter_sanitized_values correctly filters placeholder values
-3. SAML module correctly reads idp_certificate field
+2. sanitize_config_for_audit correctly masks top-level sensitive fields
+3. _filter_sanitized_values correctly filters placeholder values
+4. SAML module correctly reads idp_certificate field
 """
 
 from __future__ import annotations
@@ -87,21 +89,181 @@ class TestSanitizeConfigForAudit:
         assert result["extra_params"]["credential"] == SANITIZED_PLACEHOLDER
         assert result["extra_params"]["normal_field"] == "normal"
 
-    def test_sanitize_no_longer_checks_top_level_idp_x509_cert(self):
-        """Top-level idp_x509_cert should not be checked (it's always in extra_params)."""
-        # This test verifies the fix: the old code checked top-level idp_x509_cert
-        # which was incorrect because certificates are stored in extra_params
+    # Issue #3573: Top-level sensitive field tests
+
+    def test_sanitize_masks_top_level_idp_x509_cert_defensively(self):
+        """Top-level idp_x509_cert should be masked as a defensive measure.
+
+        Issue #3573: Certificates should be in extra_params, but if placed at
+        top level due to bug or misconfiguration, we still mask it defensively.
+        """
         config = {
-            "idp_x509_cert": "MIID...",  # This should NOT be masked (wrong location)
+            "idp_x509_cert": "MIID...",  # Should be masked defensively
             "extra_params": {
-                "idp_x509_cert": "MIID-real",  # This should be masked
+                "idp_x509_cert": "MIID-real",  # Should also be masked
             },
         }
         result = sanitize_config_for_audit(config)
-        # Top level should remain unchanged (not our field to mask)
-        assert result["idp_x509_cert"] == "MIID..."
+        # Top level should be masked (defensive measure)
+        assert result["idp_x509_cert"] == SANITIZED_PLACEHOLDER
         # extra_params should be masked
         assert result["extra_params"]["idp_x509_cert"] == SANITIZED_PLACEHOLDER
+
+    def test_sanitize_masks_top_level_api_key(self):
+        """Issue #3573: Top-level api_key should be masked."""
+        config = {"api_key": "secret_key_123", "client_id": "test"}
+        result = sanitize_config_for_audit(config)
+        assert result["api_key"] == SANITIZED_PLACEHOLDER
+        assert result["client_id"] == "test"
+
+    def test_sanitize_masks_top_level_password(self):
+        """Issue #3573: Top-level password should be masked."""
+        config = {"password": "secret_pass", "name": "test-provider"}
+        result = sanitize_config_for_audit(config)
+        assert result["password"] == SANITIZED_PLACEHOLDER
+        assert result["name"] == "test-provider"
+
+    def test_sanitize_masks_top_level_token(self):
+        """Issue #3573: Top-level token should be masked."""
+        config = {"token": "secret_token", "provider_type": "oauth"}
+        result = sanitize_config_for_audit(config)
+        assert result["token"] == SANITIZED_PLACEHOLDER
+        assert result["provider_type"] == "oauth"
+
+    def test_sanitize_masks_top_level_secret(self):
+        """Issue #3573: Top-level secret should be masked."""
+        config = {"secret": "my_secret", "display_name": "Test Provider"}
+        result = sanitize_config_for_audit(config)
+        assert result["secret"] == SANITIZED_PLACEHOLDER
+        assert result["display_name"] == "Test Provider"
+
+    def test_sanitize_masks_top_level_private_key(self):
+        """Issue #3573: Top-level private_key should be masked."""
+        config = {"private_key": "pk_12345", "is_enabled": True}
+        result = sanitize_config_for_audit(config)
+        assert result["private_key"] == SANITIZED_PLACEHOLDER
+        assert result["is_enabled"] is True
+
+    def test_sanitize_masks_top_level_cert_fields(self):
+        """Issue #3573: Top-level certificate fields should be masked."""
+        config = {
+            "idp_certificate": "MIID-cert1",
+            "x509cert": "MIID-cert2",
+        }
+        result = sanitize_config_for_audit(config)
+        assert result["idp_certificate"] == SANITIZED_PLACEHOLDER
+        assert result["x509cert"] == SANITIZED_PLACEHOLDER
+
+    def test_sanitize_preserves_top_level_non_sensitive(self):
+        """Issue #3573: Non-sensitive top-level fields should be preserved."""
+        config = {
+            "name": "my-provider",
+            "provider_type": "oauth",
+            "client_id": "client123",
+            "redirect_uri": "https://example.com/callback",
+            "scope": ["openid", "email"],
+            "authorization_url": "https://auth.example.com",
+            "token_url": "https://token.example.com",
+            "userinfo_url": "https://user.example.com",
+            "issuer_url": "https://issuer.example.com",
+            "display_name": "My Provider",
+            "is_enabled": True,
+            "tenant_id": 1,
+        }
+        result = sanitize_config_for_audit(config)
+        # All fields should be preserved
+        assert result["name"] == "my-provider"
+        assert result["provider_type"] == "oauth"
+        assert result["client_id"] == "client123"
+        assert result["redirect_uri"] == "https://example.com/callback"
+        assert result["scope"] == ["openid", "email"]
+        assert result["authorization_url"] == "https://auth.example.com"
+        assert result["token_url"] == "https://token.example.com"
+        assert result["userinfo_url"] == "https://user.example.com"
+        assert result["issuer_url"] == "https://issuer.example.com"
+        assert result["display_name"] == "My Provider"
+        assert result["is_enabled"] is True
+        assert result["tenant_id"] == 1
+
+    # False-positive prevention tests
+
+    def test_sanitize_preserves_token_url(self):
+        """Issue #3573: token_url should NOT be masked (in whitelist)."""
+        config = {"token_url": "https://token.example.com", "api_token": "secret"}
+        result = sanitize_config_for_audit(config)
+        # token_url is in whitelist, should be preserved
+        assert result["token_url"] == "https://token.example.com"
+        # api_token contains 'token', should be masked
+        assert result["api_token"] == SANITIZED_PLACEHOLDER
+
+    def test_sanitize_preserves_authorization_url(self):
+        """Issue #3573: authorization_url should NOT be masked (in whitelist)."""
+        config = {
+            "authorization_url": "https://auth.example.com",
+            "authorization_token": "secret",
+        }
+        result = sanitize_config_for_audit(config)
+        # authorization_url is in whitelist, should be preserved
+        assert result["authorization_url"] == "https://auth.example.com"
+        # authorization_token contains 'token', should be masked
+        assert result["authorization_token"] == SANITIZED_PLACEHOLDER
+
+    def test_sanitize_preserves_known_non_sensitive_fields(self):
+        """Issue #3573: All whitelisted fields should be preserved."""
+        # Test all fields in NON_SENSITIVE_TOP_LEVEL_FIELDS
+        config = {
+            "client_id": "client123",
+            "redirect_uri": "https://example.com/callback",
+            "scope": ["openid"],
+            "authorization_url": "https://auth.example.com",
+            "token_url": "https://token.example.com",
+            "userinfo_url": "https://user.example.com",
+            "issuer_url": "https://issuer.example.com",
+            "name": "provider-name",
+            "provider_type": "oauth",
+            "display_name": "Display Name",
+            "is_enabled": True,
+            "tenant_id": 1,
+            "extra_params": {"key": "value"},
+        }
+        result = sanitize_config_for_audit(config)
+        # All should be preserved
+        for key, value in config.items():
+            assert result[key] == value, f"{key} should be preserved"
+
+    # Boundary tests
+
+    def test_sanitize_handles_none_value(self):
+        """Issue #3573: None values should NOT be masked (no sensitive data)."""
+        config = {"api_key": None, "password": None}
+        result = sanitize_config_for_audit(config)
+        # None values have no sensitive data, should be preserved as-is
+        assert result["api_key"] is None
+        assert result["password"] is None
+
+    def test_sanitize_handles_empty_string(self):
+        """Issue #3573: Empty strings should NOT be masked (no sensitive data)."""
+        config = {"api_key": "", "token": ""}
+        result = sanitize_config_for_audit(config)
+        # Empty strings have no sensitive data, should be preserved as-is
+        assert result["api_key"] == ""
+        assert result["token"] == ""
+
+    def test_sanitize_case_insensitive(self):
+        """Issue #3573: Field name matching should be case-insensitive."""
+        config = {
+            "API_KEY": "secret1",
+            "Api_Key": "secret2",
+            "TOKEN": "secret3",
+            "Password": "secret4",
+            "SECRET": "secret5",
+        }
+        result = sanitize_config_for_audit(config)
+        assert result["API_KEY"] == SANITIZED_PLACEHOLDER
+        assert result["Api_Key"] == SANITIZED_PLACEHOLDER
+        assert result["TOKEN"] == SANITIZED_PLACEHOLDER
+        assert result["Password"] == SANITIZED_PLACEHOLDER
+        assert result["SECRET"] == SANITIZED_PLACEHOLDER
 
 
 class TestFilterSanitizedValues:
@@ -207,6 +369,60 @@ class TestFilterSanitizedValues:
             filtered, skipped = _filter_sanitized_values(existing, submitted)
             assert field_name not in filtered["extra_params"], f"{field_name} should be filtered"
             assert f"extra_params.{field_name}" in skipped
+
+    # Issue #3573: Top-level field filtering tests
+
+    def test_filter_removes_top_level_placeholder(self):
+        """Issue #3573: Top-level sensitive field placeholder should be filtered."""
+        existing = {"api_key": "real_key", "client_id": "client123"}
+        submitted = {"api_key": SANITIZED_PLACEHOLDER, "client_id": "new_client"}
+        filtered, skipped = _filter_sanitized_values(existing, submitted)
+        # api_key should be removed since it's a placeholder
+        assert "api_key" not in filtered
+        # It should be in skipped since it existed in existing config
+        assert "api_key" in skipped
+        # client_id is not sensitive, should be kept
+        assert filtered["client_id"] == "new_client"
+
+    def test_filter_preserves_non_sensitive_top_level_placeholder(self):
+        """Issue #3573: Non-sensitive top-level placeholder should NOT be filtered."""
+        existing = {"token_url": "https://old.example.com"}
+        submitted = {"token_url": SANITIZED_PLACEHOLDER}
+        filtered, skipped = _filter_sanitized_values(existing, submitted)
+        # token_url is in whitelist, should be kept even with placeholder
+        assert filtered["token_url"] == SANITIZED_PLACEHOLDER
+        assert skipped == []
+
+    def test_filter_skipped_fields_includes_top_level(self):
+        """Issue #3573: skipped_fields should include top-level fields."""
+        existing = {"password": "old_password", "token": "old_token"}
+        submitted = {"password": SANITIZED_PLACEHOLDER, "token": SANITIZED_PLACEHOLDER}
+        filtered, skipped = _filter_sanitized_values(existing, submitted)
+        # Both should be filtered
+        assert "password" not in filtered
+        assert "token" not in filtered
+        # Both should be in skipped
+        assert "password" in skipped
+        assert "token" in skipped
+
+    def test_filter_handles_top_level_cert_fields(self):
+        """Issue #3573: Top-level certificate field placeholders should be filtered."""
+        for field_name in ["idp_certificate", "idp_x509_cert", "x509cert"]:
+            existing = {field_name: "MIID-real"}
+            submitted = {field_name: SANITIZED_PLACEHOLDER}
+            filtered, skipped = _filter_sanitized_values(existing, submitted)
+            assert field_name not in filtered, f"{field_name} should be filtered"
+            assert field_name in skipped
+
+    def test_filter_handles_top_level_sensitive_keywords(self):
+        """Issue #3573: Various top-level sensitive keywords should be filtered."""
+        sensitive_fields = ["api_key", "private_key", "token", "secret", "password", "credential"]
+        for field in sensitive_fields:
+            existing = {field: "real_value"}
+            submitted = {field: SANITIZED_PLACEHOLDER}
+            filtered, skipped = _filter_sanitized_values(existing, submitted)
+            assert field not in filtered, f"{field} should be filtered"
+            assert field in skipped
 
 
 class TestSAMLModuleCertificateFields:
