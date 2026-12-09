@@ -87,6 +87,7 @@ ALLOW_REASON_PATTERNS = {
         r"screenshot regression test.*TODO review \d{4}-Q[1-4]",
         r"auto-generated test.*selector alignment",
         r"playwright script.*visual verification",
+        r"internal mock method",  # Issue #3548: mock class methods named test_* are not test functions
     ],
     "allow-swallow": [
         r"UI element may not exist",

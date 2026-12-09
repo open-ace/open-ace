@@ -1487,13 +1487,32 @@ def test_provider_connection(provider_name: str):
             provider = get_sso_manager().get_provider(provider_name)
             if provider and isinstance(provider, LDAPProvider):
                 ldap_ok, ldap_error = provider.test_connection()
-                results.append(
-                    {
-                        "check": "ldap_connection",
-                        "success": ldap_ok,
-                        "error": ldap_error,
-                    }
+
+                # Issue #3548: Determine skipped status based on mode
+                # Direct bind mode (no service account or search_bind_mode=False) skips permission tests
+                has_bind_dn = bool(provider.bind_dn)
+                has_password = bool(provider.bind_password)
+                is_direct_bind_mode = not provider.search_bind_mode or not (
+                    has_bind_dn and has_password
                 )
+
+                # Build result entry
+                ldap_result = {
+                    "check": "ldap_connection",
+                    "success": ldap_ok,
+                    "error": ldap_error,
+                }
+
+                # Add skipped status for direct bind mode
+                if is_direct_bind_mode:
+                    ldap_result["skipped"] = True
+                    # Add details for informational display
+                    ldap_result["details"] = {
+                        "reachable": ldap_ok,
+                        "mode": "direct_bind",
+                    }
+
+                results.append(ldap_result)
                 if not ldap_ok:
                     all_passed = False
 

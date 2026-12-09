@@ -156,7 +156,15 @@ function ldapConnectionOk(result: TestConnectionResult): boolean {
   const checks = result.results.filter(
     (item) => item.check === 'ldap_connection' || item.check === 'base_dn'
   );
-  return checks.length > 0 && checks.every((item) => item.success);
+  if (checks.length === 0) return false;
+
+  return checks.every((item) => {
+    // Issue #3548: skipped status with reachable server is acceptable
+    if (item.skipped && (item.details?.reachable as boolean) === true) {
+      return true;
+    }
+    return item.success;
+  });
 }
 
 const LDAP_LABEL_KEYS: Record<string, string> = {

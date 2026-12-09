@@ -85,6 +85,7 @@ export interface TestConnectionCheck {
   error?: string | null;
   skipped?: boolean;
   url?: string;
+  details?: Record<string, unknown>; // Issue #3548: bind_status, search_status, reachable, etc.
 }
 
 export interface TestConnectionResult {
