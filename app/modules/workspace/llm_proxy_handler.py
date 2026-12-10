@@ -9,7 +9,7 @@ import time
 import traceback
 from typing import Any
 
-from flask import Response, jsonify, request, stream_with_context
+from flask import Response, g, has_request_context, jsonify, request, stream_with_context
 
 # ── Model-gateway seam (removable) ────────────────────────────────────────
 # When the LiteLLM-compatible model gateway is enabled, ``get_gateway_planner()``
@@ -1590,6 +1590,9 @@ def _check_content_filter(
                     result, include_content_meta=True, content=combined_content
                 ),
             )
+            # Issue #3579: Store matched_rules in request context for deny-on-redact
+            if has_request_context() and result.matched_rules:
+                g._content_filter_matched_rules = result.matched_rules
             # Redact: return redacted content for caller to modify request
             return result.redacted_content or combined_content
 
@@ -2048,17 +2051,18 @@ def handle_llm_proxy_request(
         and isinstance(token_payload, dict)
         and token_payload.get("redact_policy") == "deny"
     ):
-        return (
-            jsonify(
-                {
-                    "error": {
-                        "message": "Content requires redaction, which this caller's policy denies",
-                        "type": "content_redaction_denied",
-                    }
-                }
-            ),
-            403,
-        )
+        # Issue #3579: Include matched rule types in error response
+        error_response: dict[str, Any] = {
+            "error": {
+                "message": "Content requires redaction, which this caller's policy denies",
+                "type": "content_redaction_denied",
+            }
+        }
+        # Retrieve matched_rules from request context (stored in _check_content_filter)
+        matched_rules = getattr(g, "_content_filter_matched_rules", None) if has_request_context() else None
+        if matched_rules:
+            error_response["error"]["matched_rules"] = _sanitize_matched_rules(matched_rules)
+        return jsonify(error_response), 403
     # ── end content filter check ─────────────────────────────────────────
 
     requested_model = _extract_requested_model()
