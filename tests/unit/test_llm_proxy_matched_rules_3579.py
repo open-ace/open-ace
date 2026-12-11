@@ -47,7 +47,7 @@ class TestMatchedRulesInRedactDeny:
                 ) as mock_tenant_config:
                     mock_tenant_config.return_value = None
 
-                    with patch("app.modules.workspace.llm_proxy_handler.AuditLogger"):
+                    with patch("app.modules.governance.audit_logger.AuditLogger"):
                         result = _check_content_filter(
                             user_id=1,
                             username="test_user",
@@ -76,7 +76,7 @@ class TestMatchedRulesInRedactDeny:
             ) as mock_tenant_config:
                 mock_tenant_config.return_value = None
 
-                with patch("app.modules.workspace.llm_proxy_handler.AuditLogger"):
+                with patch("app.modules.governance.audit_logger.AuditLogger"):
                     # Should not raise RuntimeError
                     result = _check_content_filter(
                         user_id=1,
@@ -106,7 +106,7 @@ class TestMatchedRulesInRedactDeny:
                 ) as mock_tenant_config:
                     mock_tenant_config.return_value = None
 
-                    with patch("app.modules.workspace.llm_proxy_handler.AuditLogger"):
+                    with patch("app.modules.governance.audit_logger.AuditLogger"):
                         _check_content_filter(
                             user_id=1,
                             username="test_user",
