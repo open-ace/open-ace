@@ -531,6 +531,11 @@ class ContentFilter:
 
     _DATE_LIKE = re.compile(r"\+?\d{4}([-\s/.]\d{1,2}){0,2}\Z")
     _NON_DIGIT = re.compile(r"\D")
+    # Two short digit groups separated by a single whitespace: the shape of
+    # ``ls -la`` timestamps (``Dec 10 10:18`` -> ``10 10``) that #3578 showed
+    # being misdetected as an international phone number.  Two-to-three-digit
+    # groups such as ``86 138`` are deliberately excluded.
+    _TIME_LIKE_PAIR = re.compile(r"\d{1,2}\s\d{1,2}\Z")
 
     @classmethod
     def _is_compact_date(cls, value: str) -> bool:
@@ -596,10 +601,20 @@ class ContentFilter:
         E.164 numbers carry at least 7 digits. Space/dash-separated groups
         keep the looser interpretation (``86 138`` reads like a phone
         fragment), and an explicit ``+`` prefix always does.
+
+        Exception (#3578): a match that is exactly two 1-2 digit groups
+        separated by a single whitespace (``10 10`` from ``Dec 10 10:18``)
+        is a filesystem timestamp, not a phone fragment. ``\\s`` also covers
+        tabs/newlines, which are the same false-positive class; multi-space
+        inputs like ``10  10`` are not produced by the phone regex at all.
+        Two-to-three-digit groups (``86 138``) and three-digit-leading pairs
+        (``110 10``) are intentionally not suppressed.
         """
         stripped = value.strip()
         if stripped.startswith("+"):
             return False
+        if cls._TIME_LIKE_PAIR.fullmatch(stripped):
+            return True
         if any(c.isspace() for c in stripped):
             return False
         return len(cls._NON_DIGIT.sub("", stripped)) < 7

@@ -786,6 +786,61 @@ class TestPiiFalsePositiveSuppression:
         result = cf.check_content("Created 20260831")
         assert not any(r["type"] == "pii_phone_intl" for r in result.matched_rules)
 
+    # =========================================================================
+    # Issue #3578: space-separated short numbers from ls -la timestamps
+    # =========================================================================
+
+    @pytest.mark.regression
+    @pytest.mark.issue(3578)
+    def test_phone_intl_ls_timestamp_not_flagged(self):
+        """`Dec 10 10:18` yields `10 10`, which is a timestamp, not a phone."""
+        cf = ContentFilter(config={"redact_pii": True})
+        result = cf.check_content("Dec 10 10:18")
+        assert not any(r["type"] == "pii_phone_intl" for r in result.matched_rules)
+
+    @pytest.mark.regression
+    @pytest.mark.issue(3578)
+    @pytest.mark.parametrize(
+        "text",
+        ["10 10", "Dec 10 09:18", "Dec 10 8:18", "Dec 10 9:18"],
+    )
+    def test_phone_intl_short_time_pair_not_flagged(self, text):
+        """Two 1-2 digit groups separated by one space are timestamp fragments."""
+        cf = ContentFilter(config={"redact_pii": True})
+        result = cf.check_content(text)
+        assert not any(r["type"] == "pii_phone_intl" for r in result.matched_rules)
+
+    @pytest.mark.regression
+    @pytest.mark.issue(3578)
+    def test_phone_intl_five_ls_timestamps_not_flagged(self):
+        """Five ls timestamps must not accumulate into `pii_phone_intl x5`."""
+        cf = ContentFilter(config={"redact_pii": True})
+        listing = "\n".join(
+            f"-rw-r--r-- 1 root root 4096 Dec 10 {hour:02d}:18 app.py"
+            for hour in (10, 11, 12, 13, 14)
+        )
+        result = cf.check_content(listing)
+        assert not any(r["type"] == "pii_phone_intl" for r in result.matched_rules)
+
+    @pytest.mark.regression
+    @pytest.mark.issue(3578)
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "86 138",
+            "138 0013 8000",
+            "138-0013-8000",
+            "+8613800138000",
+            "13800138000",
+            "110 10",
+        ],
+    )
+    def test_phone_intl_real_numbers_still_flagged(self, text):
+        """Guards: genuine phone shapes (incl. `86 138`) stay detected."""
+        cf = ContentFilter(config={"redact_pii": True})
+        result = cf.check_content(text)
+        assert any(r["type"] == "pii_phone_intl" for r in result.matched_rules)
+
 
 class TestIsCompactDate:
     """Unit tests for _is_compact_date static method (Issue #2828)."""
@@ -857,6 +912,30 @@ class TestIsCompactDate:
     def test_year_max_2100_returns_true(self):
         """Year 2100 (maximum) returns True for valid date."""
         assert ContentFilter._is_compact_date("21001231") is True
+
+
+class TestIsShortNumber:
+    """Unit tests for _is_short_number, incl. #3578 timestamp-pair shape."""
+
+    @pytest.mark.regression
+    @pytest.mark.issue(3578)
+    @pytest.mark.parametrize("text", ["10 10", "10 8", "12 34"])
+    def test_time_like_pair_is_short(self, text):
+        """Two short digit groups separated by one space are suppressed."""
+        assert ContentFilter._is_short_number(text) is True
+
+    @pytest.mark.regression
+    @pytest.mark.issue(3578)
+    @pytest.mark.parametrize("text", ["86 138", "110 10", "138 0013"])
+    def test_grouped_number_is_not_short(self, text):
+        """2+3 / 3+2 / 3+4 digit groups are phone fragments, not timestamps."""
+        assert ContentFilter._is_short_number(text) is False
+
+    @pytest.mark.regression
+    @pytest.mark.issue(3578)
+    def test_plus_prefixed_pair_is_not_short(self):
+        """An explicit + prefix is always kept as a phone candidate."""
+        assert ContentFilter._is_short_number("+10 10") is False
 
 
 class TestTenantKeywordsCache:
