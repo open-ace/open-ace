@@ -593,7 +593,7 @@ class ContentFilter:
 
     @classmethod
     def _is_short_number(cls, value: str) -> bool:
-        """True if *value* is too short to be an international phone number.
+        r"""True if *value* is too short to be an international phone number.
 
         Compact numbers without a leading ``+`` and with fewer than 7 digits
         are exit codes, ports, counters or versions in ordinary prompts
@@ -604,7 +604,7 @@ class ContentFilter:
 
         Exception (#3578): a match that is exactly two 1-2 digit groups
         separated by a single whitespace (``10 10`` from ``Dec 10 10:18``)
-        is a filesystem timestamp, not a phone fragment. ``\\s`` also covers
+        is a filesystem timestamp, not a phone fragment. ``\s`` also covers
         tabs/newlines, which are the same false-positive class; multi-space
         inputs like ``10  10`` are not produced by the phone regex at all.
         Two-to-three-digit groups (``86 138``) and three-digit-leading pairs
