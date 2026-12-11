@@ -2059,7 +2059,9 @@ def handle_llm_proxy_request(
             }
         }
         # Retrieve matched_rules from request context (stored in _check_content_filter)
-        matched_rules = getattr(g, "_content_filter_matched_rules", None) if has_request_context() else None
+        matched_rules = (
+            getattr(g, "_content_filter_matched_rules", None) if has_request_context() else None
+        )
         if matched_rules:
             error_response["error"]["matched_rules"] = _sanitize_matched_rules(matched_rules)
         return jsonify(error_response), 403

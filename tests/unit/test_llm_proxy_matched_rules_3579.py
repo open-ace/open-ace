@@ -32,9 +32,7 @@ class TestMatchedRulesInRedactDeny:
             # Mock content filter to return redact action with matched_rules
             mock_result = MagicMock()
             mock_result.action = "redact"
-            mock_result.matched_rules = [
-                {"type": "pii_phone_intl", "count": 1, "risk": "medium"}
-            ]
+            mock_result.matched_rules = [{"type": "pii_phone_intl", "count": 1, "risk": "medium"}]
             mock_result.redacted_content = "redacted text"
 
             with patch(
@@ -49,9 +47,7 @@ class TestMatchedRulesInRedactDeny:
                 ) as mock_tenant_config:
                     mock_tenant_config.return_value = None
 
-                    with patch(
-                        "app.modules.workspace.llm_proxy_handler.AuditLogger"
-                    ):
+                    with patch("app.modules.workspace.llm_proxy_handler.AuditLogger"):
                         result = _check_content_filter(
                             user_id=1,
                             username="test_user",
@@ -67,14 +63,10 @@ class TestMatchedRulesInRedactDeny:
         # Call _check_content_filter without Flask request context
         mock_result = MagicMock()
         mock_result.action = "redact"
-        mock_result.matched_rules = [
-            {"type": "pii_phone_intl", "count": 1, "risk": "medium"}
-        ]
+        mock_result.matched_rules = [{"type": "pii_phone_intl", "count": 1, "risk": "medium"}]
         mock_result.redacted_content = "redacted text"
 
-        with patch(
-            "app.modules.workspace.llm_proxy_handler.get_content_filter"
-        ) as mock_get_filter:
+        with patch("app.modules.workspace.llm_proxy_handler.get_content_filter") as mock_get_filter:
             mock_filter = MagicMock()
             mock_filter.check_content.return_value = mock_result
             mock_get_filter.return_value = mock_filter
@@ -84,9 +76,7 @@ class TestMatchedRulesInRedactDeny:
             ) as mock_tenant_config:
                 mock_tenant_config.return_value = None
 
-                with patch(
-                    "app.modules.workspace.llm_proxy_handler.AuditLogger"
-                ):
+                with patch("app.modules.workspace.llm_proxy_handler.AuditLogger"):
                     # Should not raise RuntimeError
                     result = _check_content_filter(
                         user_id=1,
@@ -116,9 +106,7 @@ class TestMatchedRulesInRedactDeny:
                 ) as mock_tenant_config:
                     mock_tenant_config.return_value = None
 
-                    with patch(
-                        "app.modules.workspace.llm_proxy_handler.AuditLogger"
-                    ):
+                    with patch("app.modules.workspace.llm_proxy_handler.AuditLogger"):
                         _check_content_filter(
                             user_id=1,
                             username="test_user",
@@ -126,5 +114,7 @@ class TestMatchedRulesInRedactDeny:
                         )
 
                         # Should not store empty list
-                        assert not hasattr(g, "_content_filter_matched_rules") or \
-                               g._content_filter_matched_rules is None
+                        assert (
+                            not hasattr(g, "_content_filter_matched_rules")
+                            or g._content_filter_matched_rules is None
+                        )
