@@ -235,10 +235,7 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
             # Issue #3582: mirror file-policy strictness — an invalid
             # filter_mode skips this issuer (fail-closed trust boundary)
             # instead of silently defaulting.
-            from app.modules.workspace.filter_mode import (
-                DEFAULT_FILTER_MODE,
-                normalize_filter_mode,
-            )
+            from app.modules.workspace.filter_mode import DEFAULT_FILTER_MODE, normalize_filter_mode
 
             filter_mode = getattr(issuer, "filter_mode", None) or DEFAULT_FILTER_MODE
             if normalize_filter_mode(filter_mode) is None:
