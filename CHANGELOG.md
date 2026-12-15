@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v2.1.3] - 2026-12-15
+
+### Security
+
+- LDAP/AD login and directory sync hardened across a full pre-release review of 14 issues: directory outages are no longer misclassified as bad credentials that advance account lockout, the user password is only sent to the correct tenant's LDAP server, group DN matching uses exact DN equality instead of substring containment, login gains IP-level rate limiting to stop lockout abuse, `GET /api/sso/providers` is authenticated and tenant-scoped to stop cross-tenant provider enumeration, and SSO configuration auditing redacts sensitive top-level fields (Issues #3538–#3551, #3570–#3573).
+- External delegation token content filtering is now opt-in per issuer via a strict `filter_mode` (`off` by default, `enforce` when explicitly configured); the mode is frozen into the token claim so an upgrade cannot silently start scanning existing traffic, and the default-off posture avoids false-positive 403s. Fail-closed enforcement and issuer isolation are unchanged for opted-in issuers (Issue #3582).
+
+### Added
+
+- LDAP/AD web configuration and login: administrators can create and edit LDAP providers, test connectivity and configure group-to-role mapping from the SSO settings page, and users can sign in with domain credentials from the login page (Issue #3536).
+- The 403 deny response for external callers on `deny`-policy content redaction now includes the matched rule types, so integrators can see which content rule fired without exposing rule internals (Issue #3579).
+
+### Fixed
+
+- LDAP correctness: `user_filter` now has consistent template/final semantics across login and sync, `search_bind_mode` defaults align across docs/validation/runtime, `test_connection` reflects actual login viability, editing a provider no longer persists redacted `***` values as real secrets, boolean settings parse explicit `"false"` correctly, directory sync detects email collisions on update, and removed AD groups properly revoke local roles (Issues #3542, #3543, #3548, #3551, #3571, #3572, #3544, #3556).
+- LDAP directory sync now emits audit logs and no longer serialises all providers under one global scheduler lock; per-request `SSOManager` construction is replaced by a cached instance (Issues #3549, #3550).
+- The scheduler worker now receives the CLI `PATH` contract, so scheduled jobs resolve the same commands as the service account (Issue #3557).
+- `pii_phone_intl` no longer flags `ls -la` timestamps such as `Dec 10 10:18` as international phone numbers; a narrow shape guard suppresses two short digit groups separated by whitespace while keeping valid numbers (Issue #3578).
+- Test coverage added for LDAP escaping and group-mapping gates, IP rate limiting and anti-enumeration (HTTP layer), and the SAML certificate comparison (Issues #3541, #3570, #3568).
+
 ## [v2.1.2] - 2026-12-07
 
 ### Security
@@ -277,5 +297,6 @@ Open ACE 2.0 turns the self-hosted workspace into a multi-user, sandbox-isolated
 [v2.1.0]: https://github.com/open-ace/open-ace/releases/tag/v2.1.0
 [v2.1.1]: https://github.com/open-ace/open-ace/releases/tag/v2.1.1
 [v2.1.2]: https://github.com/open-ace/open-ace/releases/tag/v2.1.2
-[Unreleased]: https://github.com/open-ace/open-ace/compare/v2.1.2...HEAD
+[v2.1.3]: https://github.com/open-ace/open-ace/releases/tag/v2.1.3
+[Unreleased]: https://github.com/open-ace/open-ace/compare/v2.1.3...HEAD
 [1.0.0]: https://github.com/open-ace/open-ace/releases/tag/v1.0.0
