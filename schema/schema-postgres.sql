@@ -890,7 +890,8 @@ CREATE TABLE external_issuers (
     max_ttl_seconds integer DEFAULT 900 NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    filter_mode text DEFAULT 'off'::text NOT NULL
 );
 
 CREATE SEQUENCE external_issuers_id_seq

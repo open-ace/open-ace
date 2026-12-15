@@ -46,6 +46,7 @@ _EXTERNAL_TOKEN = {
     "scope": "remote",
     "redact_policy": "deny",
     "allowed_models": ["glm-5"],
+    "filter_mode": "enforce",
 }
 
 

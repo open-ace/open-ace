@@ -1322,6 +1322,19 @@ def _is_autonomous_request(token_payload: dict | None) -> bool:
     return token_payload.get("session_type") == "agent"
 
 
+def _filter_mode_is_enforce(token_payload: dict | None) -> bool:
+    """Issue #3582: whether the external caller's signed filter_mode claim
+    selects the enforce posture (block/redact denials, shape gate).
+
+    Only the exact string "enforce" counts — anything else (missing claim,
+    "off", garbage) resolves to non-enforce. Token-level fail-closed on a
+    missing/invalid claim lives in validate_proxy_token, so by the time a
+    payload reaches the handler the claim is guaranteed valid for external
+    tokens; this helper only decides posture, not authenticity.
+    """
+    return isinstance(token_payload, dict) and token_payload.get("filter_mode") == "enforce"
+
+
 def _sanitize_matched_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return a copy of matched_rules with sensitive fields removed (Issue #2747).
 
@@ -1601,6 +1614,10 @@ def _check_content_filter(
     except json.JSONDecodeError:
         return None
     except Exception as exc:
+        # Issue #3582 note: under filter_mode "off" the external audit trail
+        # depends on the filter having produced its audit side effects — a
+        # swallowed exception here breaks that chain silently, so this log
+        # is the only observable trace of the gap.
         logger.warning("Content filter check failed, allowing request: %s", exc)
         return None
 
@@ -2008,17 +2025,26 @@ def handle_llm_proxy_request(
         _external = (
             isinstance(token_payload, dict) and token_payload.get("session_type") == "external"
         )
+        # Issue #3582: per-issuer content-filter mode, read from the signed
+        # token claim only. "off" (the default) still runs the filter for
+        # audit purposes but normalizes the verdict away afterwards, so
+        # machine-generated false positives (PII-like telemetry in tool
+        # output) no longer hard-deny external callers.
+        _external_filter_enforce = _external and _filter_mode_is_enforce(token_payload)
         _external_texts = None
         if _external:
             # An external server composes the whole request; the scan must
             # cover every text-bearing field, and a body whose shape cannot
             # be parsed is rejected rather than forwarded unscanned.
+            # Issue #3582: the shape gate is part of the enforce posture —
+            # under "off" an unscannable body is forwarded (still audited
+            # via the filter's own exception-safe logging below).
             try:
                 _external_body = json.loads(request.get_data())
             except (json.JSONDecodeError, UnicodeDecodeError):
                 _external_body = None
             _external_texts = _external_request_texts(_external_body)
-            if _external_texts is None:
+            if _external_texts is None and _external_filter_enforce:
                 return (
                     jsonify(
                         {
@@ -2037,6 +2063,20 @@ def handle_llm_proxy_request(
             tenant_id=tenant_id,
             external_texts=_external_texts,
         )
+        # Issue #3582: non-enforce external callers keep the full audit trail
+        # (the filter ran above) but the verdict is normalized away — no
+        # block, no deny-on-redact, for the "off" mode.
+        if _external and not _external_filter_enforce:
+            if content_filter_result is not None:
+                logger.info(
+                    "External filter_mode=off: filter verdict normalized (user_id=%s, "
+                    "matched_rules=%s)",
+                    user_id,
+                    _sanitize_matched_rules(
+                        getattr(g, "_content_filter_matched_rules", None) or []
+                    ),
+                )
+            content_filter_result = None
     if isinstance(content_filter_result, tuple):
         # Block: return error response
         return content_filter_result
@@ -2050,6 +2090,13 @@ def handle_llm_proxy_request(
         isinstance(content_filter_result, str)
         and isinstance(token_payload, dict)
         and token_payload.get("redact_policy") == "deny"
+        # Issue #3582: deny-on-redact is part of the enforce posture; under
+        # filter_mode "off" the verdict was already normalized to None above,
+        # but this gate makes the invariant explicit rather than incidental.
+        and (
+            token_payload.get("session_type") != "external"
+            or token_payload.get("filter_mode") == "enforce"
+        )
     ):
         # Issue #3579: Include matched rule types in error response
         error_response: dict[str, Any] = {

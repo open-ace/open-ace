@@ -87,6 +87,10 @@ def capabilities():
             # the JWT claim (:191). Kept unsorted so probing and claim compare
             # item-for-item; a point-in-time snapshot, not a grant.
             "allowed_models": exchange["models"],
+            # Issue #3582: policy info, not exchange capability — reported
+            # even when the enable gate is off. A point-in-time snapshot of
+            # operator policy; the minted token claim is authoritative.
+            "filter_mode": exchange.get("filter_mode", "off"),
         }
         return jsonify(result)
     except DelegationDenied:
@@ -189,6 +193,10 @@ def token():
                 "issuer": issuer,
                 "redact_policy": "deny",
                 "allowed_models": exchange["models"],
+                # Issue #3582: filter mode frozen into the signed claim at
+                # mint time; the proxy reads only this claim, never live
+                # policy (config changes affect newly minted tokens only).
+                "filter_mode": exchange.get("filter_mode", "off"),
             },
         )
 
@@ -205,6 +213,7 @@ def token():
                 "tenant_id": identity["tenant_id"],
                 "ttl_seconds": ttl,
                 "provider": provider,
+                "filter_mode": exchange.get("filter_mode", "off"),
             },
         )
         if not audited:

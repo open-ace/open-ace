@@ -22,6 +22,7 @@ class ExternalIssuer:
         enabled: bool,
         created_at: datetime,
         updated_at: datetime,
+        filter_mode: str = "off",
     ):
         self.id = id
         self.issuer_id = issuer_id
@@ -31,6 +32,8 @@ class ExternalIssuer:
         self.allowed_models = allowed_models
         self.max_ttl_seconds = max_ttl_seconds
         self.enabled = enabled
+        # Issue #3582: per-issuer content-filter mode ("off" / "enforce").
+        self.filter_mode = filter_mode
         self.created_at = created_at
         self.updated_at = updated_at
 
@@ -45,6 +48,7 @@ class ExternalIssuer:
             allowed_models=data.get("allowed_models"),
             max_ttl_seconds=data.get("max_ttl_seconds", 900),
             enabled=bool(data.get("enabled", True)),
+            filter_mode=data.get("filter_mode", "off"),
             created_at=data["created_at"],
             updated_at=data["updated_at"],
         )
@@ -58,6 +62,7 @@ class ExternalIssuer:
             "allowed_providers": self.allowed_providers,
             "allowed_models": self.allowed_models,
             "max_ttl_seconds": self.max_ttl_seconds,
+            "filter_mode": self.filter_mode,
             "enabled": self.enabled,
             "created_at": self.created_at,
             "updated_at": self.updated_at,

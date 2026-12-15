@@ -85,7 +85,7 @@ def load_policy(path):
         # production can never cross-verify. Exchange settings are optional
         # at load time; the exchange itself fails closed when they are absent.
         required = {"id", "secret_file", "audience"}
-        optional = {"allowed_providers", "allowed_models", "max_ttl_seconds"}
+        optional = {"allowed_providers", "allowed_models", "max_ttl_seconds", "filter_mode"}
         if (
             not isinstance(issuer, dict)
             or not required.issubset(issuer)
@@ -122,12 +122,21 @@ def load_policy(path):
             or not 1 <= max_ttl <= MAX_TTL_SECONDS
         ):
             raise ValueError("Invalid issuer TTL")
+        # Issue #3582: per-issuer content-filter mode, strict string values
+        # only — an invalid value fails the whole load rather than silently
+        # defaulting (fail-closed config parse).
+        from app.modules.workspace.filter_mode import DEFAULT_FILTER_MODE, normalize_filter_mode
+
+        filter_mode = issuer.get("filter_mode", DEFAULT_FILTER_MODE)
+        if normalize_filter_mode(filter_mode) is None:
+            raise ValueError("Invalid issuer filter_mode")
         issuers[name] = key
         audiences[name] = audience
         exchanges[name] = {
             "providers": set(providers) if providers is not None else set(),
             "models": list(models) if models is not None else [],
             "max_ttl_seconds": max_ttl,
+            "filter_mode": filter_mode,
         }
     fields = {"issuer", "external_org", "external_user", "external_login", "tenant_id", "user_id"}
     for row in policy["mappings"]:
@@ -223,6 +232,15 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
             ):
                 continue
 
+            # Issue #3582: mirror file-policy strictness — an invalid
+            # filter_mode skips this issuer (fail-closed trust boundary)
+            # instead of silently defaulting.
+            from app.modules.workspace.filter_mode import DEFAULT_FILTER_MODE, normalize_filter_mode
+
+            filter_mode = getattr(issuer, "filter_mode", None) or DEFAULT_FILTER_MODE
+            if normalize_filter_mode(filter_mode) is None:
+                continue
+
             issuers[issuer.issuer_id] = key
             audiences[issuer.issuer_id] = issuer.audience
 
@@ -230,6 +248,7 @@ def _load_policy_from_db() -> tuple[dict, dict, dict, dict] | None:
                 "providers": set(providers),
                 "models": models,
                 "max_ttl_seconds": max_ttl,
+                "filter_mode": filter_mode,
             }
 
             # Load mappings for this issuer

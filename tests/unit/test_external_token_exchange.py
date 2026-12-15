@@ -220,6 +220,7 @@ class TestTokenExchange:
             "issuer": "host",
             "redact_policy": "deny",
             "allowed_models": ["glm-5"],
+            "filter_mode": "off",
         }
 
         session_kwargs, _ = exchange_app.sessions[0]
@@ -288,6 +289,7 @@ class TestTokenExchange:
             "providers": ["openai"],
             "max_ttl_seconds": 900,
             "allowed_models": ["glm-5"],
+            "filter_mode": "off",
         }
 
     def test_capabilities_exchange_unavailable_without_issuer_grants(self, tmp_path, monkeypatch):
@@ -592,6 +594,7 @@ class TestExchangeToQuotaMetering:
                     "issuer": "host",
                     "redact_policy": "deny",
                     "allowed_models": ["glm-5"],
+                    "filter_mode": "off",
                 },
             )
 
@@ -752,6 +755,7 @@ class TestCapabilitiesAllowedModels:
                 "providers": ["openai"],
                 "max_ttl_seconds": 900,
                 "allowed_models": [],
+                "filter_mode": "off",
             }
 
     def test_two_issuers_do_not_leak_allowed_models(self, app, tmp_path, monkeypatch):
