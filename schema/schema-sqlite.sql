@@ -601,10 +601,10 @@ CREATE TABLE external_issuers (
  allowed_providers text,
  allowed_models text,
  max_ttl_seconds integer DEFAULT 900 NOT NULL,
- filter_mode text DEFAULT 'off' NOT NULL,
  enabled INTEGER DEFAULT 1 NOT NULL,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
- updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+ updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+ filter_mode text DEFAULT 'off' NOT NULL
 );
 
 CREATE TABLE feishu_settings (
