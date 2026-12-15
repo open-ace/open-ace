@@ -52,6 +52,7 @@ class ExternalIssuerRepository:
         allowed_providers: list[str] | None = None,
         allowed_models: list[str] | None = None,
         max_ttl_seconds: int = 900,
+        filter_mode: str = "off",
         enabled: bool = True,
     ) -> ExternalIssuer:
         """Create a new issuer."""
@@ -60,8 +61,8 @@ class ExternalIssuerRepository:
 
         sql = f"""
             INSERT INTO external_issuers
-                (issuer_id, audience, secret_hash, allowed_providers, allowed_models, max_ttl_seconds, enabled, created_at, updated_at)
-            VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
+                (issuer_id, audience, secret_hash, allowed_providers, allowed_models, max_ttl_seconds, enabled, created_at, updated_at, filter_mode)
+            VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})
         """
         params = (
             issuer_id,
@@ -73,6 +74,7 @@ class ExternalIssuerRepository:
             adapt_boolean_value(enabled),
             now,
             now,
+            filter_mode,
         )
 
         self.db.execute(sql, params)
@@ -90,6 +92,7 @@ class ExternalIssuerRepository:
         allowed_models: list[str] | None = None,
         max_ttl_seconds: int | None = None,
         enabled: bool | None = None,
+        filter_mode: str | None = None,
     ) -> ExternalIssuer | None:
         """Update an existing issuer."""
         placeholder = get_param_placeholder()
@@ -115,6 +118,9 @@ class ExternalIssuerRepository:
         if enabled is not None:
             updates.append(f"enabled = {placeholder}")
             params.append(adapt_boolean_value(enabled))
+        if filter_mode is not None:
+            updates.append(f"filter_mode = {placeholder}")
+            params.append(filter_mode)
 
         if not updates:
             return self.get_by_id(id)

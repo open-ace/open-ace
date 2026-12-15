@@ -205,6 +205,13 @@ def create_issuer():
         if not valid:
             return jsonify({"error": err}), 400
 
+    # Issue #3582: strict two-state filter mode validation.
+    from app.modules.workspace.filter_mode import normalize_filter_mode
+
+    filter_mode = data.get("filter_mode", "off")
+    if normalize_filter_mode(filter_mode) is None:
+        return jsonify({"error": 'filter_mode must be "off" or "enforce"'}), 400
+
     # Check for duplicate
     repo = ExternalIssuerRepository()
     existing = repo.get_by_issuer_id(issuer_id)
@@ -220,6 +227,7 @@ def create_issuer():
         allowed_models=allowed_models,
         max_ttl_seconds=max_ttl_seconds,
         enabled=enabled,
+        filter_mode=filter_mode,
     )
 
     # Audit log
@@ -234,6 +242,7 @@ def create_issuer():
             "issuer_id": issuer_id,
             "audience": audience,
             "max_ttl_seconds": max_ttl_seconds,
+            "filter_mode": filter_mode,
         },
     )
 
@@ -249,6 +258,7 @@ def create_issuer():
                     "allowed_models": allowed_models or [],
                     "max_ttl_seconds": issuer.max_ttl_seconds,
                     "enabled": issuer.enabled,
+                    "filter_mode": issuer.filter_mode,
                 },
             }
         ),
@@ -268,6 +278,7 @@ def update_issuer(issuer_pk: int):
     - allowed_models: New model list
     - max_ttl_seconds: New TTL ceiling
     - enabled: New enabled status
+    - filter_mode: New content-filter mode ("off" / "enforce")
     """
     repo = ExternalIssuerRepository()
     issuer = repo.get_by_id(issuer_pk)
@@ -283,6 +294,7 @@ def update_issuer(issuer_pk: int):
     allowed_models = data.get("allowed_models")
     max_ttl_seconds = data.get("max_ttl_seconds")
     enabled = data.get("enabled")
+    filter_mode = data.get("filter_mode")
 
     # Validation
     if audience is not None and not _validate_identifier(audience):
@@ -312,6 +324,43 @@ def update_issuer(issuer_pk: int):
         if not valid:
             return jsonify({"error": err}), 400
 
+    # Issue #3582: strict two-state filter mode validation.
+    if filter_mode is not None:
+        from app.modules.workspace.filter_mode import normalize_filter_mode
+
+        if normalize_filter_mode(filter_mode) is None:
+            return jsonify({"error": 'filter_mode must be "off" or "enforce"'}), 400
+
+    # Issue #3582: audit old -> new per changed field (secrets masked).
+    changes = {}
+    if audience is not None and audience != issuer.audience:
+        changes["audience"] = {"old": issuer.audience, "new": audience}
+    if secret is not None:
+        changes["secret"] = {"old": "***", "new": "***"}
+    if allowed_providers is not None and allowed_providers != (
+        json.loads(issuer.allowed_providers) if issuer.allowed_providers else []
+    ):
+        changes["allowed_providers"] = {
+            "old": json.loads(issuer.allowed_providers) if issuer.allowed_providers else [],
+            "new": allowed_providers,
+        }
+    if allowed_models is not None and allowed_models != (
+        json.loads(issuer.allowed_models) if issuer.allowed_models else []
+    ):
+        changes["allowed_models"] = {
+            "old": json.loads(issuer.allowed_models) if issuer.allowed_models else [],
+            "new": allowed_models,
+        }
+    if max_ttl_seconds is not None and max_ttl_seconds != issuer.max_ttl_seconds:
+        changes["max_ttl_seconds"] = {"old": issuer.max_ttl_seconds, "new": max_ttl_seconds}
+    if enabled is not None and enabled != issuer.enabled:
+        changes["enabled"] = {"old": issuer.enabled, "new": enabled}
+    if filter_mode is not None and filter_mode != getattr(issuer, "filter_mode", "off"):
+        changes["filter_mode"] = {
+            "old": getattr(issuer, "filter_mode", "off"),
+            "new": filter_mode,
+        }
+
     # Update
     updated = repo.update(
         id=issuer_pk,
@@ -321,6 +370,7 @@ def update_issuer(issuer_pk: int):
         allowed_models=allowed_models,
         max_ttl_seconds=max_ttl_seconds,
         enabled=enabled,
+        filter_mode=filter_mode,
     )
     if updated is None:
         return jsonify({"error": "Issuer not found"}), 404
@@ -334,7 +384,7 @@ def update_issuer(issuer_pk: int):
         resource_name=issuer.issuer_id,
         severity="medium",
         details={
-            "changes": list(data.keys()),
+            "changes": changes or list(data.keys()),
         },
     )
 
@@ -353,7 +403,9 @@ def update_issuer(issuer_pk: int):
                 ),
                 "max_ttl_seconds": updated.max_ttl_seconds,
                 "enabled": updated.enabled,
+                "filter_mode": updated.filter_mode,
             },
+            "changes": changes or {},
         }
     )
 

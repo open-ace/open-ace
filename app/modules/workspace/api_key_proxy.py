@@ -2937,6 +2937,23 @@ class APIKeyProxyService:
                 )
                 return None
 
+            # Issue #3582: external tokens must carry a valid filter_mode
+            # claim. Fail-closed (reject) rather than silently treating a
+            # missing/invalid claim as "off" — the legacy-to-filter_mode
+            # transition relies on this gate: revoked legacy tokens stay
+            # rejected, and only freshly minted (explicitly configured)
+            # tokens pass. Scope: external only — webui/agent tokens have
+            # no such claim and must remain unaffected.
+            if str(session_type) == "external":
+                from app.modules.workspace.filter_mode import normalize_filter_mode
+
+                if normalize_filter_mode(payload.get("filter_mode")) is None:
+                    logger.warning(
+                        "External proxy token missing/invalid filter_mode claim: %s",
+                        jti[:8],
+                    )
+                    return None
+
             if reuse_mode == "single_use":
                 if not self._consume_single_use_proxy_token_with_conn(conn, jti, now):
                     logger.warning("Single-use proxy token replay rejected: %s", jti[:8])
