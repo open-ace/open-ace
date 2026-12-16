@@ -152,6 +152,19 @@ function defaultLdapName(tenantId: number | null | undefined): string {
   return `ldap-${tenantId ?? 'default'}`;
 }
 
+// Issue #3586: when the provider type changes, keep a user-entered custom name
+// but reset names that are empty or were inherited from a predefined provider.
+function resolveNameForTypeChange(
+  currentName: string,
+  wasPredefined: boolean | undefined,
+  targetType: ProviderType,
+  tenantId: number | null | undefined
+): string {
+  const shouldReset = !currentName || wasPredefined;
+  if (!shouldReset) return currentName;
+  return targetType === 'ldap' ? defaultLdapName(tenantId) : '';
+}
+
 function ldapConnectionOk(result: TestConnectionResult): boolean {
   const checks = result.results.filter(
     (item) => item.check === 'ldap_connection' || item.check === 'base_dn'
@@ -516,7 +529,10 @@ export const SSOSettings: React.FC = () => {
     }
     setFormData({
       ...formData,
-      name: value === 'ldap' ? defaultLdapName(effectiveTenantId) : value,
+      name:
+        value === 'ldap'
+          ? resolveNameForTypeChange(formData.name, formData.predefined, 'ldap', effectiveTenantId)
+          : value,
       predefined: isPredefined,
       provider_type: providerType,
       client_id: '',
@@ -524,6 +540,25 @@ export const SSOSettings: React.FC = () => {
       extra_params: {},
     });
     setClientSecretConfirm('');
+    setLdapGroupMappings('[]');
+  };
+
+  // Issue #3586: unify the provider-type dropdown so every switch clears stale
+  // predefined/extra_params state and keeps custom names consistently.
+  const handleProviderTypeChange = (value: string) => {
+    const providerType = value as ProviderType;
+    setFormData({
+      ...formData,
+      provider_type: providerType,
+      predefined: false,
+      name: resolveNameForTypeChange(
+        formData.name,
+        formData.predefined,
+        providerType,
+        effectiveTenantId
+      ),
+      extra_params: {},
+    });
     setLdapGroupMappings('[]');
   };
 
@@ -1249,7 +1284,13 @@ export const SSOSettings: React.FC = () => {
               </label>
               <Select
                 options={PREDEFINED_PROVIDERS}
-                value={formData.predefined ? formData.name : ''}
+                value={
+                  formData.provider_type === 'ldap'
+                    ? 'ldap'
+                    : formData.predefined
+                      ? formData.name
+                      : ''
+                }
                 onChange={handlePredefinedChange}
               />
             </div>
@@ -1284,18 +1325,7 @@ export const SSOSettings: React.FC = () => {
                   { value: 'ldap', label: 'LDAP / Active Directory' },
                 ]}
                 value={formData.provider_type ?? 'oauth2'}
-                onChange={(value) => {
-                  const providerType = value as ProviderType;
-                  setFormData({
-                    ...formData,
-                    provider_type: providerType,
-                    name:
-                      providerType === 'ldap' && !formData.name
-                        ? defaultLdapName(effectiveTenantId)
-                        : formData.name,
-                  });
-                  setLdapGroupMappings('[]');
-                }}
+                onChange={handleProviderTypeChange}
               />
             </div>
 
