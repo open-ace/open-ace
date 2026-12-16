@@ -20,6 +20,7 @@ from app.modules.sso.ldap import (
     LDAPProvider,
     RoleMappingResult,
     dn_matches,
+    identity_search_attributes,
 )
 from app.modules.sso.provider import SSOAuthResult, SSOErrorCategory, SSOProviderConfig, SSOUser
 
@@ -2555,3 +2556,107 @@ class TestLDAPBoolFieldsConstant:
         from app.modules.sso.ldap import LDAP_BOOL_FIELDS
 
         assert isinstance(LDAP_BOOL_FIELDS, frozenset)
+
+
+class TestIdentitySearchAttributes:
+    """Issue #3587: DN must never be sent as an LDAP search attribute."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("dn", []),
+            (" DN ", []),
+            ("", []),
+            (None, []),
+            ("objectGUID", ["objectGUID"]),
+            (" objectGUID ", ["objectGUID"]),
+        ],
+    )
+    def test_helper_returns_queryable_attributes_only(self, value, expected):
+        assert identity_search_attributes(value) == expected
+
+    @staticmethod
+    def _provider(identity_attr: str | None) -> LDAPProvider:
+        extra_params: dict = {
+            "server_url": "ldap://ldap.example.com",
+            "base_dn": "dc=example,dc=com",
+            "bind_dn": "cn=admin,dc=example,dc=com",
+            "search_bind_mode": True,
+        }
+        if identity_attr is not None:
+            extra_params["identity_attr"] = identity_attr
+        return LDAPProvider(
+            SSOProviderConfig(
+                name="ad",
+                provider_type="ldap",
+                client_id="",
+                client_secret="pw",
+                authorization_url="",
+                token_url="",
+                extra_params=extra_params,
+            )
+        )
+
+    @pytest.mark.parametrize(
+        ("identity_attr", "expected_attr"),
+        [("dn", None), ("objectGUID", "objectGUID")],
+    )
+    def test_test_connection_search_attributes(self, identity_attr, expected_attr):
+        provider = self._provider(identity_attr)
+        connection = MagicMock()
+
+        with patch("ldap3.Server"), patch("ldap3.Connection", return_value=connection):
+            success, error = provider.test_connection()
+
+        assert success is True
+        assert error is None
+        attrs = connection.search.call_args.kwargs["attributes"]
+        assert "dn" not in attrs
+        if expected_attr is not None:
+            assert expected_attr in attrs
+
+    @pytest.mark.parametrize(
+        ("identity_attr", "expected_attr"),
+        [("dn", None), ("objectGUID", "objectGUID")],
+    )
+    def test_search_for_user_attributes(self, identity_attr, expected_attr):
+        provider = self._provider(identity_attr)
+        connection = MagicMock()
+        connection.entries = []
+
+        with patch.object(provider, "open_connection", return_value=connection):
+            result = provider._search_for_user(MagicMock(), "testuser")
+
+        assert result.success is False
+        attrs = connection.search.call_args.kwargs["attributes"]
+        assert "dn" not in attrs
+        if expected_attr is not None:
+            assert expected_attr in attrs
+
+    @pytest.mark.parametrize(
+        ("identity_attr", "expected_attr"),
+        [("dn", None), ("objectGUID", "objectGUID")],
+    )
+    def test_authenticate_user_fallback_search_attributes(self, identity_attr, expected_attr):
+        from app.modules.sso.ldap import LDAPSearchResult
+
+        provider = self._provider(identity_attr)
+        connection = MagicMock()
+        connection.entries = []
+
+        with (
+            patch.object(provider, "_build_server", return_value=MagicMock()),
+            patch.object(
+                provider,
+                "_search_for_user",
+                return_value=LDAPSearchResult(user_dn="cn=user,dc=example,dc=com"),
+            ),
+            patch.object(provider, "open_connection", return_value=connection),
+        ):
+            result = provider.authenticate_user("testuser", "pw")
+
+        assert result.success is True
+        attrs = connection.search.call_args.kwargs["attributes"]
+        assert "dn" not in attrs
+        if expected_attr is not None:
+            assert expected_attr in attrs
