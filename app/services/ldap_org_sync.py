@@ -668,6 +668,7 @@ class LdapOrgSyncService:
         Returns the groups, users and a ``snapshot_complete`` flag. When the
         flag is False the caller must abort before touching any data.
         """
+        from app.modules.sso.ldap import identity_search_attributes
 
         groups: dict[str, LdapGroup] = {}
         users: dict[str, LdapUser] = {}
@@ -760,7 +761,7 @@ class LdapOrgSyncService:
                 user_filter,
                 [
                     username_attr,
-                    identity_attr,
+                    *identity_search_attributes(identity_attr),
                     "mail",
                     "displayName",
                     "givenName",

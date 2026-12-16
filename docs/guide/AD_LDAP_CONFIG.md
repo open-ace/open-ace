@@ -84,7 +84,7 @@ POST /api/sso/providers
 | `use_ssl` | No | Use SSL/TLS (default: true for `ldaps://`) |
 | `verify_cert` | No | Verify server certificate (default: true) |
 | `start_tls` | No | Upgrade `ldap://` with StartTLS (default: false). Cannot be combined with `ldaps://`/`use_ssl` |
-| `identity_attr` | No | Stable identity attribute (default: `dn`). AD deployments should set `objectGUID` so OU moves do not break identity |
+| `identity_attr` | No | Stable identity attribute (default: `dn`). A DN is an entry name, not a queryable attribute, so it is never sent in search attributes; AD deployments should set `objectGUID` so OU moves do not break identity |
 | `timeout` | No | LDAP operation timeout in seconds. Default: `30` |
 | `search_bind_mode` | No | Use the service account for user searches. Default is `true` when `bind_dn` + `bind_password` are both configured; otherwise `false` (direct bind mode). Set to `false` explicitly to disable service account search |
 | `group_mapping_enabled` | No | Enable group-to-role/team mapping. Default is `true` when `bind_dn` + `bind_password` + `group_mappings` are all configured; otherwise `false` |
@@ -177,6 +177,8 @@ For LDAP providers, the top-level `success` is advisory only. Check `results[]` 
 - `search_bind_mode` is explicitly set to `false`
 
 The result `success: true` with `skipped: true` means the server is reachable but permission validity cannot be confirmed. Ensure your `username_attr` and `base_dn` allow user DN construction from the username.
+
+**Identity attribute probe**: In service account mode the connection test includes the configured `identity_attr` in its probe search when the value is not `dn`. This can expose an invalid attribute name early, but it does not exercise the full user-login search.
 
 **Service Account Mode**: The test verifies both:
 
@@ -375,7 +377,7 @@ POST /api/sso/providers
 | `use_ssl` | 否 | 使用 SSL/TLS（`ldaps://` 默认为 true） |
 | `verify_cert` | 否 | 验证服务器证书（默认为 true） |
 | `start_tls` | 否 | 对 `ldap://` 连接启用 StartTLS 升级（默认 false），不能与 `ldaps://`/`use_ssl` 同时使用 |
-| `identity_attr` | 否 | 稳定标识属性（默认：`dn`）。AD 环境建议设为 `objectGUID`，避免 OU 移动后身份断裂 |
+| `identity_attr` | 否 | 稳定标识属性（默认：`dn`）。DN 是条目名称而非可查询属性，不会出现在搜索属性中；AD 环境建议设为 `objectGUID`，避免 OU 移动后身份断裂 |
 | `timeout` | 否 | LDAP 操作超时秒数。默认：`30` |
 | `search_bind_mode` | 否 | 是否用服务账户搜索用户。默认值：当 `bind_dn` + `bind_password` 都配置时为 `true`，否则为 `false`（直接绑定模式）。显式设为 `false` 可禁用服务账户搜索 |
 | `group_mapping_enabled` | 否 | 启用组到角色/团队映射。默认值：当 `bind_dn` + `bind_password` + `group_mappings` 都配置时为 `true`，否则为 `false` |
@@ -468,6 +470,8 @@ curl -X POST /api/sso/providers/corporate-ad/test -H "Authorization: Bearer <管
 - `search_bind_mode` 显式设置为 `false`
 
 `success: true` 配合 `skipped: true` 表示服务器可达但无法确认权限有效性。请确保 `username_attr` 和 `base_dn` 允许从用户名构造用户 DN。
+
+**身份属性探测**：服务账号模式下，当 `identity_attr` 不是 `dn` 时，测试连接会把它加入探测搜索的属性列表，可提前暴露非法属性名；但该探测不等同于完整的用户登录搜索。
 
 **服务账号模式**：测试验证以下两项：
 

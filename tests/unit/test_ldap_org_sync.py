@@ -647,6 +647,58 @@ class TestSyncUserFilterIntegration:
             "sAMAccountName=*" in user_search_filter
         ), f"Expected 'sAMAccountName=*' in filter: {user_search_filter}"
 
+    @pytest.mark.parametrize(
+        ("identity_attr", "expected_attr"),
+        [
+            ("dn", None),
+            (" DN ", None),
+            ("Dn", None),
+            ("objectGUID", "objectGUID"),
+            (" objectGUID ", "objectGUID"),
+        ],
+    )
+    def test_fetch_directory_snapshot_search_attributes(self, identity_attr, expected_attr):
+        """Issue #3587: directory sync must not request DN as an attribute."""
+        from app.modules.sso.ldap import LDAPProvider
+        from app.modules.sso.provider import SSOProviderConfig
+
+        svc = _service()
+        config = SSOProviderConfig(
+            name="ad",
+            provider_type="ldap",
+            client_id="",
+            client_secret="pw",
+            authorization_url="",
+            token_url="",
+            extra_params={
+                "server_url": "ldaps://ad.example.com",
+                "base_dn": "dc=example,dc=com",
+                "bind_dn": "cn=admin,dc=example,dc=com",
+                "identity_attr": identity_attr,
+            },
+        )
+        provider = LDAPProvider(config)
+
+        captured_attributes: list[list[str]] = []
+
+        def mock_paged_search(conn, search_base, search_filter, attributes, errors):
+            captured_attributes.append(attributes)
+            return iter([])
+
+        mock_connection = MagicMock()
+        mock_connection.result = {"result": 0, "controls": {}}
+
+        with patch.object(svc, "_paged_ldap_search", side_effect=mock_paged_search):
+            with patch.object(provider, "_build_server", return_value=MagicMock()):
+                with patch.object(provider, "open_connection", return_value=mock_connection):
+                    svc._fetch_directory_snapshot(provider)
+
+        assert len(captured_attributes) >= 2
+        user_attributes = captured_attributes[1]
+        assert "dn" not in user_attributes
+        if expected_attr is not None:
+            assert expected_attr in user_attributes
+
 
 class TestAuditLog:
     """Issue #3549: Audit logging for LDAP sync operations."""

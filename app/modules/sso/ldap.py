@@ -68,6 +68,20 @@ LDAP_BOOL_FIELDS: frozenset[str] = frozenset(
 )
 
 
+def identity_search_attributes(identity_attr: str | None) -> list[str]:
+    """Return queryable attributes for the stable identity attribute.
+
+    A DN is an entry name, not a queryable attribute. Requesting it makes AD
+    reject the whole search with "invalid attribute type dn". Empty values and
+    DN (any case or surrounding whitespace) therefore produce no attribute;
+    other names keep their original case for entry lookups.
+    """
+    attr = (identity_attr or "").strip()
+    if not attr or attr.lower() == "dn":
+        return []
+    return [attr]
+
+
 def _escape_ldap_dn_value(value: str) -> str:
     r"""Escape special characters in LDAP DN values per RFC 4514.
 
@@ -351,7 +365,8 @@ class LDAPProvider(SSOProvider):
         AD deployments should set this to ``objectGUID`` so that moving a user
         between OUs does not break identity (Issue #3505 review I1).
         """
-        return str(self.config.extra_params.get("identity_attr", "dn"))
+        value = self.config.extra_params.get("identity_attr", "dn")
+        return str(value).strip() if value is not None else ""
 
     @property
     def timeout(self) -> int:
@@ -828,7 +843,7 @@ class LDAPProvider(SSOProvider):
                         LDAP_ATTR_LAST_NAME,
                         LDAP_ATTR_MEMBER_OF,
                         LDAP_ATTR_CN,
-                        self.identity_attr,
+                        *identity_search_attributes(self.identity_attr),
                         "*",
                     ],
                 )
@@ -1113,7 +1128,7 @@ class LDAPProvider(SSOProvider):
                     LDAP_ATTR_LAST_NAME,
                     LDAP_ATTR_MEMBER_OF,
                     LDAP_ATTR_CN,
-                    self.identity_attr,
+                    *identity_search_attributes(self.identity_attr),
                     "*",
                 ],
             )
@@ -1483,7 +1498,10 @@ class LDAPProvider(SSOProvider):
                 search_base=self.base_dn,
                 search_filter="(objectClass=*)",
                 search_scope=ldap3.SUBTREE,
-                attributes=["objectClass"],
+                attributes=[
+                    "objectClass",
+                    *identity_search_attributes(self.identity_attr),
+                ],
                 size_limit=1,
                 time_limit=self.timeout,
             )
