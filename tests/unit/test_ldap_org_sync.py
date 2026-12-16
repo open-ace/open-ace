@@ -649,7 +649,13 @@ class TestSyncUserFilterIntegration:
 
     @pytest.mark.parametrize(
         ("identity_attr", "expected_attr"),
-        [("dn", None), ("objectGUID", "objectGUID")],
+        [
+            ("dn", None),
+            (" DN ", None),
+            ("Dn", None),
+            ("objectGUID", "objectGUID"),
+            (" objectGUID ", "objectGUID"),
+        ],
     )
     def test_fetch_directory_snapshot_search_attributes(self, identity_attr, expected_attr):
         """Issue #3587: directory sync must not request DN as an attribute."""

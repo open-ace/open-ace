@@ -2599,7 +2599,13 @@ class TestIdentitySearchAttributes:
 
     @pytest.mark.parametrize(
         ("identity_attr", "expected_attr"),
-        [("dn", None), ("objectGUID", "objectGUID")],
+        [
+            ("dn", None),
+            (" DN ", None),
+            ("Dn", None),
+            ("objectGUID", "objectGUID"),
+            (" objectGUID ", "objectGUID"),
+        ],
     )
     def test_test_connection_search_attributes(self, identity_attr, expected_attr):
         provider = self._provider(identity_attr)
@@ -2617,7 +2623,13 @@ class TestIdentitySearchAttributes:
 
     @pytest.mark.parametrize(
         ("identity_attr", "expected_attr"),
-        [("dn", None), ("objectGUID", "objectGUID")],
+        [
+            ("dn", None),
+            (" DN ", None),
+            ("Dn", None),
+            ("objectGUID", "objectGUID"),
+            (" objectGUID ", "objectGUID"),
+        ],
     )
     def test_search_for_user_attributes(self, identity_attr, expected_attr):
         provider = self._provider(identity_attr)
@@ -2635,7 +2647,13 @@ class TestIdentitySearchAttributes:
 
     @pytest.mark.parametrize(
         ("identity_attr", "expected_attr"),
-        [("dn", None), ("objectGUID", "objectGUID")],
+        [
+            ("dn", None),
+            (" DN ", None),
+            ("Dn", None),
+            ("objectGUID", "objectGUID"),
+            (" objectGUID ", "objectGUID"),
+        ],
     )
     def test_authenticate_user_fallback_search_attributes(self, identity_attr, expected_attr):
         from app.modules.sso.ldap import LDAPSearchResult
