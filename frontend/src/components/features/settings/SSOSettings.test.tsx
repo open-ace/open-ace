@@ -680,3 +680,118 @@ describe('SSOSettings LDAP provider form', () => {
     expect(ssoApi.updateProvider).not.toHaveBeenCalled();
   });
 });
+
+describe('SSOSettings provider dropdown consistency (Issue #3586)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Both comboboxes are unlabeled; distinguish them by their option sets.
+  const getRegisterSelects = () => {
+    const selects = screen.getAllByRole('combobox');
+    const providerSelect = selects.find((el) =>
+      Array.from(el.options).some((o) => o.value === 'google')
+    )!;
+    const typeSelect = selects.find((el) =>
+      Array.from(el.options).some((o) => o.value === 'oauth2')
+    )!;
+    return { providerSelect, typeSelect };
+  };
+
+  const openRegisterModal = async () => {
+    render(<SSOSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /Add Provider/i }));
+    await vi.waitFor(() =>
+      expect(document.getElementById('register-provider-form')).not.toBeNull()
+    );
+  };
+
+  const submitRegister = () => {
+    const button = screen
+      .getAllByRole('button', { name: /Register/i })
+      .find((el) => el.getAttribute('type') === 'submit')!;
+    fireEvent.click(button);
+  };
+
+  it('shows LDAP in the provider dropdown when LDAP is chosen there and submits ldap semantics', async () => {
+    await openRegisterModal();
+    const { providerSelect } = getRegisterSelects();
+
+    fireEvent.change(providerSelect, { target: { value: 'ldap' } });
+
+    expect(providerSelect.value).toBe('ldap');
+    expect((document.getElementById('register-provider-name') as HTMLInputElement).value).toBe(
+      'ldap-1'
+    );
+
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(document.getElementById('register-base_dn')!, {
+      target: { value: 'dc=example,dc=com' },
+    });
+    submitRegister();
+
+    await vi.waitFor(() => expect(ssoApi.registerProvider).toHaveBeenCalled());
+    const payload = vi.mocked(ssoApi.registerProvider).mock.calls[0][0];
+    expect(payload.predefined).toBe(false);
+    expect(payload.provider_type).toBe('ldap');
+    expect(payload.name).toBe('ldap-1');
+  });
+
+  it('syncs the provider dropdown when LDAP is chosen in the type dropdown', async () => {
+    await openRegisterModal();
+    const { providerSelect, typeSelect } = getRegisterSelects();
+
+    fireEvent.change(typeSelect, { target: { value: 'ldap' } });
+
+    expect(providerSelect.value).toBe('ldap');
+  });
+
+  it('clears predefined state when switching a predefined provider to SAML via the type dropdown', async () => {
+    await openRegisterModal();
+    const { providerSelect, typeSelect } = getRegisterSelects();
+
+    fireEvent.change(providerSelect, { target: { value: 'google' } });
+    expect(providerSelect.value).toBe('google');
+
+    fireEvent.change(typeSelect, { target: { value: 'saml' } });
+
+    expect(providerSelect.value).toBe('');
+    const nameInput = document.getElementById('register-provider-name') as HTMLInputElement;
+    expect(nameInput).not.toBeNull();
+    expect(nameInput.value).toBe('');
+  });
+
+  it('resets a predefined name but keeps a custom name across LDAP -> OIDC -> LDAP', async () => {
+    await openRegisterModal();
+    const { providerSelect, typeSelect } = getRegisterSelects();
+
+    fireEvent.change(providerSelect, { target: { value: 'google' } });
+    fireEvent.change(typeSelect, { target: { value: 'ldap' } });
+    const nameInput = document.getElementById('register-provider-name') as HTMLInputElement;
+    expect(nameInput.value).toBe('ldap-1');
+
+    fireEvent.change(nameInput, { target: { value: 'my-ad' } });
+    fireEvent.change(typeSelect, { target: { value: 'oidc' } });
+    fireEvent.change(typeSelect, { target: { value: 'ldap' } });
+
+    expect((document.getElementById('register-provider-name') as HTMLInputElement).value).toBe(
+      'my-ad'
+    );
+  });
+
+  it('does not leave LDAP params behind when switching to OIDC and back', async () => {
+    await openRegisterModal();
+    const { typeSelect } = getRegisterSelects();
+
+    fireEvent.change(typeSelect, { target: { value: 'ldap' } });
+    fireEvent.change(document.getElementById('register-server_url')!, {
+      target: { value: 'ldaps://ad.example.com' },
+    });
+    fireEvent.change(typeSelect, { target: { value: 'oidc' } });
+    fireEvent.change(typeSelect, { target: { value: 'ldap' } });
+
+    expect((document.getElementById('register-server_url') as HTMLInputElement).value).toBe('');
+  });
+});
