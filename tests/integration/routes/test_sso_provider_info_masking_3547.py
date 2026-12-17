@@ -659,6 +659,7 @@ def test_no_manual_g_user_id_setting_in_tests():
     test_file = Path(__file__).read_text()
     tree = ast.parse(test_file)
 
+    found_manual_assignment = False
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
             for target in node.targets:
@@ -666,10 +667,13 @@ def test_no_manual_g_user_id_setting_in_tests():
                     if (isinstance(target.value, ast.Name) and
                         target.value.id == "g" and
                         target.attr == "user_id"):
-                        raise AssertionError(
-                            "Test file contains manual g.user_id assignment - "
-                            "this bypasses real authentication flow."
-                        )
+                        found_manual_assignment = True
+
+    # Assert that no manual g.user_id assignment was found
+    assert not found_manual_assignment, (
+        "Test file contains manual g.user_id assignment - "
+        "this bypasses real authentication flow."
+    )
 
 
 # ============================================================================

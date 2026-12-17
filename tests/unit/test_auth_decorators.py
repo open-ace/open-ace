@@ -1062,8 +1062,8 @@ class TestOptionalSessionAuth:
 
         @public_endpoint
         @optional_session_auth
-        def test_route():
+        def sample_route():
             pass
 
         # Both markers should be present
-        assert hasattr(test_route, "_is_public_endpoint")
+        assert hasattr(sample_route, "_is_public_endpoint")
