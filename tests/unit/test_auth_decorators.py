@@ -930,3 +930,140 @@ class TestPoolErrorHandling:
                     response = client.get("/api/test", headers={"Cookie": "session_token=test"})
                     assert response.status_code == 401
                     assert "Invalid or expired session" in response.json["error"]
+
+
+class TestOptionalSessionAuth:
+    """
+    Unit tests for @optional_session_auth decorator.
+
+    Issue #3591: Soft authentication that sets g variables if valid token,
+    but continues without error if no token or invalid token.
+    """
+
+    def _make_app_with_optional_auth_route(self):
+        """Create a minimal Flask app with optional_session_auth route."""
+        from flask import Flask, g, jsonify
+
+        from app.auth.decorators import optional_session_auth, public_endpoint
+
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        app.config["SECRET_KEY"] = "test-secret-key"
+
+        @app.route("/api/optional-auth")
+        @public_endpoint
+        @optional_session_auth
+        def optional_auth_route():
+            is_authenticated = hasattr(g, "user_id") and g.user_id is not None
+            return jsonify({
+                "authenticated": is_authenticated,
+                "user_id": getattr(g, "user_id", None),
+                "role": getattr(g, "user_role", None),
+            })
+
+        return app
+
+    def test_valid_token_sets_g_variables(self):
+        """Test that valid token sets g.user_id, g.user_role, g.tenant_id."""
+        app = self._make_app_with_optional_auth_route()
+
+        with patch(
+            "app.auth.decorators._load_user_from_token",
+            return_value={
+                "id": 1,
+                "username": "test_user",
+                "role": "platform_admin",
+                "tenant_id": None,
+                "must_change_password": False,
+            },
+        ):
+            with app.test_client() as client:
+                with patch(
+                    "app.auth.decorators._extract_session_token", return_value="valid-token"
+                ):
+                    response = client.get("/api/optional-auth")
+                    assert response.status_code == 200
+                    data = response.get_json()
+                    assert data["authenticated"] is True
+                    assert data["user_id"] == 1
+                    assert data["role"] == "platform_admin"
+
+    def test_no_token_continues_without_g_variables(self):
+        """Test that no token continues without setting g variables."""
+        app = self._make_app_with_optional_auth_route()
+
+        with patch("app.auth.decorators._extract_session_token", return_value=""):
+            with app.test_client() as client:
+                response = client.get("/api/optional-auth")
+                assert response.status_code == 200
+                data = response.get_json()
+                assert data["authenticated"] is False
+                assert data["user_id"] is None
+
+    def test_invalid_token_continues_without_g_variables(self):
+        """Test that invalid token continues without setting g variables."""
+        app = self._make_app_with_optional_auth_route()
+
+        with patch("app.auth.decorators._load_user_from_token", return_value=None):
+            with app.test_client() as client:
+                with patch(
+                    "app.auth.decorators._extract_session_token", return_value="invalid-token"
+                ):
+                    response = client.get("/api/optional-auth")
+                    assert response.status_code == 200
+                    data = response.get_json()
+                    assert data["authenticated"] is False
+
+    def test_service_unavailable_continues_without_g_variables(self):
+        """Test that 503 error continues without setting g variables."""
+        app = self._make_app_with_optional_auth_route()
+
+        with patch(
+            "app.auth.decorators._load_user_from_token",
+            return_value=(503, "Service temporarily unavailable")
+        ):
+            with app.test_client() as client:
+                with patch(
+                    "app.auth.decorators._extract_session_token", return_value="valid-token"
+                ):
+                    response = client.get("/api/optional-auth")
+                    assert response.status_code == 200
+                    data = response.get_json()
+                    assert data["authenticated"] is False
+
+    def test_must_change_password_degrades_to_unauthenticated(self):
+        """Test that must_change_password=True degrades to unauthenticated view."""
+        app = self._make_app_with_optional_auth_route()
+
+        with patch(
+            "app.auth.decorators._load_user_from_token",
+            return_value={
+                "id": 1,
+                "username": "must_change_pwd_user",
+                "role": "platform_admin",
+                "tenant_id": 1,
+                "must_change_password": True,  # This should cause degradation
+            },
+        ):
+            with app.test_client() as client:
+                with patch(
+                    "app.auth.decorators._extract_session_token", return_value="valid-token"
+                ):
+                    response = client.get("/api/optional-auth")
+                    assert response.status_code == 200
+                    data = response.get_json()
+                    # Should NOT be authenticated because must_change_password=True
+                    assert data["authenticated"] is False
+                    assert data["user_id"] is None
+
+    def test_decorator_marker_preserved(self):
+        """Test that public_endpoint marker is preserved when stacking decorators."""
+        from app.auth.decorators import optional_session_auth, public_endpoint
+
+        @public_endpoint
+        @optional_session_auth
+        def test_route():
+            pass
+
+        # Both markers should be present
+        assert hasattr(test_route, "_is_public_endpoint")

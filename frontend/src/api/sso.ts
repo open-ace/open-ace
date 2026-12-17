@@ -11,6 +11,7 @@ export interface SSOProvider {
   name: string;
   type: ProviderType;
   is_enabled: boolean;
+  tenant_id?: number; // Issue #3591: Tenant ID for authenticated requests
   is_predefined?: boolean;
   client_id?: string;
   redirect_uri?: string;
