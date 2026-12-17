@@ -38,7 +38,6 @@ from app.repositories.database import Database, adapt_boolean_value
 from app.repositories.schema_init import load_schema_from_file
 from app.routes.sso import sso_bp
 
-
 # ============================================================================
 # Fixtures
 # ============================================================================
@@ -523,9 +522,9 @@ def test_legacy_admin_role_treated_as_platform_admin(sso_manager):
     ):
         client = app.test_client()
         client.set_cookie("session_token", "legacy-admin-token")
-        
+
         _create_provider(sso_manager, "provider-a", tenant_id=1, is_active=True)
-        
+
         resp = client.get("/api/sso/providers?tenant_id=1")
         assert resp.status_code == 200
         assert "provider-a" in [p["name"] for p in resp.get_json()["registered"]]
@@ -596,7 +595,9 @@ def test_user_without_tenant_explicit_tenant_id_returns_403(client_user_no_tenan
     assert resp.status_code == 403
 
 
-def test_must_change_password_user_falls_back_to_unauthenticated(client_must_change_password, sso_manager):
+def test_must_change_password_user_falls_back_to_unauthenticated(
+    client_must_change_password, sso_manager
+):
     """Issue #3591: User with must_change_password should get degraded view."""
     _create_provider(sso_manager, "platform-provider", tenant_id=None, is_active=True)
     _create_provider(sso_manager, "tenant-provider", tenant_id=1, is_active=True)
@@ -629,7 +630,7 @@ def test_invalid_token_falls_back_to_unauthenticated(client_unauthenticated, sso
     ):
         client = app.test_client()
         client.set_cookie("session_token", "invalid-token")
-        
+
         _create_provider(sso_manager, "platform-provider", tenant_id=None, is_active=True)
         _create_provider(sso_manager, "tenant-provider", tenant_id=1, is_active=True)
 
@@ -664,9 +665,11 @@ def test_no_manual_g_user_id_setting_in_tests():
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Attribute):
-                    if (isinstance(target.value, ast.Name) and
-                        target.value.id == "g" and
-                        target.attr == "user_id"):
+                    if (
+                        isinstance(target.value, ast.Name)
+                        and target.value.id == "g"
+                        and target.attr == "user_id"
+                    ):
                         found_manual_assignment = True
 
     # Assert that no manual g.user_id assignment was found

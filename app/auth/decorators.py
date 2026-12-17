@@ -852,6 +852,7 @@ def optional_session_auth(f):
     The endpoint must check `hasattr(g, "user_id") and g.user_id is not None`
     to determine if the request is authenticated.
     """
+
     @wraps(f)
     def wrapper(*args, **kwargs):
         token = _extract_session_token()

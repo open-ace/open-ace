@@ -17,7 +17,12 @@ from urllib.parse import urlparse, urlunparse
 import requests
 from flask import Blueprint, Response, g, jsonify, make_response, redirect, request, url_for
 
-from app.auth.decorators import admin_required, auth_required, optional_session_auth, public_endpoint
+from app.auth.decorators import (
+    admin_required,
+    auth_required,
+    optional_session_auth,
+    public_endpoint,
+)
 from app.models.user import User
 from app.modules.governance.audit_logger import AuditAction, AuditLogger
 from app.modules.sso.manager import RegisterResult, SSOManager
@@ -803,7 +808,10 @@ def _resolve_tenant_filter_for_list(
     if tenant_id is not None and tenant_slug is not None:
         # Both parameters provided - check consistency
         if tenant_id != tenant_id_from_slug:
-            return None, (jsonify({"error": "tenant_id and tenant_slug refer to different tenants"}), 400)
+            return None, (
+                jsonify({"error": "tenant_id and tenant_slug refer to different tenants"}),
+                400,
+            )
 
     # Determine target tenant
     target_tenant_id = tenant_id_from_slug if tenant_slug else tenant_id

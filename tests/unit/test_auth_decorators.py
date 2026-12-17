@@ -955,11 +955,13 @@ class TestOptionalSessionAuth:
         @optional_session_auth
         def optional_auth_route():
             is_authenticated = hasattr(g, "user_id") and g.user_id is not None
-            return jsonify({
-                "authenticated": is_authenticated,
-                "user_id": getattr(g, "user_id", None),
-                "role": getattr(g, "user_role", None),
-            })
+            return jsonify(
+                {
+                    "authenticated": is_authenticated,
+                    "user_id": getattr(g, "user_id", None),
+                    "role": getattr(g, "user_role", None),
+                }
+            )
 
         return app
 
@@ -1020,7 +1022,7 @@ class TestOptionalSessionAuth:
 
         with patch(
             "app.auth.decorators._load_user_from_token",
-            return_value=(503, "Service temporarily unavailable")
+            return_value=(503, "Service temporarily unavailable"),
         ):
             with app.test_client() as client:
                 with patch(
