@@ -535,6 +535,8 @@ _PASSWORD_CHANGE_ALLOWED_ENDPOINTS = {
     ("POST", "/api/auth/change-password"),
     ("POST", "/api/auth/logout"),
     ("GET", "/api/password-policy"),
+    # Issue #3591: SSO providers list endpoint - read-only, safe for password-change users
+    ("GET", "/api/sso/providers"),
 }
 
 
@@ -820,6 +822,66 @@ def public_endpoint(f):
 
     # Copy the marker to the wrapper so scanner can find it
     wrapper._is_public_endpoint = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+def optional_session_auth(f):
+    """
+    Decorator: optionally authenticate user without blocking unauthenticated requests.
+
+    Issue #3591: Soft authentication decorator that attempts to validate session
+    token if present but continues execution if absent or invalid.
+
+    This decorator is designed for endpoints that need different behavior for
+    authenticated vs unauthenticated users (e.g., returning more data to admins).
+
+    WARNING: Do NOT use this decorator for endpoints that require authentication
+    for security reasons. Use @auth_required or @admin_required instead.
+
+    This decorator should be stacked BELOW @public_endpoint:
+        @public_endpoint        # Outer: marks as public for scanner
+        @optional_session_auth  # Inner: attempts authentication
+        def my_endpoint(): ...
+
+    Behavior:
+        - Valid session token: Sets g.user, g.user_id, g.user_role, g.tenant_id
+        - No token / Invalid token / Expired token: Continues without setting g vars
+        - Service unavailable (503): Logs warning, continues unauthenticated
+        - Password change required: Degraded to unauthenticated view (no blocking)
+
+    The endpoint must check `hasattr(g, "user_id") and g.user_id is not None`
+    to determine if the request is authenticated.
+    """
+
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        token = _extract_session_token()
+        if token:
+            user_or_error = _load_user_from_token(token)
+            if isinstance(user_or_error, tuple):
+                # Service unavailable (503) or other error - log and continue unauthenticated
+                status, message = user_or_error
+                logger.warning(
+                    "optional_session_auth: token validation failed with status %s: %s",
+                    status,
+                    message,
+                )
+            elif user_or_error:
+                # Valid user - check if password change required
+                user = user_or_error
+                if user.get("must_change_password"):
+                    # Degrade to unauthenticated view for password change required users
+                    # This prevents them from seeing tenant-level providers until they change password
+                    pass
+                else:
+                    # Set g variables for authenticated user
+                    g.user = user
+                    g.user_id = user.get("id")
+                    g.user_role = user.get("role")
+                    g.tenant_id = user.get("tenant_id")
+        # Continue with the view function regardless of auth status
+        return f(*args, **kwargs)
+
     return wrapper
 
 

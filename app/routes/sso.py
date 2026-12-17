@@ -17,7 +17,12 @@ from urllib.parse import urlparse, urlunparse
 import requests
 from flask import Blueprint, Response, g, jsonify, make_response, redirect, request, url_for
 
-from app.auth.decorators import admin_required, auth_required, public_endpoint
+from app.auth.decorators import (
+    admin_required,
+    auth_required,
+    optional_session_auth,
+    public_endpoint,
+)
 from app.models.user import User
 from app.modules.governance.audit_logger import AuditAction, AuditLogger
 from app.modules.sso.manager import RegisterResult, SSOManager
@@ -744,16 +749,107 @@ def _get_client_ip() -> str | None:
 # ============================================================================
 
 
+def _resolve_tenant_filter_for_list(
+    tenant_id: int | None,
+    tenant_slug: str | None,
+    is_authenticated: bool,
+) -> tuple[int | None, tuple[Response, int] | None]:
+    """Resolve tenant filter for list_sso_providers with authorization checks.
+
+    Issue #3591: Centralized tenant filter resolution with proper authorization.
+
+    Args:
+        tenant_id: The tenant_id query parameter (if provided).
+        tenant_slug: The tenant_slug query parameter (if provided).
+        is_authenticated: Whether the request is authenticated.
+
+    Returns:
+        tuple: (effective_tenant_id, error_response) where:
+            - effective_tenant_id: The tenant ID to filter by, or None for platform-level.
+            - error_response: (Response, status_code) tuple if authorization fails, else None.
+
+    Special return values:
+        - (-1, None): Tenant slug not found/inactive, return empty list.
+        - (None, None): Return all providers (admin) or platform-level only (non-admin).
+    """
+    # Resolve tenant_slug to tenant_id if provided
+    tenant_id_from_slug: int | None = None
+    if tenant_slug:
+        try:
+            from app.services.tenant_service import TenantService
+
+            tenant_service = TenantService()
+            tenant = tenant_service.get_tenant_by_slug(tenant_slug)
+            if tenant and tenant.is_active():
+                tenant_id_from_slug = tenant.id
+            else:
+                # Tenant not found or inactive
+                return -1, None
+        except Exception as e:
+            logger.warning(f"Failed to lookup tenant by slug {tenant_slug}: {e}")
+            return -1, None
+
+    # For unauthenticated requests, no authorization checks needed
+    if not is_authenticated:
+        # tenant_slug takes priority, ignore tenant_id for public view
+        if tenant_slug:
+            return tenant_id_from_slug, None
+        # No tenant filter for unauthenticated - will be handled by caller
+        return None, None
+
+    # Authenticated requests: perform authorization checks
+    user_role = getattr(g, "user_role", None)
+    user_tenant_id = getattr(g, "tenant_id", None)
+
+    # Check if user is platform admin
+    is_platform_admin = User.is_platform_admin_role(user_role)
+
+    # Parameter consistency check for authenticated requests
+    if tenant_id is not None and tenant_slug is not None:
+        # Both parameters provided - check consistency
+        if tenant_id != tenant_id_from_slug:
+            return None, (
+                jsonify({"error": "tenant_id and tenant_slug refer to different tenants"}),
+                400,
+            )
+
+    # Determine target tenant
+    target_tenant_id = tenant_id_from_slug if tenant_slug else tenant_id
+
+    # Platform admins can access any tenant
+    if is_platform_admin:
+        return target_tenant_id, None
+
+    # Non-platform-admin: check authorization
+    if target_tenant_id is not None:
+        # User trying to access a specific tenant
+        if user_tenant_id is None:
+            # User without tenant cannot access any specific tenant
+            return None, (jsonify({"error": "无权管理该租户的 Provider"}), 403)
+        if target_tenant_id != user_tenant_id:
+            # Cross-tenant access denied
+            return None, (jsonify({"error": "无权管理该租户的 Provider"}), 403)
+        return target_tenant_id, None
+
+    # No specific tenant requested - return user's tenant or platform-level
+    if user_tenant_id is not None:
+        return user_tenant_id, None
+    # User without tenant - return platform-level only
+    return None, None
+
+
 @sso_bp.route("/providers", methods=["GET"])
 @public_endpoint
+@optional_session_auth
 def list_sso_providers():
     """List available SSO providers.
 
     Issue #3547: Security hardening for multi-tenant deployments.
+    Issue #3591: Fix regression - tenant-level providers not visible in admin UI.
 
     Query Parameters:
         tenant_slug: Tenant identifier for filtering (string, optional).
-        tenant_id: Tenant ID for filtering (int, optional, deprecated for unauthenticated requests).
+        tenant_id: Tenant ID for filtering (int, optional).
 
     Behavior:
         - Unauthenticated requests:
@@ -762,10 +858,14 @@ def list_sso_providers():
           - Return empty predefined array (login page doesn't need it)
           - tenant_slug: filter by slug, return only that tenant's providers
           - No tenant parameter: return only platform-level providers (tenant_id IS NULL)
+          - Never return error status codes (prevents tenant enumeration)
         - Authenticated requests:
-          - Keep existing behavior for backward compatibility
-          - tenant_id parameter works as before
-          - predefined array returned normally for admin UI
+          - tenant_id / tenant_slug: filter by tenant (with authorization check)
+          - Return tenant_id in response
+          - Return predefined array for admin UI
+          - Return both active and inactive providers (for management)
+          - Parameter inconsistency returns 400
+          - Cross-tenant access returns 403
     """
     tenant_slug = request.args.get("tenant_slug")
     tenant_id = request.args.get("tenant_id", type=int)
@@ -773,52 +873,51 @@ def list_sso_providers():
     # Check authentication status
     is_authenticated = hasattr(g, "user_id") and g.user_id is not None
 
-    # Determine effective tenant_id and filter strategy
-    effective_tenant_id = None
-    filter_platform_only = False  # Flag for unauthenticated no-param case
+    # Resolve tenant filter with authorization
+    effective_tenant_id, error_response = _resolve_tenant_filter_for_list(
+        tenant_id=tenant_id,
+        tenant_slug=tenant_slug,
+        is_authenticated=is_authenticated,
+    )
 
-    if tenant_slug:
-        # tenant_slug has highest priority
-        try:
-            from app.services.tenant_service import TenantService
-
-            tenant_service = TenantService()
-            tenant = tenant_service.get_tenant_by_slug(tenant_slug)
-            if tenant and tenant.is_active():
-                effective_tenant_id = tenant.id
-            else:
-                # Tenant not found or inactive - return empty list
-                effective_tenant_id = -1  # Sentinel value to return empty
-        except Exception as e:
-            logger.warning(f"Failed to lookup tenant by slug {tenant_slug}: {e}")
-            effective_tenant_id = -1  # Return empty on error
-    elif tenant_id is not None and is_authenticated:
-        # tenant_id only works for authenticated requests (backward compatibility)
-        effective_tenant_id = tenant_id
-    elif not is_authenticated:
-        # Unauthenticated request without tenant_slug: return only platform-level providers
-        filter_platform_only = True
+    # Handle authorization errors (only for authenticated requests)
+    if error_response is not None:
+        return error_response
 
     # Query providers with appropriate filters
     sso_manager = get_sso_manager()
 
     if effective_tenant_id == -1:
-        # Tenant not found or inactive - return empty list
+        # Tenant slug not found or inactive - return empty list
         providers = []
-    elif filter_platform_only:
-        # Unauthenticated no-param: return only platform-level (tenant_id IS NULL) and active
-        all_providers = sso_manager.list_providers(is_active=True)
-        providers = [p for p in all_providers if p.get("tenant_id") is None]
     elif effective_tenant_id is not None:
         # Specific tenant filter
-        providers = sso_manager.list_providers(tenant_id=effective_tenant_id, is_active=True)
+        if is_authenticated:
+            # Authenticated: return all providers (active + inactive) for management
+            providers = sso_manager.list_providers(tenant_id=effective_tenant_id)
+        else:
+            # Unauthenticated: only active providers
+            providers = sso_manager.list_providers(tenant_id=effective_tenant_id, is_active=True)
     elif is_authenticated:
-        # Authenticated without tenant filter: return all (backward compatible)
-        # Still filter is_active=True for consistency
-        providers = sso_manager.list_providers(is_active=True)
+        # Authenticated without specific tenant filter
+        user_tenant_id = getattr(g, "tenant_id", None)
+        user_role = getattr(g, "user_role", None)
+        is_platform_admin = User.is_platform_admin_role(user_role)
+
+        if is_platform_admin:
+            # Platform admin can see all providers
+            providers = sso_manager.list_providers()
+        elif user_tenant_id is not None:
+            # Regular user: only their tenant's providers
+            providers = sso_manager.list_providers(tenant_id=user_tenant_id)
+        else:
+            # User without tenant: only platform-level providers
+            all_providers = sso_manager.list_providers()
+            providers = [p for p in all_providers if p.get("tenant_id") is None]
     else:
-        # Fallback (should not reach here due to filter_platform_only)
-        providers = []
+        # Unauthenticated without tenant_slug: return only platform-level and active
+        all_providers = sso_manager.list_providers(is_active=True)
+        providers = [p for p in all_providers if p.get("tenant_id") is None]
 
     # Transform provider fields to match frontend SSOProvider type:
     # - provider_type -> type
